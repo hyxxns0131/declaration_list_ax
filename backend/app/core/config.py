@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     google_credentials_file: str = "credentials.json"
     google_token_file: str = "token.json"
     drive_inbox_folder_id: str = ""
+    # '선적서류 공유' 폴더. 비우면 이름으로 찾는다(검역 리스트 ① 드라이브에서 고르기, 공유 드라이브 지도 11/28)
+    drive_shipping_folder_id: str = ""
     gmail_sender: str = ""
     alert_email_to: str = ""
 

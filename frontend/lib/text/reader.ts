@@ -114,3 +114,33 @@ export const CARDS = {
   groupTodo: (n: number) => `할 일 있는 건 ${n}`,
   groupDone: (n: number) => `끝난 건 ${n}`,
 } as const;
+
+// 검역 리스트 ① 서류 가져오기 3가지 (HS 요청 11/28)
+export const SOURCES = {
+  title: "서류 가져오기",
+  sub: "폴더 1개 = 선적서류 1건. 같은 파일은 두 번 가져오지 않고, 담당자가 고른 값은 그대로 둡니다.",
+  tabs: { pc: "내 PC에서 올리기", db: "DB에서 고르기", drive: "구글 드라이브에서 고르기" },
+  pcHint: "인보이스·패킹리스트·B/L 파일이나 폴더를 직접 올립니다.",
+  pcButton: "파일·폴더 올리기",
+  dbHint: "팀 DB(Supabase)에 올려 둔 선적서류 폴더에서 고릅니다. 읽기만 합니다.",
+  driveHint: (roots: string) => `구글 드라이브(${roots || "폴더 미설정"})에서 서류가 든 폴더를 고릅니다. 읽기만 합니다.`,
+  loading: "목록을 읽는 중…",
+  reload: "목록 다시 읽기",
+  showAll: "모든 화주 폴더 보기",
+  showAllDrive: "모든 폴더 보기",
+  empty: "가져올 폴더가 없습니다.",
+  files: (n: number) => `파일 ${n}개`,
+  imported: "가져옴",
+  partly: (n: number, all: number) => `${n}/${all} 가져옴`,
+  pickAll: "가져오지 않은 것 모두 고르기",
+  clear: "고른 것 지우기",
+  picked: (n: number) => `${n}건 고름`,
+  run: (n: number) => `고른 ${n}건 가져오기`,
+  running: "가져와서 읽는 중… (건마다 몇 초 걸립니다)",
+  status: { imported: "새로 가져옴", added: "새 파일만 더함", skipped: "이미 가져옴(건너뜀)", failed: "실패" },
+  result: (bl: string, rows: number) => `${bl ? `B/L ${bl}` : "B/L 확인 필요"} · 행 ${rows}개`,
+  done: (n: number, skipped: number, failed: number) =>
+    `${n}건 가져왔습니다${skipped ? ` · 이미 있던 ${skipped}건 건너뜀` : ""}${failed ? ` · 실패 ${failed}건` : ""}`,
+  max: "한 번에 20건까지 가져올 수 있습니다.",
+  off: "연결 안 됨",
+} as const;

@@ -146,6 +146,26 @@ MIGRATIONS.append(
     )
 )
 
+# 버전 6: 서류 가져오기 기록(HS 요청 11/28, 검역 리스트 ①). DB(Supabase)·구글 드라이브·내 PC에서 가져온 파일의
+# 내용 해시(sha256)로 같은 파일을 두 번 가져와 선적 건이 겹치지 않게 한다. ref = DB 경로·드라이브 파일 id·파일 이름.
+MIGRATIONS.append(
+    (
+        6,
+        """
+        create table if not exists imports (
+          shipper_id text not null,
+          source text not null,            -- db | drive | upload
+          ref text not null,
+          sha256 text not null,
+          folder_id text not null,         -- 들어간 선적 건(documents.folder_id)
+          imported_at text not null default (datetime('now')),
+          primary key (shipper_id, source, ref)
+        );
+        create index if not exists imports_sha on imports(shipper_id, sha256);
+        """,
+    )
+)
+
 # 버전 4: 예전 코드가 같은 이름으로 다른 칸 구성의 작업 표를 만든 DB가 있다(2026-11-25 확인).
 # 지우지 않고 legacy_<표>로 이름만 바꾼 뒤 위 2·3번 표를 다시 만든다. raw_* 원본 적재 표는 건드리지 않는다.
 REQUIRED_COLUMNS: dict[str, set[str]] = {

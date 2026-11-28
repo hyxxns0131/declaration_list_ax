@@ -7,15 +7,21 @@ PUT  /reader/shipments/bl           B/L 번호를 못 읽은 선적 건에 번�
 POST /reader/shipments/reread       선적 건 다시 읽기(저장된 원본을 지금 판독 규칙으로)
 POST /reader/shipments/delete       선적 건 삭제(서류·행을 DATA_DIR/deleted/에 백업, 승인 행이 있으면 거부)
 POST /reader/inbox/scan?shipper_id=  드라이브 접수 폴더에서 가져오기(화주 설정 inbox, 미연결이면 이유)
+GET  /reader/sources                 가져올 곳 상태(DB·드라이브 연결 여부) — HS 요청 11/28
+GET  /reader/db/shipments?shipper_id=&all=   DB(Supabase) 선적서류 폴더 목록(읽기만)
+POST /reader/db/import               고른 DB 폴더 → 원본 받기 → 서류 올리기와 같은 처리(같은 파일은 건너뜀)
+GET  /reader/drive/shipments?shipper_id=&all=  구글 드라이브 서류 폴더 목록(읽기만, 폴더를 만들지 않음)
+POST /reader/drive/import            고른 드라이브 폴더 → 같은 처리
 GET  /reader/documents/{doc_id}        판독 결과
 GET  /reader/documents/{doc_id}/file   원본 보기
 """
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from app.a0_reader.shipments import list_shipments
+from app.a0_reader.sources import service as sources
 from app.a1_history.rows import service as rows_service
 from app.core.config import get_settings
 from app.core.errors import AppError
@@ -50,7 +56,12 @@ async def upload(
                 "too_large", f"{f.filename}: {MAX_FILE_MB}MB를 넘는 파일은 올릴 수 없습니다."
             )
         got.append((f.filename or "file", data))
-    return rows_service.process_upload(shipper_id, got, folder_id or None)
+    out = rows_service.process_upload(shipper_id, got, folder_id or None)
+    # 같은 파일을 DB·드라이브에서 또 가져와 선적 건이 겹치지 않게 기록(HS 요청 11/28)
+    sources.record(
+        shipper_id, "upload", [(f"{out['folder_id']}/{n}", d) for n, d in got], out["folder_id"]
+    )
+    return out
 
 
 @router.get("/shipments")
@@ -109,3 +120,40 @@ def document_file(doc_id: str) -> FileResponse:
 @router.post("/inbox/scan")
 def inbox_scan(shipper_id: str) -> dict:
     return rows_service.scan_inbox(shipper_id)
+
+
+# ── 서류 가져오기: DB·구글 드라이브 (HS 요청 11/28) ──────────────────────
+def _remote_token(request: Request) -> str | None:
+    sess = getattr(request.state, "session", None) or {}
+    return sess.get("remote_token")
+
+
+class ImportIn(BaseModel):
+    shipper_id: str
+    keys: list[str]
+    labels: dict[str, str] = {}
+
+
+@router.get("/sources")
+def sources_status(request: Request) -> dict:
+    return sources.sources_status(_remote_token(request))
+
+
+@router.get("/db/shipments")
+def db_shipments(request: Request, shipper_id: str, all: bool = False) -> dict:  # noqa: A002
+    return sources.db_shipments(shipper_id, _remote_token(request), all_shippers=all)
+
+
+@router.post("/db/import")
+def db_import(request: Request, body: ImportIn) -> dict:
+    return sources.db_import(body.shipper_id, body.keys, _remote_token(request))
+
+
+@router.get("/drive/shipments")
+def drive_shipments(shipper_id: str, all: bool = False, display: str = "") -> dict:  # noqa: A002
+    return sources.drive_shipments(shipper_id, display, all_shippers=all)
+
+
+@router.post("/drive/import")
+def drive_import(body: ImportIn) -> dict:
+    return sources.drive_import(body.shipper_id, body.keys, body.labels)
