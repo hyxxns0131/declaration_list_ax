@@ -92,7 +92,10 @@ def _bl_label(rows: list[HistoryRow], bl: str) -> str:
 
 
 def process_upload(
-    shipper_id: str, files: list[tuple[str, bytes]], folder_id: str | None = None
+    shipper_id: str,
+    files: list[tuple[str, bytes]],
+    folder_id: str | None = None,
+    save_to_drive: bool = True,
 ) -> dict:
     """폴더 1개 = 선적서류 1건(RULES 11-1). 응답: 만든·고친 row_id, 서류별 판독 결과.
     folder_id를 주면 그 선적 건(폴더)에 서류를 더 올린다(화면 ① [이 건에 서류 더 올리기], HS 요청 11/27)."""
@@ -152,7 +155,9 @@ def process_upload(
     _drop_stale(orphans, set(created) | set(updated))
 
     drive_result = drive.status()
-    if drive_result["ok"]:
+    if (
+        save_to_drive and drive_result["ok"]
+    ):  # 드라이브에서 가져온 서류는 드라이브에 다시 올리지 않는다
         rows = work_db.get_rows(created + updated)
         label = _bl_label(rows, bl_no) if bl_no else f"[확인 필요] {folder_id}"
         for d in docs:

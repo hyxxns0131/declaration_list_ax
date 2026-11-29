@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     # 구글 시트 ID (공유본만. 운영용 ID 금지)
     spreadsheet_id: str = ""  # 검역 이력 (공유본)
     item_spreadsheet_id: str = ""  # 품목사항 (공유본)
+    # '선적서류 공유' 폴더. 비우면 이름으로 찾는다(검역 리스트 ① 드라이브에서 고르기, 공유 드라이브 지도 11/28)
+    drive_shipping_folder_id: str = ""
     gmail_sender: str = ""
     alert_email_to: str = ""
 

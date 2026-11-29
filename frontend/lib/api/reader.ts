@@ -1,6 +1,13 @@
 // 서류 판독 API (A0). 담당: KHS
 import { api, apiBlob, qs, saveBlob } from "@/lib/api/client";
-import type { PreviewOut, UploadOut } from "@/lib/types/reader";
+import type {
+  ImportOut,
+  PreviewOut,
+  SourceKind,
+  SourceListOut,
+  SourcesStatus,
+  UploadOut,
+} from "@/lib/types/reader";
 
 export const previewFiles = (shipperId: string, filenames: string[]) =>
   api<PreviewOut>("/reader/preview", {
@@ -52,4 +59,16 @@ export const rereadShipment = (shipperId: string, folderIds: string[]) =>
   api<{ bl_no: string; documents: number; created: string[]; updated: string[] }>("/reader/shipments/reread", {
     method: "POST",
     body: JSON.stringify({ shipper_id: shipperId, folder_ids: folderIds }),
+  });
+
+// ── 서류 가져오기: DB(Supabase)·구글 드라이브 (HS 요청 11/28). 둘 다 읽기만 하고, 같은 파일은 다시 가져오지 않는다 ──
+export const getSourcesStatus = () => api<SourcesStatus>("/reader/sources");
+
+export const listSource = (kind: SourceKind, shipperId: string, all: boolean, display = "") =>
+  api<SourceListOut>(`/reader/${kind}/shipments${qs({ shipper_id: shipperId, all, display: kind === "drive" ? display : "" })}`);
+
+export const importSource = (kind: SourceKind, shipperId: string, keys: string[], labels: Record<string, string>) =>
+  api<ImportOut>(`/reader/${kind}/import`, {
+    method: "POST",
+    body: JSON.stringify({ shipper_id: shipperId, keys, labels }),
   });

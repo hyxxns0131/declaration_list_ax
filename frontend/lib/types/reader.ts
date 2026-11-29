@@ -78,3 +78,52 @@ export type DocState = "ok" | "missing" | "unreadable" | "unknown" | "check";
 /** 카드의 버튼 하나: B/L 번호 입력 → 빠진 서류 올리기 → 서류 다시 보기 → 대조 결과 보기 → 끝 */
 export type NextStep = "enter_bl" | "upload_missing" | "fix_docs" | "review" | "done";
 
+
+// ── 서류 가져오기: DB·구글 드라이브 (HS 요청 11/28) ──
+export type SourceKind = "db" | "drive";
+
+export interface SourceFile {
+  ref: string;
+  name: string;
+  kind: string;
+  size: number;
+}
+
+export interface SourceShipment {
+  key: string;
+  label: string;
+  category: string;
+  shipper: string;
+  files: SourceFile[];
+  imported: boolean;
+  imported_files: number;
+}
+
+export interface SourceListOut {
+  ok: boolean;
+  reason: string;
+  shipments: SourceShipment[];
+}
+
+export interface ImportResult {
+  label: string;
+  files: number;
+  status: "imported" | "added" | "skipped" | "failed";
+  folder_id: string | null;
+  bl_no: string;
+  rows: number;
+  new_files: number;
+  warnings: string[];
+}
+
+export interface ImportOut {
+  ok: boolean;
+  reason: string;
+  results: ImportResult[];
+  ai_note: string;
+}
+
+export interface SourcesStatus {
+  db: { ok: boolean; reason: string };
+  drive: { ok: boolean; reason: string; roots: string[] };
+}

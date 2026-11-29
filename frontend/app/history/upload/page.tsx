@@ -2,10 +2,12 @@
 // 탭 3. 검역 리스트 › ① 서류 올리기·추출 (DESIGN 3-1-1·3-7, 검역 리스트 탭 1단계). 담당: KHS
 // HS 요청 11/27 "보기 편하게, 초보자도 쉽게": '지금 할 일' 한 줄(3단계 안내 상자는 HS 요청으로 뺌),
 // 선적 건 카드는 할 일 있는 건이 위·끝난 건이 아래, 카드마다 버튼 하나. 드라이브 접수 폴더 가져오기(화주 설정 inbox).
+// HS 요청 11/28: 위에 '서류 가져오기' 3가지(내 PC · DB에서 고르기 · 구글 드라이브에서 고르기, components/reader/SourcePicker).
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { ShipmentCards } from "@/components/reader/ShipmentCards";
+import { SourcePicker } from "@/components/reader/SourcePicker";
 import { UploadDialog } from "@/components/reader/UploadDialog";
 import { ListHeader } from "@/components/review/ListHeader";
 import { pillPrimary, pillSecondary } from "@/components/review/listUi";
@@ -79,6 +81,8 @@ export default function UploadPage() {
       <ListHeader title={T.side.list.upload} onChanged={() => load()} />
       {(shipperError ?? error) !== null && <ErrorLine error={shipperError ?? error} onRetry={load} />}
       {note && <Notice>{note}</Notice>}
+
+      <SourcePicker shipperId={shipperId} shipperName={shipperName} onUploadPc={() => openUpload()} onImported={load} />
 
       {inboxOn && (
         <Card>

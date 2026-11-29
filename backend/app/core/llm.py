@@ -159,6 +159,31 @@ def send_allowed() -> bool:
     return bool(all_names())
 
 
+# OpenAI 크레딧 소진(429 insufficient_quota)·요청 한도·키 오류(401)면 서류마다 다시 부르지 않고 잠시 쉰다(HS 11/28).
+# 그동안은 규칙만으로 판독하고, 화면에는 last_problem() 한 줄만 보인다. 키·응답 원문은 남기지 않는다.
+COOLDOWN_SEC = 10 * 60
+_problem: dict = {"until": 0.0, "text": ""}
+
+
+def _classify_error(e: Exception) -> str:
+    code = getattr(e, "status_code", None) or getattr(
+        getattr(e, "response", None), "status_code", None
+    )
+    body = str(getattr(e, "body", "") or e)
+    if code == 429 and "quota" in body:
+        return "OpenAI 크레딧이 없어 AI 없이 규칙만으로 읽었습니다(빈 칸은 직접 입력)."
+    if code == 429:
+        return "OpenAI 요청 한도에 걸려 AI 없이 규칙만으로 읽었습니다. 잠시 뒤 [이 건 다시 읽기]를 눌러 주세요."
+    if code in (401, 403):
+        return "OpenAI 키가 맞지 않아 AI 없이 규칙만으로 읽었습니다(.env OPENAI_API_KEY 확인)."
+    return ""
+
+
+def last_problem() -> str:
+    """최근 10분 안에 AI를 못 쓴 이유(없으면 빈 문자열)."""
+    return _problem["text"] if _problem["until"] > time.time() else ""
+
+
 def ready() -> bool:
     """AI를 실제로 부를 수 있는지: LLM_ENABLED이고 OPENAI_API_KEY가 있다."""
     return get_settings().llm_enabled and bool(api_key())
@@ -174,6 +199,9 @@ def call_structured(
 ) -> T | None:
     """프롬프트 + 입력 → schema로 검증된 결과. 못 얻으면 None(호출한 쪽이 '확인 필요'로 둔다)."""
     if not ready():  # 꺼짐 또는 키 없음 → 규칙만으로 (AGENTS 7-7)
+        return None
+    if last_problem():  # 크레딧 소진·키 오류 직후: 쉬는 동안 부르지 않는다
+        _log(prompt_name, version, {"skipped": "cooldown"}, ok=False)
         return None
     # 임시 안전 조치(11/26, HS 결정 전): PC 전용 실제 화주명 목록이 없으면 서류 글자·이미지를 보내지 않는다.
     # 목록이 있으면 모든 화주 이름 + 호출한 쪽이 넘긴 이름을 가린 뒤 보낸다(MASK_SHIPPER_NAMES와 상관없이).
@@ -196,8 +224,11 @@ def call_structured(
     for _ in range(2):  # 처음 + 1회 재시도
         try:
             text, usage = _ask(system, user, images)
-        except Exception:  # 통신·인증 오류 — 판단은 '확인 필요'로 계속한다
-            _log(prompt_name, version, {}, ok=False)
+        except Exception as e:  # 통신·인증 오류 — 판단은 '확인 필요'로 계속한다
+            why = _classify_error(e)
+            if why:
+                _problem.update(until=time.time() + COOLDOWN_SEC, text=why)
+            _log(prompt_name, version, {"error": type(e).__name__}, ok=False)
             return None
         try:
             result = schema.model_validate(_extract_json(text))
