@@ -1,10 +1,11 @@
 "use client";
-// 재질 카드 ④ 안: [라벨 읽기] — 모델 폴더 라벨에서 재질을 읽어 재질 코드명으로 맞춘 결과(11/30).
+// 재질 카드 ④ 안: [라벨 읽기] — 카드에는 한 줄 요약, 자세한 건 모달(11/30: 카드가 길어져 읽기 불편).
 // 재질 관련 값만 저장·표시. 제조자는 읽은 그때만(저장 안 함), 수출자와 다를 수 있음. 재질 칸은 안 바꿈. 담당: LSY
 import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
 import { ErrorLine } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { getLabel, readLabel } from "@/lib/api/judge";
@@ -12,15 +13,87 @@ import type { LabelView } from "@/lib/api/judge";
 import { JUDGE } from "@/lib/text/judge";
 
 const L = JUDGE.detail.label;
+const muted = { color: colors.muted } as const;
+
+function LabelDetail({ view, model }: { view: LabelView; model: string }) {
+  const s = view.stored;
+  return (
+    <div style={{ display: "grid", gap: space.sm, fontSize: font.md, lineHeight: 1.6 }}>
+      {view.ok === false && <div style={{ color: colors.needCheck }}>{view.reason}</div>}
+      {(view.notes ?? s?.notes ?? []).map((n) => (
+        <div key={n} style={{ ...muted, fontSize: font.sm }}>
+          {n}
+        </div>
+      ))}
+      {!s && <div style={muted}>{L.none}</div>}
+      {s && (
+        <>
+          <div style={{ color: s.model_confirmed ? colors.ok : colors.mismatch }}>
+            {s.model_confirmed ? L.modelOk(model) : L.modelNo(model)}
+          </div>
+          <section>
+            <b>{L.material}</b>
+            <div>{s.material_text || "-"}</div>
+          </section>
+          <section>
+            <b>{L.mapped}</b>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: font.sm, marginTop: 4 }}>
+              <tbody>
+                {s.terms.map((t) => (
+                  <tr key={t.raw} style={{ borderTop: `1px solid ${colors.border}` }}>
+                    <td style={{ padding: 4 }}>{t.raw}</td>
+                    <td style={{ padding: 4 }}>→</td>
+                    <td style={{ padding: 4 }}>
+                      {t.code_name ? <Badge tone="ok">{t.code_name}</Badge> : <Badge tone="needCheck">? {L.unknown}</Badge>}
+                    </td>
+                    <td style={{ padding: 4, ...muted }}>{t.how}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+          <section>
+            <b>{L.now}</b>
+            <div>
+              {view.material_now || "-"}{" "}
+              {view.label_warning ? (
+                <div style={{ color: colors.mismatch }}>{view.label_warning}</div>
+              ) : (
+                view.material_now && <span style={{ color: colors.ok }}>✓ {L.same}</span>
+              )}
+            </div>
+          </section>
+          {view.maker !== undefined && (
+            <section>
+              <b>{L.maker}</b>
+              <div>
+                {view.maker || "-"} <span style={muted}>· {L.makerDoc}: </span>
+                {view.maker_doc || "-"}
+              </div>
+              <div style={{ ...muted, fontSize: font.sm }}>{L.makerNote}</div>
+            </section>
+          )}
+          <div style={{ ...muted, fontSize: font.sm }}>
+            {s.source && L.source(s.source)} · {L.readAt(s.read_at.replace("T", " "))}
+            {typeof view.dropped === "number" && view.dropped > 0 && ` · ${L.dropped(view.dropped)}`}
+          </div>
+        </>
+      )}
+      <div style={{ ...muted, fontSize: font.sm }}>{L.privacy}</div>
+    </div>
+  );
+}
 
 export function LabelReadBox({ rowId, model, onChanged }: { rowId: string; model: string; onChanged?: () => void }) {
   const [view, setView] = useState<LabelView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     setView(null);
     setError(null);
+    setOpen(false);
     getLabel(rowId).then(setView).catch(setError);
   }, [rowId]);
 
@@ -30,6 +103,7 @@ export function LabelReadBox({ rowId, model, onChanged }: { rowId: string; model
     try {
       const v = await readLabel(rowId);
       setView(v);
+      setOpen(true); // 읽은 결과는 바로 모달로
       if (v.ok) onChanged?.();
     } catch (e) {
       setError(e);
@@ -41,68 +115,34 @@ export function LabelReadBox({ rowId, model, onChanged }: { rowId: string; model
   const s = view?.stored;
   return (
     <div style={{ marginTop: space.xs, borderTop: `1px solid ${colors.border}`, paddingTop: space.xs, display: "grid", gap: 4 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: space.xs }}>
-        <b>{L.title}</b>
+      <b>{L.title}</b>
+      {error !== null && <ErrorLine error={error} />}
+      <div style={{ fontSize: font.sm }}>
+        {!s && <span style={muted}>{L.notYet}</span>}
+        {s && (
+          <span>
+            <span style={{ color: s.model_confirmed ? colors.ok : colors.mismatch }}>{s.model_confirmed ? "✓" : "✗"}</span>{" "}
+            {s.code_names.join(", ") || "-"}
+            {s.unknown.length > 0 && <span style={{ color: colors.needCheck }}> · ? {s.unknown.length}</span>}
+            {view?.label_warning && <span style={{ color: colors.mismatch }}> · ⚠ {L.differ}</span>}
+          </span>
+        )}
+      </div>
+      <div style={{ display: "flex", gap: space.xs, flexWrap: "wrap" }}>
+        {view && (s || view.ok === false) && (
+          <Button small variant="ghost" onClick={() => setOpen(true)}>
+            {L.detail}
+          </Button>
+        )}
         <Button small onClick={read} disabled={busy}>
           {busy ? L.reading : s ? L.reread : L.read}
         </Button>
       </div>
-      {error !== null && <ErrorLine error={error} />}
-      {view && view.ok === false && <div style={{ color: colors.needCheck }}>{view.reason}</div>}
-      {(view?.notes ?? s?.notes ?? []).map((n) => (
-        <div key={n} style={{ color: colors.muted, fontSize: font.sm }}>
-          {n}
-        </div>
-      ))}
-      {view && !s && view.ok !== false && <div style={{ color: colors.muted }}>{L.none}</div>}
-      {s && (
-        <>
-          <div style={{ color: s.model_confirmed ? colors.ok : colors.mismatch }}>
-            {s.model_confirmed ? L.modelOk(model) : L.modelNo(model)}
-          </div>
-          <div>
-            <span style={{ color: colors.muted }}>{L.material}: </span>
-            {s.material_text || "-"}
-          </div>
-          <div style={{ display: "flex", gap: 4, flexWrap: "wrap", alignItems: "center" }}>
-            <span style={{ color: colors.muted }}>{L.mapped}: </span>
-            {s.code_names.map((c) => (
-              <Badge key={c} tone="ok">
-                {c}
-              </Badge>
-            ))}
-            {s.unknown.map((u) => (
-              <Badge key={u} tone="needCheck" title={L.unknown}>
-                ? {u}
-              </Badge>
-            ))}
-          </div>
-          <div>
-            <span style={{ color: colors.muted }}>{L.now}: </span>
-            {view?.material_now || "-"}{" "}
-            {view?.label_warning ? (
-              <span style={{ color: colors.mismatch }}>{view.label_warning}</span>
-            ) : (
-              view?.material_now && <span style={{ color: colors.ok }}>✓ {L.same}</span>
-            )}
-          </div>
-          {view?.maker !== undefined && (
-            <div style={{ fontSize: font.sm }}>
-              <div>
-                <span style={{ color: colors.muted }}>{L.maker}: </span>
-                {view.maker || "-"} · <span style={{ color: colors.muted }}>{L.makerDoc}: </span>
-                {view.maker_doc || "-"}
-              </div>
-              <div style={{ color: colors.muted }}>{L.makerNote}</div>
-            </div>
-          )}
-          <div style={{ color: colors.muted, fontSize: font.sm }}>
-            {s.source && L.source(s.source)} · {L.readAt(s.read_at.replace("T", " "))}
-            {typeof view?.dropped === "number" && view.dropped > 0 && ` · ${L.dropped(view.dropped)}`}
-          </div>
-        </>
+      {open && view && (
+        <Modal title={`${L.title} · ${model}`} onClose={() => setOpen(false)} width={560}>
+          <LabelDetail view={view} model={model} />
+        </Modal>
       )}
-      <div style={{ color: colors.muted, fontSize: font.sm }}>{L.privacy}</div>
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { Modal } from "@/components/ui/Modal";
 import { ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { LabelReadBox } from "@/components/judge/LabelReadBox";
@@ -39,6 +40,7 @@ function matches(src: string, e: Evidence): boolean {
 function ModelDocsList({ rowId }: { rowId: string }) {
   const [docs, setDocs] = useState<ModelDocs | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     setDocs(null);
     setError(null);
@@ -51,7 +53,15 @@ function ModelDocsList({ rowId }: { rowId: string }) {
       {docs === null && error === null && <span style={{ color: colors.muted }}>{D.docsLoading}</span>}
       {docs && !docs.ok && <div style={{ color: colors.muted }}>{docs.reason}</div>}
       {docs?.ok && (
-        <>
+        <div style={{ display: "flex", gap: space.xs, alignItems: "center", flexWrap: "wrap", fontSize: font.sm }}>
+          <span>{D.docsCount(docs.files.length)}</span>
+          <Button small variant="ghost" onClick={() => setOpen(true)}>
+            {D.docsOpen}
+          </Button>
+        </div>
+      )}
+      {open && docs?.ok && (
+        <Modal title={D.docsTitle} onClose={() => setOpen(false)} width={560}>
           <div style={{ color: colors.muted, wordBreak: "break-all" }}>{docs.path}</div>
           <div style={{ color: colors.muted }}>{D.docsPrivate}</div>
           <ul style={list}>
@@ -62,7 +72,7 @@ function ModelDocsList({ rowId }: { rowId: string }) {
               </li>
             ))}
           </ul>
-        </>
+        </Modal>
       )}
     </div>
   );
