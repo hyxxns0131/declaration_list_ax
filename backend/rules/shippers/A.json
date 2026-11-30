@@ -1,12 +1,12 @@
 {
   "shipper_id": "A",
   "display_name": "A사(가전)",
+  "required_docs": ["CI", "PL", "BL", "CO"],
   "merge_spare_parts": true,
-  "color_check": false,
   "product_name_with_model": true,
   "spare_same_as_model": true,
+  "color_check": false,
   "prefer_past_factory_code": true,
-  "mask_names": [],
   "exceptions": [
     {
       "key": "prefer_past_factory_code",
