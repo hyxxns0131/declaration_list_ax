@@ -2,13 +2,12 @@
 
 - 엑셀 파일과 같은 값(build_item_sheet)을 공유 드라이브 폴더에 새 구글 시트로 만든다. 기존 파일은 건드리지 않는다.
 - 시트 이름: 품목사항_{화주}사_신고건{번호}_{YYYYMMDD} (LSY 11/28). 같은 이름이 있어도 새로 만든다(구글은 이름 중복 허용).
-- 만들 폴더: .env의 ITEM_SHEET_FOLDER_ID(공유본 폴더 ID, 공개 저장소라 .env에만). 아직 core 설정 칸이 없어
-  .env 파일을 직접 읽는다 → KHS에 core/config·.env.example 칸 추가 요청(제안).
+- 만들 폴더: .env의 ITEM_SHEET_FOLDER_ID, 없으면 DRIVE_WRITE_FOLDER_ID(쓰기용 연습 드라이브, 11/30 읽기/쓰기 분리).
+  폴더 ID는 공개 저장소라 .env에만.
 - 로그인·토큰은 core/storage/google_auth의 공개 함수만 쓴다. core/storage/sheets.py(공통, KHS)는 고치지 않는다.
 - 구글 로그인 없음·폴더 ID 없음 → 아무것도 만들지 않고 이유만 돌려준다.
 """
 
-import os
 from datetime import date
 
 import httpx
@@ -16,7 +15,7 @@ import httpx
 from app.a3_judge.item_sheet.build import HEADERS, build_item_sheet
 from app.a3_judge.item_sheet.bulk import _declarations, _problems
 from app.a4_settings.engine.service import get_rules
-from app.core.config import REPO_ROOT
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.storage import google_auth
 
@@ -27,16 +26,10 @@ FOLDER_ENV = "ITEM_SHEET_FOLDER_ID"
 
 
 def folder_id() -> str:
-    """환경 변수 → .env 순서로. 값은 화면·로그에 내지 않는다."""
-    v = os.getenv(FOLDER_ENV, "").strip()
-    if v:
-        return v
-    try:
-        from dotenv import dotenv_values
-
-        return str(dotenv_values(REPO_ROOT / ".env").get(FOLDER_ENV) or "").strip()
-    except Exception:  # dotenv 없음·파일 없음
-        return ""
+    """만들 폴더: ITEM_SHEET_FOLDER_ID → 없으면 DRIVE_WRITE_FOLDER_ID(쓰기용 연습 드라이브, 11/30). 값은 화면·로그에 내지 않는다.
+    기존 공유 드라이브는 읽기 전용이라 여기에 쓰지 않는다."""
+    s = get_settings()
+    return (s.item_sheet_folder_id or s.drive_write_folder_id or "").strip()
 
 
 def sheet_title(shipper_id: str, number: int, on: date | None = None) -> str:
@@ -74,7 +67,7 @@ def create_item_sheet(shipper_id: str, declaration_id: str) -> dict:
     if not folder:
         return {
             "ok": False,
-            "reason": f"{FOLDER_ENV}가 .env에 없습니다(품목사항 시트를 만들 폴더).",
+            "reason": f"{FOLDER_ENV}·DRIVE_WRITE_FOLDER_ID가 .env에 없습니다(품목사항 시트를 만들 연습용 드라이브 폴더).",
         }
     h = google_auth.headers()
     if not h:

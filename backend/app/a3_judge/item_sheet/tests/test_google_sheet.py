@@ -26,7 +26,7 @@ def fake_google(monkeypatch):
             return FakeResp({"id": "SHEET1", "webViewLink": "https://example.invalid/s/SHEET1"})
         return FakeResp({"updatedCells": 1})
 
-    monkeypatch.setenv(google_sheet.FOLDER_ENV, "FOLDER-TEST")
+    monkeypatch.setattr(google_sheet, "folder_id", lambda: "FOLDER-TEST")
     monkeypatch.setattr(google_auth, "headers", lambda: {"Authorization": "Bearer fake"})
     monkeypatch.setattr(google_sheet.httpx, "request", req)
     return calls
@@ -60,9 +60,28 @@ def test_creates_sheet_in_folder_with_rows(client, fake_google):  # noqa: F811
 def test_no_folder_or_login_makes_nothing(client, monkeypatch):  # noqa: F811
     decls = _upload_a(client)
     did = decls[0]["declaration_id"]
-    monkeypatch.setenv(google_sheet.FOLDER_ENV, "")
     monkeypatch.setattr(google_sheet, "folder_id", lambda: "")
     out = client.post(
         "/api/judge/item-sheet/google", params={"shipper_id": "A", "declaration_id": did}
     ).json()
     assert out["ok"] is False
+
+
+def test_folder_falls_back_to_write_drive(monkeypatch):
+    """ITEM_SHEET_FOLDER_ID가 없으면 DRIVE_WRITE_FOLDER_ID(연습용 드라이브). 둘 다 없으면 빈 값(안 만듦)."""
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("ITEM_SHEET_FOLDER_ID", "")
+    monkeypatch.setenv("DRIVE_WRITE_FOLDER_ID", "WRITE-ROOT")
+    get_settings.cache_clear()
+    try:
+        assert google_sheet.folder_id() == "WRITE-ROOT"
+        monkeypatch.setenv("ITEM_SHEET_FOLDER_ID", "ITEM-FOLDER")
+        get_settings.cache_clear()
+        assert google_sheet.folder_id() == "ITEM-FOLDER"
+        monkeypatch.setenv("ITEM_SHEET_FOLDER_ID", "")
+        monkeypatch.setenv("DRIVE_WRITE_FOLDER_ID", "")
+        get_settings.cache_clear()
+        assert google_sheet.folder_id() == ""
+    finally:
+        get_settings.cache_clear()
