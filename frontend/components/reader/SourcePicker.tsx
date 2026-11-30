@@ -1,5 +1,6 @@
 "use client";
-// 검역 리스트 ① 서류 가져오기: [내 PC에서 올리기] · [DB에서 고르기] · [구글 드라이브에서 고르기] (HS 요청 11/28). 담당: KHS
+// 검역 리스트 ① 서류 가져오기: [내 PC에서 올리기] · [구글 드라이브에서 고르기] (HS 요청 11/28).
+// [DB에서 고르기]는 같은 서류가 드라이브에 있어 기본으로 숨긴다(백엔드 READER_DB_IMPORT_ENABLED, HS 결정 11/30). 담당: KHS
 // DB·드라이브는 폴더(= 선적 건) 목록에서 체크해 가져온다. 백엔드가 읽기만 하고, 같은 파일은 다시 가져오지 않는다.
 import { useCallback, useEffect, useState } from "react";
 
@@ -8,6 +9,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { ErrorLine, Notice } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
+import { checkConnections } from "@/lib/api/core";
 import { getSourcesStatus, importSource, listSource } from "@/lib/api/reader";
 import { SOURCES as S } from "@/lib/text/reader";
 import type { ImportOut, SourceKind, SourceListOut, SourcesStatus } from "@/lib/types/reader";
@@ -33,15 +35,17 @@ export function SourcePicker({
     getSourcesStatus().then(setStatus).catch(() => setStatus(null));
   }, []);
 
+  // [DB에서 고르기]는 백엔드 설정이 켜졌을 때만(같은 서류가 드라이브에 있어 기본 꺼짐, HS 결정 11/30)
   const tabs: { key: Tab; label: string; off?: boolean }[] = [
     { key: "pc", label: S.tabs.pc },
-    { key: "db", label: S.tabs.db, off: status ? !status.db.ok : false },
+    ...(status?.db.enabled ? [{ key: "db" as Tab, label: S.tabs.db, off: !status.db.ok }] : []),
     { key: "drive", label: S.tabs.drive, off: status ? !status.drive.ok : false },
   ];
 
   return (
     <Card title={S.title}>
       <p style={{ margin: `-${space.xs}px 0 ${space.md}px`, fontSize: font.sm, color: colors.muted }}>{S.sub}</p>
+      <DriveStatusLine status={status} onChecked={() => getSourcesStatus().then(setStatus).catch(() => undefined)} />
       <div role="tablist" style={{ display: "flex", gap: space.xs, flexWrap: "wrap", marginBottom: space.md }}>
         {tabs.map((t) => {
           const on = t.key === tab;
@@ -88,6 +92,48 @@ export function SourcePicker({
         />
       )}
     </Card>
+  );
+}
+
+/** "구글 드라이브: 연결됨 / 연결 안 됨 (이유)" + [연결 검사] (연결 설정 탭과 같은 검사, 키 값은 오지 않음) */
+function DriveStatusLine({ status, onChecked }: { status: SourcesStatus | null; onChecked: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const check = async () => {
+    setBusy(true);
+    try {
+      const out = await checkConnections("drive");
+      const row = out.rows.find((r) => r.key === "drive");
+      const last = row?.last;
+      setMsg({ ok: last?.state === "ok", text: last?.message ?? row?.config_reason ?? "" });
+      onChecked();
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const ok = msg ? msg.ok : status?.drive.ok ?? false;
+  const why = msg ? msg.text : status?.drive.reason ?? "";
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap", marginBottom: space.md, fontSize: font.sm }}>
+      <span>
+        <strong>{S.driveLabel}:</strong>{" "}
+        {status === null && !msg ? (
+          <span style={{ color: colors.muted }}>…</span>
+        ) : (
+          <span style={{ color: ok ? colors.ok : colors.mismatch, fontWeight: 700 }}>
+            {ok ? `● ${S.driveOk}` : `○ ${S.driveOff}`}
+          </span>
+        )}
+        {why && <span style={{ color: colors.muted }}> ({why})</span>}
+      </span>
+      <button type="button" style={{ ...pillSecondary, height: 28, fontSize: font.sm }} onClick={check} disabled={busy}>
+        {busy ? S.driveChecking : S.driveCheck}
+      </button>
+    </div>
   );
 }
 
@@ -262,6 +308,7 @@ function ImportSummary({ out }: { out: ImportOut }) {
   return (
     <div style={{ marginTop: space.md }}>
       <Notice tone={failed ? "warn" : "info"}>{S.done(done, skipped, failed)}</Notice>
+      {(out.switched ?? 0) > 0 && <Notice tone="info">{S.switched(out.switched ?? 0)}</Notice>}
       {out.ai_note && <Notice tone="warn">{out.ai_note}</Notice>}
       <ul style={{ margin: `${space.xs}px 0 0`, paddingLeft: space.lg, fontSize: font.sm, lineHeight: 1.7 }}>
         {out.results.map((r, i) => (

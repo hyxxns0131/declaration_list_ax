@@ -55,6 +55,10 @@ class Settings(BaseSettings):
     item_spreadsheet_id: str = ""  # 품목사항 (공유본)
     # '선적서류 공유' 폴더. 비우면 이름으로 찾는다(검역 리스트 ① 드라이브에서 고르기, 공유 드라이브 지도 11/28)
     drive_shipping_folder_id: str = ""
+    # 검역 리스트 ① [DB에서 고르기](Supabase samc_files의 선적서류 가져오기). 같은 선적서류가 구글 드라이브에도 있어
+    # 두 번 들어오므로 기본 꺼짐(HS 결정 11/30). /reader/db/* 가져오기만 막는다 — 화주명 목록·재질 코드·법령·
+    # samc_* 이력 읽기 등 다른 Supabase 읽기는 그대로 쓴다.
+    reader_db_import_enabled: bool = False
     gmail_sender: str = ""
     alert_email_to: str = ""
 

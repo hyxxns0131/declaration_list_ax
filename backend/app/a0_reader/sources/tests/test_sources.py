@@ -12,6 +12,9 @@ def db(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCAL_DB_PATH", str(tmp_path / "t.db"))
     monkeypatch.setenv("SUPABASE_URL", "https://example.invalid")
     monkeypatch.setenv("SUPABASE_ANON_KEY", "test-anon")
+    monkeypatch.setenv(
+        "READER_DB_IMPORT_ENABLED", "true"
+    )  # DB 가져오기 시험(기본은 꺼짐, 아래 따로 시험)
     from app.core.config import get_settings
     from app.core.storage import local_db
 

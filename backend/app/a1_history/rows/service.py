@@ -450,6 +450,9 @@ def review(row_id: str) -> dict:
         if c.flag in ("need_check", "need_input", "mismatch")
     ]
     files = []
+    from app.a0_reader.sources import tags  # 서류 출처 표시(HS 요청 11/30)
+
+    src = tags.doc_sources([d.doc_id for d in docs])
     for d in docs:
         got = work_db.get_document(d.doc_id)
         files.append(
@@ -458,6 +461,7 @@ def review(row_id: str) -> dict:
                 "doc_type": d.doc_type,
                 "filename": got[1] if got else d.doc_id,
                 "warnings": d.warnings,
+                "source": src.get(d.doc_id, tags.UNKNOWN),
             }
         )
     return {

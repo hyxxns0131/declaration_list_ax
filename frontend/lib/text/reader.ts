@@ -69,6 +69,7 @@ export const CARDS = {
   files: "받은 파일",
   others: "기타 서류",
   rows: (n: number) => `검역 리스트 ${n}행`,
+  from: "출처",
   next: {
     enter_bl: "B/L 번호 입력하기",
     upload_missing: "이 건에 서류 더 올리기",
@@ -143,4 +144,21 @@ export const SOURCES = {
     `${n}건 가져왔습니다${skipped ? ` · 이미 있던 ${skipped}건 건너뜀` : ""}${failed ? ` · 실패 ${failed}건` : ""}`,
   max: "한 번에 20건까지 가져올 수 있습니다.",
   off: "연결 안 됨",
+  switched: (n: number) => `이미 있던 서류 ${n}개의 출처를 '구글 드라이브'로 바꿨습니다(값은 그대로)`,
+  // 구글 드라이브 연결 상태 줄 (HS 요청 11/30)
+  driveLabel: "구글 드라이브",
+  driveOk: "연결됨",
+  driveOff: "연결 안 됨",
+  driveCheck: "연결 검사",
+  driveChecking: "검사 중…",
 } as const;
+
+// 서류 출처 배지(글자, HS 요청 11/30): 구글 드라이브 · 직접 올림 · DB
+export const SOURCE_LABELS: Record<string, string> = {
+  drive: "구글 드라이브",
+  upload: "직접 올림",
+  db: "DB",
+  unknown: "출처 기록 없음",
+};
+export const SOURCE_TIP = "이 서류를 어디서 가져왔는지 (같은 파일이 드라이브에도 있으면 '구글 드라이브')";
+export const VIEW_RESTRICTED = "원본 보기 제한 — 화주 정보 보호";

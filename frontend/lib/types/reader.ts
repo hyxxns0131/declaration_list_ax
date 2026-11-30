@@ -23,8 +23,12 @@ export interface UploadOut {
 }
 
 // 선적 건 목록 (GET /reader/shipments, 검역 리스트 탭 1단계)
+/** 서류 출처: 구글 드라이브 · 직접 올림 · DB · 기록 없음 (HS 요청 11/30) */
+export type DocSource = "drive" | "upload" | "db" | "unknown";
+
 export interface ShipmentDoc {
   doc_id: string;
+  source: DocSource;
   doc_type: string;
   filename: string;
   parser: string;
@@ -58,6 +62,8 @@ export interface Shipment {
   bl_no: string;
   folder_ids: string[];
   documents: Record<string, ShipmentDoc>;
+  /** 이 선적 건 서류들의 출처 */
+  doc_sources: DocSource[];
   missing: string[];
   missing_marks: string[];
   status: "자료 추가 필요" | "확인 필요" | "추출 완료";
@@ -113,6 +119,8 @@ export interface ImportResult {
   bl_no: string;
   rows: number;
   new_files: number;
+  /** 이미 있던 같은 파일의 출처가 바뀐 서류 수(DB → 구글 드라이브) */
+  switched?: number;
   warnings: string[];
 }
 
@@ -121,9 +129,11 @@ export interface ImportOut {
   reason: string;
   results: ImportResult[];
   ai_note: string;
+  switched?: number;
 }
 
 export interface SourcesStatus {
-  db: { ok: boolean; reason: string };
+  /** enabled=false면 [DB에서 고르기]를 보이지 않는다(드라이브와 겹쳐서, HS 결정 11/30) */
+  db: { ok: boolean; enabled?: boolean; reason: string };
   drive: { ok: boolean; reason: string; roots: string[] };
 }

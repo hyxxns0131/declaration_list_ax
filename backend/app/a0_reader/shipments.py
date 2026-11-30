@@ -3,6 +3,7 @@
 (검역 리스트 탭 1단계, HS 요청 11/26)
 """
 
+from app.a0_reader.sources import tags
 from app.a1_history.missing.service import MARK_BL, MARK_CI_PL
 from app.core.schema.document import ParsedDocument
 from app.core.storage import work_db, work_db_more
@@ -42,9 +43,10 @@ def _next(g: dict) -> str:
     return "done"
 
 
-def _doc_summary(doc: ParsedDocument, filename: str) -> dict:
+def _doc_summary(doc: ParsedDocument, filename: str, source: str = tags.UNKNOWN) -> dict:
     return {
         "doc_id": doc.doc_id,
+        "source": source,  # drive | upload | db | unknown (HS 요청 11/30)
         "doc_type": doc.doc_type,
         "filename": filename,
         "parser": doc.parser,
@@ -69,6 +71,7 @@ def _doc_summary(doc: ParsedDocument, filename: str) -> dict:
 def list_shipments(shipper_id: str) -> list[dict]:
     """[{bl_no, folder_ids, documents: {CI|PL|BL|CO: 최신 서류 요약}, missing: [...], missing_marks, status}]"""
     groups: dict[str, dict] = {}
+    src = tags.doc_sources(shipper_id=shipper_id)
     for doc, filename, created, ship_bl in work_db_more.list_documents(shipper_id):
         if doc.doc_type in ("PHOTO", "LABEL"):
             continue
@@ -81,12 +84,18 @@ def list_shipments(shipper_id: str) -> list[dict]:
                 "bl_no": ship_bl,
                 "folder_ids": [],
                 "documents": {},
+                "doc_sources": [],  # 이 선적 건 서류들의 출처(drive·upload·db·unknown)
                 "uploaded_at": created,
             },
         )
         if doc.folder_id not in g["folder_ids"]:
             g["folder_ids"].append(doc.folder_id)
-        g["documents"][doc.doc_type] = _doc_summary(doc, filename)  # 같은 종류는 최근 것
+        g["documents"][doc.doc_type] = _doc_summary(
+            doc, filename, src.get(doc.doc_id, tags.UNKNOWN)
+        )  # 같은 종류는 최근 것
+        s = src.get(doc.doc_id, tags.UNKNOWN)
+        if s not in g["doc_sources"]:
+            g["doc_sources"].append(s)
         g["uploaded_at"] = max(g["uploaded_at"], created)
     all_rows = work_db.list_rows(shipper_id)
     files_of: dict[str, list[str]] = {}

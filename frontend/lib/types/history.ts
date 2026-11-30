@@ -1,4 +1,6 @@
 // 백엔드 core/schema(fields·history·declaration)와 같은 타입. 담당: KHS
+import type { DocSource } from "@/lib/types/reader";
+
 export type CellValue = string | number | null;
 
 export type EvidenceSource =
@@ -128,7 +130,7 @@ export interface Review {
   edited_count: number;
   edited: { column: string; sheet: CellValue; program: CellValue; memo: string }[];
   warnings: { column: string; flag: Flag; memo: string; value: CellValue }[];
-  documents: { doc_id: string; doc_type: string; filename: string; warnings: string[] }[];
+  documents: { doc_id: string; doc_type: string; filename: string; warnings: string[]; source?: DocSource }[];
   confirmed: boolean;
 }
 

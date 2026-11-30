@@ -10,16 +10,18 @@ POST /reader/inbox/scan?shipper_id=  드라이브 접수 폴더에서 가져오�
 GET  /reader/sources                 가져올 곳 상태(DB·드라이브 연결 여부) — HS 요청 11/28
 GET  /reader/db/shipments?shipper_id=&all=   DB(Supabase) 선적서류 폴더 목록(읽기만)
 POST /reader/db/import               고른 DB 폴더 → 원본 받기 → 서류 올리기와 같은 처리(같은 파일은 건너뜀)
+     ※ DB 둘은 READER_DB_IMPORT_ENABLED=false(기본)면 409 — 드라이브와 겹쳐서(HS 결정 11/30)
 GET  /reader/drive/shipments?shipper_id=&all=  구글 드라이브 서류 폴더 목록(읽기만, 폴더를 만들지 않음)
 POST /reader/drive/import            고른 드라이브 폴더 → 같은 처리
 GET  /reader/documents/{doc_id}        판독 결과
-GET  /reader/documents/{doc_id}/file   원본 보기
+GET  /reader/documents/{doc_id}/file   원본 보기(화주 정보를 가린 PDF 사본만, 못 가리면 403 원본 보기 제한)
 """
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from app.a0_reader.extract import viewer
 from app.a0_reader.shipments import list_shipments
 from app.a0_reader.sources import service as sources
 from app.a1_history.rows import service as rows_service
@@ -114,7 +116,14 @@ def document_file(doc_id: str) -> FileResponse:
     path = (base / rel).resolve()
     if base not in path.parents or not path.exists():
         raise AppError("not_found", "원본 파일이 없습니다.", 404)
-    return FileResponse(path, filename=filename, content_disposition_type="inline")
+    # 원본은 화면에 그대로 보내지 않는다 — 화주 정보를 가린 사본(PDF)만(팀 규칙, HS 요청 11/30)
+    safe = viewer.redacted_pdf(doc_id, path)
+    return FileResponse(
+        safe,
+        media_type="application/pdf",
+        filename=f"{doc_id}_가림.pdf",
+        content_disposition_type="inline",
+    )
 
 
 @router.post("/inbox/scan")
