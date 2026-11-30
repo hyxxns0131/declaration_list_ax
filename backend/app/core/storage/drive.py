@@ -1,4 +1,7 @@
-"""구글 드라이브: 업로드 사본 저장, 처리완료 이동(지우기 대신 이동). 담당: KHS (A0-1, A1-5, A2-4)
+"""구글 드라이브: 업로드 사본 저장, 처리완료 이동(지우기 대신 이동). 담당: KHS (A0-1, A1-5, A2-4) · 읽기/쓰기 분리 LSY(11/30)
+
+읽기/쓰기 분리(11/30): 기존 공유 드라이브(DRIVE_INBOX·SHIPPING·LAW_FOLDER_ID)는 **읽기 전용**(프로그램 계정 뷰어).
+쓰기(폴더 만들기·업로드·이동)는 전부 **DRIVE_WRITE_FOLDER_ID(연습용 드라이브)** 안에서만 한다. 비어 있으면 쓰지 않는다.
 
 폴더 ID는 .env(DRIVE_INBOX_FOLDER_ID)에만 둔다(공개 저장소). token.json이 없으면 아무것도 하지 않고
 {"ok": False, "reason": ...}를 돌려준다 → 화면에 "드라이브 연동 꺼짐"만 보인다. 로컬 사본은 항상 DATA_DIR에 있다.
@@ -15,7 +18,7 @@ from app.core.config import get_settings
 from app.core.storage import google_auth
 
 API = "https://www.googleapis.com/drive/v3/files"
-UPLOAD = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id"
+UPLOAD = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id&supportsAllDrives=true"
 FOLDER_MIME = "application/vnd.google-apps.folder"
 # 공유 드라이브(팀 KITA 협업 폴더) 항목도 보이게 하는 조회 옵션
 ALL_DRIVES = {"supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}
@@ -33,14 +36,14 @@ def status() -> dict:
 def _find_or_create(name: str, parent: str, h: dict[str, str]) -> str:
     safe = name.replace("'", "\\'")
     q = f"name = '{safe}' and '{parent}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"
-    r = httpx.get(API, params={"q": q, "fields": "files(id)"}, headers=h, timeout=30)
+    r = httpx.get(API, params={"q": q, "fields": "files(id)", **ALL_DRIVES}, headers=h, timeout=30)
     r.raise_for_status()
     files = r.json().get("files", [])
     if files:
         return files[0]["id"]
     r = httpx.post(
         API,
-        params={"fields": "id"},
+        params={"fields": "id", "supportsAllDrives": "true"},  # 연습용 드라이브가 공유 드라이브여도
         json={"name": name, "mimeType": FOLDER_MIME, "parents": [parent]},
         headers=h,
         timeout=30,
@@ -49,20 +52,41 @@ def _find_or_create(name: str, parent: str, h: dict[str, str]) -> str:
     return r.json()["id"]
 
 
+def write_status() -> dict:
+    """쓰기 가능 여부. 쓰기 폴더(연습용 드라이브)가 없으면 쓰지 않는다(읽기 전용 드라이브 보호)."""
+    if not get_settings().drive_write_folder_id:
+        return {
+            "ok": False,
+            "reason": "DRIVE_WRITE_FOLDER_ID 없음(쓰기용 연습 드라이브 미설정) — 드라이브에 쓰지 않음",
+        }
+    if not google_auth.configured():
+        return {"ok": False, "reason": "token.json 없음(구글 로그인 필요)"}
+    return {"ok": True, "reason": ""}
+
+
 def folder_path(parts: list[str]) -> str | None:
-    """접수 폴더 아래 parts 경로의 폴더 id(없으면 만든다). 연동 꺼짐이면 None."""
+    """쓰기 폴더(연습용 드라이브) 아래 parts 경로의 폴더 id(없으면 만든다). 쓰기 불가면 None.
+    읽기 전용 드라이브(접수·선적서류·법령 폴더)에는 절대 만들지 않는다(11/30)."""
     h = google_auth.headers()
-    if not h or not status()["ok"]:
+    if not h or not write_status()["ok"]:
         return None
-    parent = get_settings().drive_inbox_folder_id
+    parent = get_settings().drive_write_folder_id
     for p in parts:
         parent = _find_or_create(p, parent, h)
     return parent
 
 
+def _find_path(parts: list[str], h: dict[str, str]) -> str | None:
+    """쓰기 폴더 아래 parts 경로를 만들지 않고 찾기만."""
+    parent: str | None = get_settings().drive_write_folder_id
+    for p in parts:
+        parent = find_child(p, parent, h) if parent else None
+    return parent
+
+
 def upload(local: Path, name: str, parts: list[str]) -> dict:
-    """로컬 파일 → 드라이브 parts 폴더. {"ok", "file_id"|"reason"}"""
-    st = status()
+    """로컬 파일 → 쓰기 폴더(연습용 드라이브)의 parts 폴더. {"ok", "file_id"|"reason"}"""
+    st = write_status()
     if not st["ok"]:
         return st
     h = google_auth.headers()
@@ -84,24 +108,32 @@ def upload(local: Path, name: str, parts: list[str]) -> dict:
 
 
 def move_folder(name_parts: list[str], to_parts: list[str]) -> dict:
-    """폴더 이동(처리완료). 지우지 않는다."""
-    st = status()
+    """폴더 이동(처리완료). 지우지 않는다. 쓰기 폴더(연습용 드라이브) 안에서만 옮긴다 —
+    옮길 폴더를 새로 만들지 않고 찾기만(없으면 이유). 읽기 전용 드라이브의 폴더는 옮기지 않는다(11/30)."""
+    st = write_status()
     if not st["ok"]:
         return st
     h = google_auth.headers()
     if not h:
         return {"ok": False, "reason": "구글 토큰 갱신 실패"}
     try:
-        src = folder_path(name_parts)
-        dst = folder_path(to_parts)
+        src = _find_path(name_parts, h)
+        if not src:
+            return {"ok": False, "reason": "쓰기 폴더(연습용 드라이브)에 옮길 폴더 없음"}
         cur = (
-            folder_path(name_parts[:-1])
+            _find_path(name_parts[:-1], h)
             if len(name_parts) > 1
-            else get_settings().drive_inbox_folder_id
+            else get_settings().drive_write_folder_id
         )
+        dst = folder_path(to_parts)
         r = httpx.patch(
             f"{API}/{src}",
-            params={"addParents": dst, "removeParents": cur, "fields": "id"},
+            params={
+                "addParents": dst,
+                "removeParents": cur,
+                "fields": "id",
+                "supportsAllDrives": "true",
+            },
             headers=h,
             timeout=30,
         )
