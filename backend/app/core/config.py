@@ -62,7 +62,9 @@ class Settings(BaseSettings):
     # 쓰기용 연습 드라이브(11/30 LSY): 기존 공유 드라이브는 읽기 전용(프로그램 계정 뷰어). 폴더 만들기·업로드 사본·
     # 처리완료 이동·품목사항 시트는 이 폴더 안에서만. 비우면 드라이브에 쓰지 않는다(읽기는 그대로)
     drive_write_folder_id: str = ""
-    item_sheet_folder_id: str = ""  # 품목사항 구글 시트를 만들 폴더(연습용 드라이브 안). 비우면 drive_write_folder_id
+    item_sheet_folder_id: str = (
+        ""  # 품목사항 구글 시트를 만들 폴더(연습용 드라이브 안). 비우면 drive_write_folder_id
+    )
     gmail_sender: str = ""
     alert_email_to: str = ""
 
