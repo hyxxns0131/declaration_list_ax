@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 
 import { AppliedRules } from "@/components/judge/AppliedRules";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
+import { DeclarationRowsTable } from "@/components/judge/DeclarationRowsTable";
 import { JudgeDetailPanel } from "@/components/judge/JudgeDetailPanel";
 import { JUDGE_COLUMNS, JudgeEvidence } from "@/components/judge/JudgeEvidence";
 import { Badge } from "@/components/ui/Badge";
@@ -23,7 +24,6 @@ import type { Declaration, HistoryRow } from "@/lib/types/history";
 import { SHIPPER_KEY, rememberShipper } from "@/lib/hooks/useShipper";
 
 const P = JUDGE.page;
-const MODEL_COLUMN = "한글 제품명(모델넘버)";
 
 // 확인할 행(시연 피드백 ④): 상태가 확인 필요·자료 추가 필요이거나 실적이 비었으면 표 맨 앞에 ⚠ + 옅은 빨강
 function attention(row: HistoryRow): string {
@@ -133,22 +133,6 @@ export default function JudgePage() {
     setOpen(next);
   };
 
-  const cell = (row: HistoryRow, column: string) => {
-    const value = String(shown(row.cells[column]) ?? "");
-    return (
-      <span style={{ display: "inline-flex", gap: space.xs, alignItems: "baseline" }}>
-        <span>{value || <span style={{ color: colors.needCheck }}>{T.noData}</span>}</span>
-        <button
-          type="button"
-          title={JUDGE.evidence.open}
-          onClick={() => setEvidence({ row, column })}
-          style={{ border: "none", background: "none", cursor: "pointer", color: colors.primary, padding: 0 }}
-        >
-          ⓘ
-        </button>
-      </span>
-    );
-  };
 
   return (
     <div>
@@ -263,92 +247,19 @@ export default function JudgePage() {
                   {isOpen && (
                     <tr>
                       <td colSpan={8} style={{ padding: `${space.xs}px ${space.lg}px ${space.md}px` }}>
-                        <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                          <thead>
-                            <tr>
-                              <th style={{ ...th, width: 28 }}>
-                                <input
-                                  type="checkbox"
-                                  aria-label={P.pickGroup}
-                                  checked={d.row_ids.every((id) => picked.has(id))}
-                                  onChange={(e) => pick(d.row_ids, e.target.checked)}
-                                />
-                              </th>
-                              <th style={th}>{P.rowCols.model}</th>
-                              <th style={th}>{P.rowCols.material}</th>
-                              <th style={th}>{P.rowCols.record}</th>
-                              <th style={th}>{P.rowCols.maker}</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {d.row_ids.map((id) => {
-                              const row = byId.get(id);
-                              if (!row) {
-                                return (
-                                  <tr key={id}>
-                                    <td colSpan={5} style={{ ...td, color: colors.muted }}>
-                                      {id} · {P.rowMissing}
-                                    </td>
-                                  </tr>
-                                );
-                              }
-                              return (
-                                <tr
-                                  key={id}
-                                  style={{
-                                    color: row.status === "승인" ? colors.approved : colors.text,
-                                    background:
-                                      active?.row_id === id
-                                        ? colors.primarySoft
-                                        : attention(row)
-                                          ? colors.mismatchSoft
-                                          : "transparent",
-                                  }}
-                                >
-                                  <td style={{ ...td, whiteSpace: "nowrap" }}>
-                                    <input
-                                      type="checkbox"
-                                      aria-label={P.pickRow(String(shown(row.cells[MODEL_COLUMN]) ?? row.model))}
-                                      checked={picked.has(id)}
-                                      onChange={(e) => pick([id], e.target.checked)}
-                                    />
-                                    {attention(row) && (
-                                      <span
-                                        title={attention(row)}
-                                        aria-label={attention(row)}
-                                        style={{ color: colors.mismatch, fontWeight: 700, marginLeft: 4 }}
-                                      >
-                                        ⚠
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td style={td}>
-                                    <button
-                                      type="button"
-                                      onClick={() => setActive(active?.row_id === id ? null : row)}
-                                      title={P.openDetail}
-                                      style={{
-                                        border: "none",
-                                        background: "none",
-                                        padding: 0,
-                                        cursor: "pointer",
-                                        color: colors.primary,
-                                        fontWeight: 700,
-                                        textAlign: "left",
-                                      }}
-                                    >
-                                      {String(shown(row.cells[MODEL_COLUMN]) ?? row.model)}
-                                    </button>
-                                    {row.is_part && <Badge>{P.part}</Badge>}
-                                  </td>
-                                  <td style={td}>{cell(row, JUDGE_COLUMNS.material)}</td>
-                                  <td style={td}>{cell(row, JUDGE_COLUMNS.record)}</td>
-                                  <td style={td}>{cell(row, JUDGE_COLUMNS.maker)}</td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
+                        <DeclarationRowsTable
+                          rows={d.row_ids.map((id) => byId.get(id)).filter((r): r is HistoryRow => !!r)}
+                          picked={picked}
+                          onPick={pick}
+                          pickLabel={P.pickGroup}
+                          activeId={active?.row_id ?? null}
+                          onOpen={(row) => setActive(active?.row_id === row.row_id ? null : row)}
+                          onEdit={(row, column) => setEvidence({ row, column })}
+                          attention={attention}
+                        />
+                        {d.row_ids.some((id) => !byId.get(id)) && (
+                          <div style={{ color: colors.muted, fontSize: font.sm }}>{P.rowMissing}</div>
+                        )}
                       </td>
                     </tr>
                   )}
