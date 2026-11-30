@@ -52,6 +52,7 @@ export const JUDGE = {
     basis: (d: string) => `비교 기준일 ${d}`,
     noCandidates: "후보 없음",
     docsTitle: "모델 자료(드라이브)",
+    docsPrivate: "원본에는 화주 정보가 있어 이 화면에서 열지 않습니다. 필요하면 드라이브에서 직접 확인하세요.",
     docsLoading: "모델 자료를 찾는 중…",
     docsKind: {
       excel: "현품사진·라벨",

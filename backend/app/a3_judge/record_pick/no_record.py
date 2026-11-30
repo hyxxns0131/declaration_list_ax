@@ -21,9 +21,9 @@ def spec_mismatch(notes: list[str]) -> str:
     return (head + " → " if head else "") + "같은 재질 구분의 유효한 실적 없음 → 정밀검사 대상"
 
 
-def color_mismatch(record_no: str, color: str) -> str:
-    """실적 성적서 검체 색과 현품 색이 다름(color_check 화주)."""
-    return f"{record_no}실적과 현품({color})의 색상이 달라 추가 정밀검사 필요"
+def color_mismatch(record_no: str, part: str) -> str:
+    """실적 성적서 검체 색과 현품 색이 다름(color_check 화주). part = 다른 부위(없으면 현품 색)."""
+    return f"{record_no}실적과 {part} 부분의 색상이 달라 추가 정밀검사 필요"
 
 
 NO_DATA = "등록된 실적·같은 모델 이력 없음 → 정밀검사 대상인지 확인"

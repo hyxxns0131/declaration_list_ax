@@ -8,14 +8,16 @@
 - 만료 판정은 A2 records 함수를 쓴다.
 """
 
-import re
 from datetime import date
 
 from pydantic import BaseModel
 from pydantic import Field as PField
 
 from app.a2_registry.records.service import expires_on, format_record_cell, is_expired, to_date
-from app.a3_judge.color.families import color_group
+from app.a3_judge.color.check import (  # noqa: F401 (color_words: 예전 이름 유지)
+    check_record,
+    color_words,
+)
 from app.a3_judge.record_pick import no_record
 from app.a3_judge.record_pick.eligibility import covers_materials, covers_product, factory_match
 from app.a3_judge.record_pick.spec_filter import spec_ok as spec_fits
@@ -33,31 +35,9 @@ class RecordChoice(BaseModel):
     basis_date: str = ""  # 유효기간을 비교한 기준일(신고일, 없으면 오늘) — 화면에 "○월 ○일 기준"
 
 
-def color_words(text: str) -> set[str]:
-    """색 표기 → 비교용 낱말. 'WHITE(흰색)' → {'WHITE', '흰색'}, 'white / 흰색' → {'WHITE', '흰색'}.
-    시험성적서는 '영문(한글)'·한글로, 선적서류는 영문만 쓰는 경우가 있어 한쪽 낱말만 같아도 같은 색으로 본다."""
-    parts = re.split(r"[()（）/,·]", text or "")
-    words = {p.strip().upper() for p in parts if p.strip()}
-    # 한글·영문 같은 색 짝(color/families.py): '노랑' → 'YELLOW' 묶음도 넣어 비교
-    return words | {g for w in words if (g := color_group(w))}
-
-
-def _color_ok(rec: Record, color: str) -> bool | None:
-    """True = 같은 색, False = 사전으로 확실히 다른 색, None = 판단 불가(기록 없음·사전에 없는 색 이름) → 확인 필요."""
-    mine = color_words(color)
-    if not mine:
-        return None
-    samples = [color_words(s.color) for s in rec.sample_parts if s.color.strip()]
-    if not samples:
-        return None
-    if any(mine & s for s in samples):
-        return True
-    # 사전(color/families.py)에 없는 색 이름이 끼어 있으면 '다름'이라 단정하지 않는다 → 확인 필요(None)
-    # 예: 검체 '회색' ↔ 서류 'FOGGY GRAY' — 회색 계열일 수 있어 담당자가 본다(11/28 LSY 결정)
-    known = lambda ws: any(color_group(w) for w in ws)  # noqa: E731
-    if not known(mine) or not all(known(s) for s in samples):
-        return None
-    return False
+def _color_ok(rec: Record, color: str, outer: str = "") -> bool | None:
+    """True 같은 색 · False 확실히 다른 색 · None 확인 필요. 부위별 비교는 color/check.py."""
+    return check_record(rec, color, outer).ok
 
 
 def _reason(
@@ -103,6 +83,7 @@ def choose_record(
     same_spec: bool = True,
     color: str = "",
     color_check: bool = False,
+    outer_color: str = "",
 ) -> RecordChoice:
     out = RecordChoice(basis_date=on.isoformat())
     pool: list[tuple[Record, str]] = []
@@ -121,15 +102,18 @@ def choose_record(
             "재질 구분": spec_ok,
             "기간": bool(approved) and not expired,
         }
-        color_bad = color_check and _color_ok(r, color) is False
+        cc = check_record(r, color, outer_color) if color_check else None
+        color_bad = bool(cc and cc.ok is False)
         if color_check:
             checks["색상"] = not color_bad
         reason = _reason(checks, materials, r, approved, on)
-        if color_bad:
-            sample = ", ".join(sorted({s.color.strip() for s in r.sample_parts if s.color.strip()}))
-            reason = " / ".join(
-                x for x in (reason, f"색상 다름(검체 {sample}, 현품 {color.strip()})") if x
+        if cc and color_bad:
+            why = "; ".join(
+                f"{', '.join(p for p in s.parts if p) or '검체'} {', '.join(s.sample_colors)} ↔ 현품 {s.product_color or '-'}"
+                for s in cc.sides
+                if s.verdict == "different"
             )
+            reason = " / ".join(x for x in (reason, f"색상 다름({why})") if x)
         out.candidates.append(
             {
                 "record_no": r.record_no,
@@ -195,7 +179,7 @@ def choose_record(
         fails = []
         chosen = None
         for r, h in ordered:
-            ok = _color_ok(r, color)
+            ok = _color_ok(r, color, outer_color)
             if ok is not False:
                 chosen = (r, h)
                 if ok is None:
@@ -210,7 +194,8 @@ def choose_record(
                 notes.append(f"색상이 안 맞아 건너뛴 실적: {', '.join(fails)}")
         else:
             out.precise_needed, out.need_check = True, True
-            out.note = no_record.color_mismatch(best.record_no, color)
+            parts = check_record(best, color, outer_color).different_parts()
+            out.note = no_record.color_mismatch(best.record_no, parts or color)
             _mark(out)
             return out
 

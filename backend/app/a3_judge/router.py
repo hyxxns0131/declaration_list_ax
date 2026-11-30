@@ -12,11 +12,9 @@ GET  /judge/item-sheet/review?shipper_id=&declaration_ids=  검토용 전체 엑
 POST /judge/item-sheet/bulk           전체 / 고른 신고건 / 고른 묶음 → ZIP(신고건마다 xlsx + 검토용 전체 + 제외됨.txt) file_id
 GET  /judge/item-sheet/bulk/{file_id} ZIP 다운로드
 POST /judge/item-sheet/google?shipper_id=&declaration_id=  신고건 1건 → 공유 폴더에 구글 시트 새로 만들기 — 11/28
-GET  /judge/{row_id}/model-docs       모델 자료(현품사진·라벨 엑셀·수입신고서.json) 목록 — 드라이브 읽기만 (11/27)
-GET  /judge/model-docs/file/{file_id} 모델 자료 파일 내려받기
+GET  /judge/{row_id}/model-docs       모델 자료(현품사진·라벨 엑셀·수입신고서.json) 목록 — 가린 이름·종류만, 원본 내려받기 없음(11/30)
 """
 
-import mimetypes
 from urllib.parse import quote
 
 from fastapi import APIRouter
@@ -119,21 +117,6 @@ def item_sheet_bulk_download(file_id: str) -> FileResponse:
 def item_sheet_download(file_id: str) -> FileResponse:
     filename, path = item_sheet.file_path(file_id)
     return FileResponse(path, filename=filename, media_type=XLSX)
-
-
-@router.get("/model-docs/file/{file_id}")
-def model_doc_file(file_id: str) -> Response:
-    """모델 자료 파일 내려받기. 목록(/judge/{row_id}/model-docs)으로 보여 준 파일만."""
-    got = model_docs.download_model_doc(file_id)
-    if not got:
-        raise AppError("not_found", "모델 자료를 다시 불러온 뒤 받아 주세요.", 404)
-    name, data = got
-    kind = mimetypes.guess_type(name)[0] or "application/octet-stream"
-    return Response(
-        data,
-        media_type=kind,
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"},
-    )
 
 
 @router.get("/{row_id}/model-docs")

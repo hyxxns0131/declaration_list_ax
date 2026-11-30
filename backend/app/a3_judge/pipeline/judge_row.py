@@ -35,6 +35,7 @@ from app.core.schema.history import (
     C_RECORD,
     C_SPEC,
     COLOR_COLUMN,
+    OUTER_COLOR_COLUMN,
     HistoryRow,
 )
 
@@ -262,6 +263,7 @@ def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address
         same_spec=bool(ctx.rule("same_record_same_spec", True)),
         color=row.text(COLOR_COLUMN),
         color_check=bool(ctx.rule("color_check", False)),
+        outer_color=row.text(OUTER_COLOR_COLUMN),
     )
     detail["candidates"] = choice.candidates
     if not choice.value and choice.precise_needed and ctx.rule("split_record_by_part", False):

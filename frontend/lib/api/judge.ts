@@ -89,6 +89,3 @@ export async function downloadItemReview(
 export const getModelDocs = (rowId: string) =>
   api<ModelDocs>(`/judge/${encodeURIComponent(rowId)}/model-docs`);
 
-export async function downloadModelDoc(fileId: string, filename: string): Promise<void> {
-  saveBlob(await apiBlob(`/judge/model-docs/file/${encodeURIComponent(fileId)}`), filename);
-}
