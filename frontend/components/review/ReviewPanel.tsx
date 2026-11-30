@@ -118,20 +118,22 @@ export function ReviewPanel({
       return { ...cur, [item]: { ...base, ...p } };
     });
 
-  const save = async () => {
-    const choices: ResolveChoice[] = Object.entries(picks)
-      .filter(([, p]) => p.source !== "manual" || p.value.trim() !== "")
-      .map(([item, p]) => ({ item, source: p.source, value: p.source === "manual" ? p.value : undefined, memo: p.memo }));
-    if (!choices.length) {
+  /** 고르는 즉시 저장(SAMC 피드백 11/30: 따로 [저장]을 누르지 않음). 직접 입력은 칸 옆 [저장]으로. */
+  const saveChoice = async (choice: ResolveChoice) => {
+    if (choice.source === "manual" && String(choice.value ?? "").trim() === "") {
       setNote(REVIEW.pickFirst);
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      await resolveRow(rowId, choices);
-      setNote(REVIEW.saved(choices.length));
-      setPicks({});
+      await resolveRow(rowId, [choice]);
+      setNote(REVIEW.savedOne(friendlyItem(choice.item)));
+      setPicks((cur) => {
+        const next = { ...cur };
+        delete next[choice.item];
+        return next;
+      });
       load();
       notifyListChanged();
       onConfirmed(rowId);
@@ -183,7 +185,7 @@ export function ReviewPanel({
               </div>
             </details>
           )}
-          <Button small variant={data?.confirmed ? "default" : "primary"} disabled={!data || busy} onClick={toggle}>
+          <Button small variant="default" disabled={!data || busy} onClick={toggle} title={REVIEW.confirmTip}>
             {data?.confirmed ? REVIEW.unconfirm : REVIEW.confirm}
           </Button>
           <Button small onClick={onClose} aria-label="닫기">
@@ -196,6 +198,7 @@ export function ReviewPanel({
       {!data && error === null && <Skeleton lines={4} />}
       {data?.confirmed && <Notice>{REVIEW.confirmedNote}</Notice>}
       {note && <Notice>{note}</Notice>}
+      {data && open.length > 0 && !note && <Notice>{REVIEW.pickHint}</Notice>}
 
       {data && (
         <div style={{ overflowX: "auto" }}>
@@ -291,8 +294,9 @@ export function ReviewPanel({
                               <input
                                 type="radio"
                                 name={`pick-${rowId}-${it.item}`}
-                                checked={p?.source === d}
-                                onChange={() => setPick(it.item, { source: d })}
+                                checked={p?.source === d || (st === "해결됨" && it.chosen?.source === d)}
+                                disabled={busy}
+                                onChange={() => saveChoice({ item: it.item, source: d, memo: "" })}
                               />
                               {REVIEW.useThis}
                             </label>
@@ -328,21 +332,32 @@ export function ReviewPanel({
                             {REVIEW.manual}
                           </label>
                           {p?.source === "manual" && (
-                            <input
-                              aria-label={`${it.item} ${REVIEW.manual}`}
-                              value={p.value}
-                              onChange={(e) => setPick(it.item, { value: e.target.value })}
-                              style={{ padding: "4px 8px", fontSize: 13 }}
-                            />
-                          )}
-                          {p && (
-                            <input
-                              aria-label={`${it.item} ${REVIEW.memo}`}
-                              placeholder={REVIEW.memo}
-                              value={p.memo}
-                              onChange={(e) => setPick(it.item, { memo: e.target.value })}
-                              style={{ padding: "4px 8px", fontSize: 12 }}
-                            />
+                            <>
+                              <input
+                                aria-label={`${it.item} ${REVIEW.manual}`}
+                                value={p.value}
+                                onChange={(e) => setPick(it.item, { value: e.target.value })}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") saveChoice({ item: it.item, source: "manual", value: p.value, memo: p.memo });
+                                }}
+                                style={{ padding: "4px 8px", fontSize: 13 }}
+                              />
+                              <input
+                                aria-label={`${it.item} ${REVIEW.memo}`}
+                                placeholder={REVIEW.memo}
+                                value={p.memo}
+                                onChange={(e) => setPick(it.item, { memo: e.target.value })}
+                                style={{ padding: "4px 8px", fontSize: 12 }}
+                              />
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => saveChoice({ item: it.item, source: "manual", value: p.value, memo: p.memo })}
+                                style={{ ...pillPrimary, height: 28, fontSize: 12, ...(busy ? pillDisabled : {}) }}
+                              >
+                                {busy ? REVIEW.saving : REVIEW.save}
+                              </button>
+                            </>
                           )}
                         </div>
                       )}
@@ -383,13 +398,6 @@ export function ReviewPanel({
         </div>
       )}
 
-      {data && open.length > 0 && (
-        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: space.sm }}>
-          <button type="button" onClick={save} disabled={busy} style={{ ...pillPrimary, ...(busy ? pillDisabled : {}) }}>
-            {busy ? REVIEW.saving : REVIEW.save}
-          </button>
-        </div>
-      )}
 
       {data && data.warnings.length > 0 && (
         <div style={{ marginTop: space.sm, fontSize: font.sm }}>

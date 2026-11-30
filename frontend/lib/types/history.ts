@@ -65,6 +65,9 @@ export interface Badges {
   need_input: number;
   review_waiting: number;
   manual: number;
+  /** 아직 고르지 않은 '서류끼리 다른 값' 수(② 할 일, SAMC 피드백 11/30) */
+  to_pick?: number;
+  to_pick_rows?: number;
 }
 
 /** 단계 표시줄(GET /history/steps). key 순서 = 업무 순서 */

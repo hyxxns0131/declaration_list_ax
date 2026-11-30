@@ -64,6 +64,8 @@ export interface Shipment {
   documents: Record<string, ShipmentDoc>;
   /** 이 선적 건 서류들의 출처 */
   doc_sources: DocSource[];
+  /** 이 화주가 받는 서류(화주 설정 required_docs, CI·PL·B/L 포함) — SAMC 피드백 11/30 */
+  required?: string[];
   missing: string[];
   missing_marks: string[];
   status: "자료 추가 필요" | "확인 필요" | "추출 완료";

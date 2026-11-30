@@ -143,6 +143,37 @@ def pair_lines(ci: ParsedDocument | None, pl: ParsedDocument | None) -> list[_Li
     return out
 
 
+def intake_line(intake: ParsedDocument | None, line: DocumentLine) -> DocumentLine | None:
+    """입고리스트에서 같은 모델(부분품 여부까지 같은) 줄 하나. 같은 모델이 여러 줄이면 색이 하나로 같을 때만."""
+    if not intake:
+        return None
+    key = line.model.strip().upper()
+    hits = [
+        ln
+        for ln in intake.lines
+        if key and ln.model.strip().upper() == key and ln.is_part == line.is_part
+    ]
+    if not hits and line.quantity is not None and line.amount is not None:
+        # 입고리스트에 모델 칸이 없거나 못 읽었을 때(11/30 B기업 실제 서류): 수량과 금액이 둘 다 같은 줄이
+        # 하나뿐이면 같은 품목으로 본다. 여러 줄이면 고르지 않는다(추측 금지)
+        hits = [
+            ln
+            for ln in intake.lines
+            if not ln.model.strip()
+            and ln.quantity is not None
+            and ln.amount is not None
+            and abs(ln.quantity - line.quantity) < 0.005
+            and abs(ln.amount - line.amount) < 0.005
+        ]
+        if len(hits) != 1:
+            return None
+    if not hits:
+        return None
+    if len({(h.color, h.outer_color) for h in hits}) > 1:
+        return None  # 색이 여러 가지면 고르지 않는다(추측 금지) — 담당자가 확인
+    return hits[0]
+
+
 def build_rows(
     shipper_id: str,
     docs: list[ParsedDocument],
@@ -150,6 +181,9 @@ def build_rows(
     cargo: CargoInfo | None,
 ) -> list[HistoryRow]:
     ci, pl, bl, co = (_first(docs, t) for t in ("CI", "PL", "BL", "CO"))
+    intake = _first(
+        docs, "INTAKE_LIST"
+    )  # 입고리스트: CI·PL에 색상이 없을 때 모델별 색상(B기업, SAMC 피드백 11/30)
     present = {d.doc_type for d in docs}
     bl_no = find_bl(docs)
     pairs = pair_lines(ci, pl)
@@ -258,6 +292,11 @@ def build_rows(
             row.set_ai(COLOR_COLUMN, line.color, _ev(ci or pl, "서류 색상"))
         if line.outer_color:
             row.set_ai(OUTER_COLOR_COLUMN, line.outer_color, _ev(ci or pl, "서류 외색"))
+        in_line = intake_line(intake, line)
+        if in_line and not line.color and in_line.color:
+            row.set_ai(COLOR_COLUMN, in_line.color, _ev(intake, "입고리스트 색상"))
+        if in_line and not line.outer_color and in_line.outer_color:
+            row.set_ai(OUTER_COLOR_COLUMN, in_line.outer_color, _ev(intake, "입고리스트 외색"))
 
         if merged_parts and line is merged_parts.line:
             row.part_lines = merged_parts.part_lines

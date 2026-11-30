@@ -479,21 +479,24 @@ def review(row_id: str) -> dict:
 def badges(shipper_id: str) -> dict:
     rows = work_db.list_rows(shipper_id)
     decls = work_db_more.list_declarations(shipper_id)
+    # 사람이 고를 것 = 서류끼리 다른 값만(SAMC 피드백 11/30). 행마다 [확인함]을 누르지 않아도 된다
+    from app.a1_history.review.service import open_conflicts
+
+    pick = open_conflicts(shipper_id)
     return {
+        "to_pick": pick["items"],
+        "to_pick_rows": len(pick["rows"]),
         "need_check": sum(1 for r in rows if r.needs_attention()),
         "in_progress": len(decls),
         "ready": sum(1 for r in rows if r.status == "신청 전"),
-        "mismatch": sum(
-            1
-            for r in rows
-            if not r.confirmed and any(c.flag == "mismatch" for c in r.cells.values())
-        ),
+        "mismatch": len(pick["rows"]),  # 고를 것이 있는 행(②와 같은 기준, 11/30)
         "edited": sum(1 for r in rows if any(c.flag == "edited" for c in r.cells.values())),
         "approved": sum(1 for r in rows if r.locked),
         "total": len(rows),
         # 검역 리스트 탭 헤더 배지 (0단계, HS 요청 11/26)
         "need_input": sum(1 for r in rows if not r.locked and "need_input" in r.attention_flags()),
-        "review_waiting": sum(1 for r in rows if r.needs_attention()),
+        # 예전 '검수 대기'(행마다 확인함). 이제는 고를 것이 있는 행 수와 같다(11/30)
+        "review_waiting": len(pick["rows"]),
         "manual": sum(1 for r in rows if any(c.final_value is not None for c in r.cells.values())),
     }
 

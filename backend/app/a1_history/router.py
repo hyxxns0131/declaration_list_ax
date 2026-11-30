@@ -131,7 +131,10 @@ def fill(shipper_id: str) -> dict:
 
 @router.get("/steps")
 def steps(shipper_id: str) -> dict:
-    return compute_steps(work_db.list_rows(shipper_id))
+    return compute_steps(
+        work_db.list_rows(shipper_id),
+        to_pick=review_service.open_conflicts(shipper_id)["items"],
+    )
 
 
 @router.get("/columns")

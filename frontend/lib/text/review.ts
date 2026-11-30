@@ -9,9 +9,11 @@ export const REVIEW = {
   sameItems: (n: number) => `일치하는 항목 ${n}개`,
   stateText: { 일치: "일치", 다름: "다름", "값 없음": "값 없음", 해결됨: "해결됨", 참고: "참고" },
   listDiffLine: "서류끼리는 같고 완성된 리스트 값만 다릅니다 — 쓸 값을 고르세요",
-  confirm: "확인함",
+  // 행마다 꼭 누를 필요 없음(SAMC 피드백 11/30). 서류끼리 다른 값을 고르면 그걸로 끝
+  confirm: "이 건 확인 완료",
+  confirmTip: "선택 사항 — 누르지 않아도 됩니다. 남은 확인 표시(입력 필요 제외)를 지웁니다",
   unconfirm: "확인 취소",
-  confirmedNote: "확인함: 경고를 해제했습니다(자료 추가 필요는 남습니다)",
+  confirmedNote: "확인 완료: 경고를 해제했습니다(자료 추가 필요는 남습니다)",
   cols: { item: "항목", state: "상태", CI: "인보이스", PL: "패킹리스트", BL: "B/L", UNIPASS: "유니패스", sheet: "완성된 리스트 값" },
   noData: "자료 없음",
   different: "서류끼리 다름",
@@ -27,6 +29,8 @@ export const REVIEW = {
   save: "저장",
   saving: "저장 중…",
   saved: (n: number) => `${n}개 항목을 저장했습니다. 완성된 검역 리스트에 '사람이 고름'으로 들어갑니다.`,
+  savedOne: (item: string) => `${item}: 고른 값을 바로 저장했습니다(완성된 리스트에 '사람이 고름')`,
+  pickHint: "서류끼리 다른 값만 고르면 됩니다. 고르는 즉시 저장돼요(같은 값은 자동으로 들어갔습니다).",
   suggest: "추천",
   aiOff: "AI 분석 꺼짐 (코드 대조만)",
   aiLine: (what: string, doc: string, val: string, conf: number) =>
