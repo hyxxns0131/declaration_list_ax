@@ -1,0 +1,48 @@
+"""라벨 읽기 시험(내 PC, Windows). 파일 1개를 읽어 쓰는 항목만 찍는다. 담당: LSY
+
+실행 (backend 폴더에서):  python ../docs/notes/LSY/demo/try_label.py "라벨파일.xlsx"
+- 파일은 PC 안에서만 읽는다. 드라이브·AI·Supabase로 보내지 않는다.
+- 찍는 것: 모델명·제품명·재질·제조자·제조국, 버린 화주 정보 항목 수, 모르는 항목 '이름'(값 없음).
+  OCR 전체 글자·수입판매자·고객센터·인증번호 값은 찍지 않는다(화면 노출 금지, 담당자 요청 11/30).
+- 화주명 목록(data/mask_names.json)이 있으면 남기는 값도 가린다.
+"""
+
+import os
+import sys
+from pathlib import Path
+
+BACKEND = Path(__file__).resolve().parents[4] / "backend"
+os.chdir(BACKEND)
+sys.path.insert(0, str(BACKEND))
+
+from app.a3_judge.label_read.fields import parse_fields  # noqa: E402
+from app.a3_judge.label_read.service import read_label_lines  # noqa: E402
+
+
+def main() -> None:
+    if len(sys.argv) < 2:
+        raise SystemExit('사용: python ../docs/notes/LSY/demo/try_label.py "라벨파일.xlsx|pdf|png"')
+    path = Path(sys.argv[1])
+    lines, _src, notes = read_label_lines([(path.name, path.read_bytes())])
+    for n in notes:
+        print("메모:", n)
+    if not lines:
+        print("라벨로 보이는 글자를 찾지 못함")
+        return
+    f = parse_fields(lines)
+    print("읽은 줄 수:", len(lines))
+    for label, value in (
+        ("모델명", f.model),
+        ("제품명", f.product_name),
+        ("종류", f.kind),
+        ("재질", f.material),
+        ("제조자", f.maker),
+        ("제조국", f.origin),
+    ):
+        print(f"{label}: {value or '(못 찾음)'}")
+    print("버린 화주 정보 항목:", f.dropped, "개")
+    print("모르는 항목 이름:", ", ".join(f.unknown_items) or "없음")
+
+
+if __name__ == "__main__":
+    main()
