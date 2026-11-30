@@ -211,16 +211,38 @@ function RecordLine({ c }: { c: RecordCandidate }) {
 
 function RecordCard({ detail }: { detail: JudgeDetail }) {
   const r = detail.record;
+  // 선택된 실적을 맨 위에, 제외된 실적은 접어서 아래에(이유 확인용, 11/30 LSY 요청)
+  const all = r?.candidates ?? [];
+  const top = all.filter((c) => c.status !== "제외");
+  const others = all.filter((c) => c.status === "제외");
+  top.sort((a, b) => Number(b.status === "선택") - Number(a.status === "선택"));
   return (
     <section style={box}>
       <b>{D.recordTitle}</b>
       {r?.basis_date && <p style={{ margin: `${space.xs}px 0 0`, color: colors.muted }}>{D.basis(fmtDate(r.basis_date))}</p>}
-      {r?.candidates?.length ? (
-        <ul style={list}>
-          {r.candidates.map((c) => (
-            <RecordLine key={c.record_no} c={c} />
-          ))}
-        </ul>
+      {r?.factory && (
+        <p style={{ margin: 0, color: r.factory.basis === "서류 주소" ? colors.muted : colors.needCheck }}>
+          {D.factoryBasis(r.factory.code, r.factory.basis)}
+        </p>
+      )}
+      {all.length ? (
+        <>
+          <ul style={list}>
+            {top.map((c) => (
+              <RecordLine key={c.record_no} c={c} />
+            ))}
+          </ul>
+          {others.length > 0 && (
+            <details style={{ marginTop: space.xs }}>
+              <summary style={{ cursor: "pointer", color: colors.muted }}>{D.othersTitle(others.length)}</summary>
+              <ul style={list}>
+                {others.map((c) => (
+                  <RecordLine key={c.record_no} c={c} />
+                ))}
+              </ul>
+            </details>
+          )}
+        </>
       ) : (
         <p style={{ margin: `${space.xs}px 0 0`, color: colors.muted }}>{D.noCandidates}</p>
       )}

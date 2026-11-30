@@ -54,6 +54,8 @@ export const JUDGE = {
     factoryTitle: "제조업소",
     recordTitle: "정밀검사 실적",
     basis: (d: string) => `비교 기준일 ${d}`,
+    factoryBasis: (code: string, basis: string) => `공장 비교: ${code || "코드 없음"} (${basis} 기준)`,
+    othersTitle: (n: number) => `제외된 실적 ${n}개 (왜 안 됐는지)`,
     noCandidates: "후보 없음",
     docsTitle: "모델 자료(드라이브)",
     docsCount: (n: number) => `파일 ${n}개`,

@@ -32,7 +32,7 @@ export interface JudgeDetail {
   locked?: boolean;
   material?: { candidates: string[]; evidence: Evidence[]; order?: string[] };
   maker?: { candidates: FactoryCandidate[]; notes: string[]; address: string };
-  record?: { candidates: RecordCandidate[]; basis_date?: string };
+  record?: { candidates: RecordCandidate[]; basis_date?: string; factory?: { code: string; basis: string } };
   past_row_id?: string | null;
 }
 
