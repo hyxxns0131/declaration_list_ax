@@ -13,6 +13,7 @@ POST /judge/item-sheet/bulk           전체 / 고른 신고건 / 고른 묶음 
 GET  /judge/item-sheet/bulk/{file_id} ZIP 다운로드
 POST /judge/item-sheet/google?shipper_id=&declaration_id=  신고건 1건 → 공유 폴더에 구글 시트 새로 만들기 — 11/28
 GET  /judge/{row_id}/label · POST /judge/{row_id}/label/read  라벨 읽기(재질 관련 값만 저장, 11/30)
+GET  /judge/{row_id}/source?source=&ref=  재질 근거 카드 [자세히]: 근거 1건 원래 값(읽기만, 11/30)
 GET  /judge/{row_id}/model-docs       모델 자료(현품사진·라벨 엑셀·수입신고서.json) 목록 — 가린 이름·종류만, 원본 내려받기 없음(11/30)
 """
 
@@ -175,6 +176,16 @@ def row_model_docs(row_id: str) -> dict:
     if not row:
         raise AppError("not_found", "행이 없습니다.", 404)
     return model_docs.find_model_docs(row.shipper_id, row.model)
+
+
+@router.get("/{row_id}/source")
+def row_source(row_id: str, source: str, ref: str = "") -> dict:
+    from app.a3_judge.source_detail.service import source_detail
+
+    row = work_db.get_row(row_id)
+    if not row:
+        raise AppError("not_found", "행이 없습니다.", 404)
+    return source_detail(row, source, ref)
 
 
 @router.get("/{row_id}")

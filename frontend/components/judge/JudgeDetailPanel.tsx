@@ -11,6 +11,7 @@ import { Modal } from "@/components/ui/Modal";
 import { ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { LabelReadBox } from "@/components/judge/LabelReadBox";
+import { SourceDetailButton } from "@/components/judge/SourceDetailButton";
 import { getJudge, getModelDocs } from "@/lib/api/judge";
 import { fmtDate, shown } from "@/lib/format";
 import { JUDGE } from "@/lib/text/judge";
@@ -129,6 +130,11 @@ function MaterialCards({
                   {hits.map((e) => (
                     <li key={`${e.source}-${e.ref}-${e.note}`} style={item}>
                       {e.note}
+                      {src !== "PHOTO" && e.ref && (
+                        <div>
+                          <SourceDetailButton rowId={rowId} source={e.source} refId={e.ref} title={SRC[src] ?? src} />
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>
