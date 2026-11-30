@@ -73,7 +73,9 @@ TITLE_WORDS = (
 )  # 라벨 사진인지 알아보는 글자
 
 _SEP = re.compile(r"[•·▪■●◆※*]")
-COLON = re.compile(r"\s*[:：;]\s*")  # OCR이 콜론을 ;·：로 읽기도 한다
+COLON = re.compile(
+    r"\s*[:：;]\s*|\s+\.\s+"
+)  # OCR이 콜론을 ;·：·" . "로 읽기도 한다(11/30 예시 시험)
 
 
 def _key(text: str) -> str:
@@ -121,18 +123,44 @@ def _cut_at_names(piece: str) -> list[str]:
     return [piece[a:b].strip() for a, b in zip(cuts, ends, strict=True) if piece[a:b].strip()]
 
 
+def _name_value(piece: str) -> tuple[str, str]:
+    """조각 1개 → (이름, 값). 콜론이 있으면 거기서, 없으면 앞 낱말(1~2개)이 아는 이름일 때 그 뒤를 값으로
+    ('제조자 Zhongshan …'처럼 OCR이 콜론을 못 읽은 경우). 이름이 없으면 ('', 조각)."""
+    m = COLON.search(piece)
+    if m and piece[: m.start()].strip():
+        return piece[: m.start()].strip(), piece[m.end() :].strip(" .:：;")
+    words = piece.split()
+    for n in (2, 1):
+        if len(words) >= n and _is_name(" ".join(words[:n])):
+            return " ".join(words[:n]), " ".join(words[n:]).strip(" .:：;")
+    return "", piece
+
+
 def split_items(line: str) -> list[tuple[str, str]]:
-    """'• 제품명 : A • 모델명 : B' → [('제품명','A'), ('모델명','B')]. '•'가 없어도 아는 이름 앞에서 나눈다.
-    콜론 없는 조각은 버림."""
+    """한 줄 → [(이름, 값)]. OCR이 콜론을 '•'·'.'로 읽거나 아예 빼도 읽는다(11/30 예시 파일 시험 결과):
+    '• 제품명 •. 전기주전자' → ('제품명','전기주전자'), '• 제조국 • 중국' → ('제조국','중국'),
+    '• 제조자 Zhongshan …' → ('제조자','Zhongshan …'). 이름을 못 찾은 조각은 버린다."""
     out: list[tuple[str, str]] = []
+    pending = ""  # 값 없이 이름만 있던 조각 → 다음 조각이 값
     for part in _SEP.split(line):
+        part = part.strip(" .:：;")
+        if not part:
+            continue
         for piece in _cut_at_names(part):
-            m = COLON.search(piece)
-            if not m:
+            name, value = _name_value(piece)
+            if pending and not name:
+                out.append((pending, value))
+                pending = ""
                 continue
-            name, value = piece[: m.start()].strip(), piece[m.end() :].strip()
-            if name:
+            if pending:
+                out.append((pending, ""))
+                pending = ""
+            if name and not value:
+                pending = name
+            elif name:
                 out.append((name, value))
+    if pending:
+        out.append((pending, ""))
     return out
 
 
@@ -161,6 +189,9 @@ class LabelFields(BaseModel):
     material: str = ""
     maker: str = ""
     origin: str = ""
+    model_confirmed: bool = (
+        False  # 라벨 글자 안에서 신고 모델 코드를 찾았는지(이 라벨이 그 모델 것인지)
+    )
     dropped: int = 0  # 버린 화주 정보 항목 수(값은 남기지 않음)
     unknown_items: list[str] = PField(
         default_factory=list
@@ -176,8 +207,16 @@ def label_score(lines: list[str]) -> int:
     return score
 
 
-def parse_fields(lines: list[str], names: list[str] | None = None) -> LabelFields:
-    """글자 줄 → 항목. 남기는 값도 화주명 목록으로 한 번 더 가린다(목록이 없으면 그대로)."""
+def _squash(text: str) -> str:
+    return re.sub(r"[^0-9A-Z]", "", text.upper())
+
+
+def parse_fields(
+    lines: list[str], names: list[str] | None = None, expect_model: str = ""
+) -> LabelFields:
+    """글자 줄 → 항목. 남기는 값도 화주명 목록으로 한 번 더 가린다(목록이 없으면 그대로).
+    expect_model: 이 라벨이 속한 모델(모델 폴더 이름). 'MMP-800MD'처럼 라벨 글자 어딘가에 있으면 모델명으로 확인
+    — 항목 이름은 OCR이 크게 틀리기도 해서('모델명' → '오일영', 11/30) 아는 모델 코드를 찾는 편이 확실하다."""
     mask = names if names is not None else all_names()
     out = LabelFields()
     for line in lines:
@@ -192,6 +231,11 @@ def parse_fields(lines: list[str], names: list[str] | None = None) -> LabelField
                 if name not in out.unknown_items:
                     out.unknown_items.append(name)
                 continue
-            if not getattr(out, field):
+            if not getattr(out, field) and value:
                 setattr(out, field, mask_text(value, mask) if mask else value)
+    if expect_model and _squash(expect_model):
+        found = _squash(expect_model) in _squash(" ".join(lines))
+        if found:
+            out.model = expect_model
+            out.model_confirmed = True
     return out

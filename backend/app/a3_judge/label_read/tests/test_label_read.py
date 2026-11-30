@@ -148,3 +148,35 @@ def test_ocr_without_bullets_and_typos():
     assert f.material == "304 스테인리스. 강화유리"
     assert f.dropped == 2 and f.unknown_items == []  # 정격전압·소비전력·제조년월은 아는 항목(안 씀)
     assert "가상화주" not in f.model_dump_json()
+
+
+def test_real_ocr_shape_colon_misread():
+    """11/30 PC 시험의 실제 OCR 모양(값은 가상): 콜론을 '•.'·'.'로 읽거나 빼먹고, '모델명'을 '오일영'으로 읽음."""
+    lines = [
+        "전기용품 및 생활용품 안전관리법, 전파법, 식품위생법에 의한 한글 표시 사항",
+        "• 제품명 •. 전기주전자 • 오일영 . DEMO-K01",
+        "• 정격전암: 22W / 60Hz •소비전력 : 800`/.l",
+        "• 전자파식별부호 : DEMO-0000",
+        "• 안전인증번호 : DEMO-0001",
+        "• 재질 : 304 스테인리스. 강화유리",
+        "• 제조자 VIRTUAL KETTLE FACTORY CO.. Ltd",
+        "• 제조국 • 중국",
+        "• 제조년월 • 별도표기",
+        "• 수입/판매원 . (주)가상화주",
+        "• 고객센터(A/S) : 000-0000-0000 • 반품 및 교환 : 구입처",
+        "• 220V 전용제퓽입니다.",
+    ]
+    f = parse_fields(lines, names=["가상화주"], expect_model="DEMO-K01")
+    assert f.product_name == "전기주전자" and f.origin == "중국"
+    assert f.maker == "VIRTUAL KETTLE FACTORY CO.. Ltd"
+    assert f.model == "DEMO-K01" and f.model_confirmed  # 항목 이름이 깨져도 아는 모델 코드로 확인
+    assert f.material == "304 스테인리스. 강화유리"
+    assert f.dropped == 4  # 전자파식별부호·안전인증번호·수입/판매원·고객센터
+    dumped = f.model_dump_json()
+    assert "가상화주" not in dumped and "000-0000" not in dumped and "DEMO-0001" not in dumped
+    assert f.unknown_items == ["오일영"]  # 모르는 이름은 이름만
+
+
+def test_model_not_in_label():
+    f = parse_fields(["• 제품명 : 전기주전자"], names=[], expect_model="DEMO-K99")
+    assert not f.model_confirmed and f.model == ""

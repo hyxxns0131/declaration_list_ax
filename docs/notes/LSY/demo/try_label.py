@@ -5,6 +5,7 @@
 - 찍는 것: 모델명·제품명·재질·제조자·제조국, 버린 화주 정보 항목 수, 모르는 항목 '이름'(값 없음).
   OCR 전체 글자·수입판매자·고객센터·인증번호 값은 찍지 않는다(화면 노출 금지, 담당자 요청 11/30).
 - 화주명 목록(data/mask_names.json)이 있으면 남기는 값도 가린다.
+- --model 모델코드: 이 라벨의 모델(모델 폴더 이름). 라벨 글자 안에 있으면 모델명으로 확인. 없으면 파일 이름에서 추측.
 - --show-lines: OCR이 읽은 줄을 그대로 찍는다(규칙 맞추기용). **인터넷 예시 파일에만** 쓰고 실제 화주 파일에는 쓰지 않는다.
 """
 
@@ -23,15 +24,19 @@ from app.a3_judge.label_read.service import read_label_lines  # noqa: E402
 def main() -> None:
     if len(sys.argv) < 2:
         raise SystemExit('사용: python ../docs/notes/LSY/demo/try_label.py "라벨파일.xlsx|pdf|png"')
-    show = "--show-lines" in sys.argv
-    path = Path(next(a for a in sys.argv[1:] if a != "--show-lines"))
+    args = sys.argv[1:]
+    show = "--show-lines" in args
+    model = args[args.index("--model") + 1] if "--model" in args else ""
+    skip = {"--show-lines", "--model", model}
+    path = Path(next(a for a in args if a not in skip))
+    model = model or path.stem.split()[0]
     lines, _src, notes = read_label_lines([(path.name, path.read_bytes())])
     for n in notes:
         print("메모:", n)
     if not lines:
         print("라벨로 보이는 글자를 찾지 못함")
         return
-    f = parse_fields(lines)
+    f = parse_fields(lines, expect_model=model)
     print("읽은 줄 수:", len(lines))
     if show:
         print("--- 읽은 줄(예시 파일 전용) ---")
@@ -47,6 +52,10 @@ def main() -> None:
         ("제조국", f.origin),
     ):
         print(f"{label}: {value or '(못 찾음)'}")
+    print(
+        "모델 확인:",
+        "라벨 글자에서 찾음" if f.model_confirmed else f"라벨 글자에서 {model} 못 찾음",
+    )
     print("버린 화주 정보 항목:", f.dropped, "개")
     print("모르는 항목 이름:", ", ".join(f.unknown_items) or "없음")
 

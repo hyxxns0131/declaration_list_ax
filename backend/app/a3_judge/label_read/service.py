@@ -73,4 +73,7 @@ def read_model_label(shipper_id: str, model: str) -> LabelResult:
     lines, src, notes = read_label_lines(files)
     if not lines:
         return LabelResult(reason="라벨로 보이는 글자를 찾지 못함", notes=notes)
-    return LabelResult(ok=True, fields=parse_fields(lines), source=shown.get(src, ""), notes=notes)
+    fields = parse_fields(lines, expect_model=model)
+    if not fields.model_confirmed:
+        notes.append(f"라벨 글자에서 모델 {model}을(를) 찾지 못함 — 다른 모델 라벨인지 확인")
+    return LabelResult(ok=True, fields=fields, source=shown.get(src, ""), notes=notes)
