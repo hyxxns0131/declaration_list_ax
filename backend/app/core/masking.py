@@ -118,13 +118,17 @@ def contact_spans(text: str) -> list[tuple[int, int]]:
     return spans
 
 
+# 화면의 화주 표기는 'A사'·'B사'만(팀 규칙, HS 결정 11/30). DB·드라이브 폴더 이름 'A기업'도 화면에서는 'A사'.
+_PSEUDO_GIUP = re.compile(r"(?<![0-9A-Za-z가-힣])([A-Z])\s?기업")
+
+
 def mask_screen_text(text: str, names: list[str]) -> str:
     rx = _names_re(names)
     if rx is not None:
         text = rx.sub(MASK, text)
     for pat in (_EMAIL, _PHONE_TAG, _PHONE, _BIZ_NO):
         text = pat.sub(MASK, text)
-    return text
+    return _PSEUDO_GIUP.sub(r"\1사", text)
 
 
 def mask_screen(value: object, names: list[str] | None = None) -> object:

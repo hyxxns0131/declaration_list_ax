@@ -23,7 +23,8 @@ export const REVIEW = {
   program: "프로그램 값",
   empty: "표에서 행을 고르면 서류 검수 패널이 열립니다.",
   // 검역 리스트 탭 3단계: 값 고르기
-  useThis: "이 값 사용",
+  useThis: "이 값으로",
+  chosenBtn: "고름",
   manual: "직접 입력",
   memo: "이유 메모(선택)",
   save: "저장",

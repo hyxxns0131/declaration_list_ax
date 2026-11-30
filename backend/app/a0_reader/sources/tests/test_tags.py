@@ -166,3 +166,25 @@ def test_photos_hidden_for_shippers_that_do_not_take_them(env, tmp_path, monkeyp
         )
     s = shipments.list_shipments("A")[0]
     assert "PHOTO" not in s["documents"] and "PHOTO" not in s["doc_states"]
+
+
+def test_remove_duplicates_keeps_oldest_and_repoints_rows(env, tmp_path, monkeypatch):
+    """같은 원본이 두 번 들어온 서류는 먼저 들어온 것만 남기고, 행이 남은 서류를 가리키게 한다(HS 결정 11/30)."""
+    from app.a0_reader.sources import dedupe
+    from app.core.schema.history import HistoryRow
+    from app.core.storage import work_db
+
+    run, _ = _fake_upload(env, tmp_path)
+    run("A", [("CI.xlsx", b"same-file")])  # f1 (먼저)
+    run("A", [("CI.xlsx", b"same-file")])  # f2 (나중, 중복)
+    with env.transaction() as conn:
+        conn.execute("update documents set created_at = '2026-11-27' where folder_id = 'f1'")
+    work_db.save_rows([HistoryRow(row_id="r1", shipper_id="A", source_doc_ids=["f2-CI.xlsx"])])
+    assert dedupe.find_duplicates("A") == [("f1-CI.xlsx", ["f2-CI.xlsx"])]
+    out = dedupe.remove_duplicates("A")
+    assert out["deleted"] == 1 and out["documents_after"] == 1 and out["rows_repointed"] == 1
+    assert work_db.get_row("r1").source_doc_ids == ["f1-CI.xlsx"]
+    from app.core.config import get_settings
+
+    assert (get_settings().data_path / "backup" / out["backup"] / "app.db").exists()
+    assert dedupe.find_duplicates("A") == []

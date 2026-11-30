@@ -10,7 +10,7 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 
 import { kindOf } from "@/components/judge/JudgeEvidence";
-import { LIST_BLUE } from "@/components/review/listUi";
+import { LIST_BLUE, STATE_STYLE } from "@/components/review/listUi";
 import { Badge, type Tone } from "@/components/ui/Badge";
 import { colors, font, space } from "@/components/ui/tokens";
 import { fmtCell, shown } from "@/lib/format";
@@ -128,11 +128,18 @@ function GroupRow({
   decl,
   colSpan,
   onSelectGroup,
+  mergeTargets,
+  onMergeGroup,
+  onUndoGroup,
 }: {
   index: number;
   decl: Declaration;
   colSpan: number;
   onSelectGroup: (rowIds: string[]) => void;
+  /** 합칠 수 있는 다른 신고건 [번호, 화면 이름] */
+  mergeTargets: [string, string][];
+  onMergeGroup?: (fromId: string, intoId: string) => void;
+  onUndoGroup?: (declarationId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const warns = [...new Set(decl.warnings.map((w) => w.replace(/^\?\s*/, "").trim()).filter(Boolean))];
@@ -143,6 +150,11 @@ function GroupRow({
       <tr>
         <td colSpan={colSpan} style={{ background: colors.bgSubtle, borderTop: `2px solid ${colors.border}`, padding: `6px ${space.sm}px`, fontSize: font.md }}>
           <b>{L.decl(index)}</b> <span style={{ color: colors.muted }}>· {parts}</span>
+          {decl.manual && (
+            <span title={L.manualTip} style={{ marginLeft: space.sm, borderRadius: 999, padding: "1px 8px", fontSize: font.sm, fontWeight: 700, background: STATE_STYLE.manual.bg, color: STATE_STYLE.manual.color }}>
+              {L.manualBadge}
+            </span>
+          )}
           {decl.record_nos.length > 0 && <span style={{ color: colors.muted }}> · {L.records(decl.record_nos.length)}</span>}
           {warns.length > 0 && (
             <button
@@ -161,6 +173,31 @@ function GroupRow({
           >
             {L.selectGroup}
           </button>
+          {onMergeGroup && mergeTargets.length > 0 && (
+            <select
+              aria-label={L.mergeInto}
+              value=""
+              onChange={(e) => e.target.value && onMergeGroup(decl.declaration_id, e.target.value)}
+              style={{ marginLeft: space.sm, fontSize: font.sm, padding: "1px 4px" }}
+            >
+              <option value="">{L.mergeInto}</option>
+              {mergeTargets.map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          )}
+          {decl.manual && onUndoGroup && (
+            <button
+              type="button"
+              title={L.undoGroupTip}
+              onClick={() => onUndoGroup(decl.declaration_id)}
+              style={{ marginLeft: space.sm, border: "none", background: "none", color: LIST_BLUE, fontSize: font.sm, cursor: "pointer" }}
+            >
+              ↺ {L.undoGroup}
+            </button>
+          )}
         </td>
       </tr>
       {open && (
@@ -191,6 +228,8 @@ export function ListTable({
   onDeleteRow,
   onOpenEvidence,
   onMove,
+  onMergeGroup,
+  onUndoGroup,
   maxHeight,
 }: {
   rows: HistoryRow[];
@@ -205,6 +244,9 @@ export function ListTable({
   onDeleteRow: (row: HistoryRow) => void;
   onOpenEvidence: (row: HistoryRow, column: string) => void;
   onMove: (rowId: string, dir: -1 | 1) => void;
+  /** ③ 신고건 합치기·되돌리기(HS 결정 11/30) */
+  onMergeGroup?: (fromId: string, intoId: string) => void;
+  onUndoGroup?: (declarationId: string) => void;
   maxHeight?: string;
 }) {
   const [editing, setEditing] = useState<{ rowId: string; col: string; value: string } | null>(null);
@@ -235,6 +277,9 @@ export function ListTable({
   if (others.length) sections.push({ decl: null, rows: others });
   const colSpan = sorted.length + 5;
   let declNo = 0;
+  const declLabels: [string, string][] = sections
+    .filter((s) => s.decl)
+    .map((s, i) => [s.decl?.declaration_id ?? "", L.decl(i + 1)]);
 
   const th: CSSProperties = {
     position: "sticky",
@@ -418,7 +463,16 @@ export function ListTable({
             if (sec.decl) declNo += 1;
             return [
               sec.decl ? (
-                <GroupRow key={`g-${sec.decl.declaration_id}`} index={declNo} decl={sec.decl} colSpan={colSpan} onSelectGroup={onSelectGroup} />
+                <GroupRow
+                  key={`g-${sec.decl.declaration_id}`}
+                  index={declNo}
+                  decl={sec.decl}
+                  colSpan={colSpan}
+                  onSelectGroup={onSelectGroup}
+                  mergeTargets={declLabels.filter(([id]) => id !== sec.decl?.declaration_id)}
+                  onMergeGroup={onMergeGroup}
+                  onUndoGroup={onUndoGroup}
+                />
               ) : (
                 <tr key={`g-rest-${si}`}>
                   <td colSpan={colSpan} style={{ background: colors.bgSubtle, fontSize: font.md, padding: `6px ${space.sm}px`, borderTop: `2px solid ${colors.border}` }}>

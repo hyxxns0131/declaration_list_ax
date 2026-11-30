@@ -54,6 +54,15 @@ def _imported_refs(shipper_id: str, source: str) -> dict[str, str]:
     return {r["ref"]: r["folder_id"] for r in rows}
 
 
+def sha256(data: bytes) -> str:
+    return _sha(data)
+
+
+def already_imported(shipper_id: str, datas: list[bytes]) -> dict[str, str]:
+    """{sha256: folder_id} — 이미 들어와 있는 같은 파일(내 PC 올리기도 이것으로 막는다, HS 결정 11/30)."""
+    return _folders_for_sha(shipper_id, [_sha(d) for d in datas])
+
+
 def _folders_for_sha(shipper_id: str, shas: list[str]) -> dict[str, str]:
     """{sha256: folder_id} — 이미 들어와 있고 그 선적 건이 아직 있는 파일."""
     if not shas:

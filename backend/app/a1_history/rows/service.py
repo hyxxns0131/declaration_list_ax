@@ -20,11 +20,11 @@ from app.a1_history.crosscheck.service import (
     mark_resolved,
     merge_ai,
 )
+from app.a1_history.groups.service import recompute  # 자동 묶기 + 사람이 정한 신고건(HS 11/30)
 from app.a1_history.missing.service import DOC_LABELS, missing_docs
 from app.a1_history.price.service import fill_prices
 from app.a1_history.rows.build import build_rows, find_bl, merge_with_existing
 from app.a1_history.rows.names import apply_name_style
-from app.a3_judge.grouping.service import recompute
 from app.a3_judge.pipeline.service import judge_rows
 from app.a4_settings.engine.service import get_rules
 from app.core.config import get_settings

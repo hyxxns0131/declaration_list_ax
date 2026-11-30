@@ -289,18 +289,33 @@ export function ReviewPanel({
                           {suggested && (
                             <span style={{ marginLeft: 4, fontSize: 11, fontWeight: 800, color: LIST_BLUE }}>{REVIEW.suggest}</span>
                           )}
-                          {can && has && (
-                            <label style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 4, fontSize: 12, cursor: "pointer", justifyContent: "flex-start" }}>
-                              <input
-                                type="radio"
-                                name={`pick-${rowId}-${it.item}`}
-                                checked={p?.source === d || (st === "해결됨" && it.chosen?.source === d)}
+                          {can && has && (() => {
+                            const chosen = p?.source === d || (st === "해결됨" && it.chosen?.source === d);
+                            return (
+                              // 한 번 누르면 고르고 바로 저장(SAMC 피드백 11/30). 글자로도 '고름' 표시
+                              <button
+                                type="button"
+                                aria-pressed={chosen}
                                 disabled={busy}
-                                onChange={() => saveChoice({ item: it.item, source: d, memo: "" })}
-                              />
-                              {REVIEW.useThis}
-                            </label>
-                          )}
+                                onClick={() => saveChoice({ item: it.item, source: d, memo: "" })}
+                                style={{
+                                  display: "block",
+                                  marginTop: 6,
+                                  minWidth: 96,
+                                  padding: "6px 10px",
+                                  borderRadius: 10,
+                                  border: `2px solid ${chosen ? STATE_STYLE.manual.color : LIST_BLUE}`,
+                                  background: chosen ? STATE_STYLE.manual.bg : "#fff",
+                                  color: chosen ? STATE_STYLE.manual.color : LIST_BLUE,
+                                  fontWeight: 800,
+                                  fontSize: 13,
+                                  cursor: busy ? "wait" : "pointer",
+                                }}
+                              >
+                                {chosen ? `✓ ${REVIEW.chosenBtn}` : REVIEW.useThis}
+                              </button>
+                            );
+                          })()}
                         </td>
                       );
                     })}

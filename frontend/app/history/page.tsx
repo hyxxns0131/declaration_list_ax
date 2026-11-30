@@ -16,7 +16,20 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState, ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { integrations } from "@/lib/api/core";
-import { createManualRow, deleteRow, fillFromRegistry, fillIfChanged, getColumns, getHistory, moveRow, patchCell, restoreRow } from "@/lib/api/history";
+import {
+  createManualRow,
+  deleteRow,
+  fillFromRegistry,
+  fillIfChanged,
+  getColumns,
+  getHistory,
+  mergeGroups,
+  moveRow,
+  moveToGroup,
+  patchCell,
+  restoreRow,
+  undoGroups,
+} from "@/lib/api/history";
 import { getDeclarations } from "@/lib/api/judge";
 import { useShipper } from "@/lib/hooks/useShipper";
 import { T } from "@/lib/text/common";
@@ -208,6 +221,24 @@ export default function HistoryPage() {
     notifyListChanged();
   };
 
+  // ── 신고건 사람이 고치기(HS 결정 11/30): 옮기기·새 신고건으로 나누기·합치기·되돌리기 ──
+  const groupAct = async (run: () => Promise<string>) => {
+    try {
+      setMessage(await run());
+      setSelected(new Set());
+      await reload();
+    } catch (e) {
+      setError(e);
+    }
+  };
+  const moveSelected = (target: string) =>
+    groupAct(async () => HOME.listTable.moved((await moveToGroup(shipperId, selectedIds, target)).declaration_id));
+  const mergeGroup = (fromId: string, intoId: string) =>
+    groupAct(async () => HOME.listTable.merged((await mergeGroups(shipperId, fromId, intoId)).declaration_id));
+  const undoGroup = (declarationId: string) =>
+    groupAct(async () => HOME.listTable.undone((await undoGroups(shipperId, { declarationId })).rows));
+  const declNames = decls.map((d, i) => [d.declaration_id, HOME.listTable.decl(i + 1)] as const);
+
   const onMove = async (rowId: string, dir: -1 | 1) => {
     if (!rows) return;
     const i = rows.findIndex((r) => r.row_id === rowId);
@@ -253,6 +284,22 @@ export default function HistoryPage() {
             {HOME.selectedCount(selectedIds.length)}{" "}
             <Button small variant="ghost" onClick={() => setSelected(new Set())}>
               선택 해제
+            </Button>{" "}
+            <select
+              aria-label={HOME.listTable.moveTo}
+              value=""
+              onChange={(e) => e.target.value && moveSelected(e.target.value)}
+              style={{ fontSize: font.sm, padding: "2px 4px" }}
+            >
+              <option value="">{HOME.listTable.moveTo}</option>
+              {declNames.map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>{" "}
+            <Button small onClick={() => moveSelected("new")}>
+              {HOME.listTable.splitNew}
             </Button>
           </span>
         )}
@@ -372,6 +419,8 @@ export default function HistoryPage() {
             setSelected(next);
           }}
           onSelectGroup={(ids) => setSelected(new Set(ids))}
+          onMergeGroup={mergeGroup}
+          onUndoGroup={undoGroup}
           onOpenReview={setActive}
           onSave={async (row, column, value) => {
             await patchCell(row.row_id, { column, value });

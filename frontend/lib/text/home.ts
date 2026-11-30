@@ -59,6 +59,18 @@ export const HOME = {
     records: (n: number) => `실적 ${n}건`,
     declWarn: (n: number) => `확인할 것 ${n}개`,
     selectGroup: "이 묶음 선택",
+    // 신고건 사람이 고치기(HS 결정 11/30) — 자동 묶기가 다시 돌아도 덮지 않는다
+    manualBadge: "✎ 수동 조정",
+    manualTip: "담당자가 정한 신고건입니다. 자동으로 다시 묶어도 바뀌지 않아요",
+    undoGroup: "되돌리기",
+    undoGroupTip: "자동으로 묶은 신고건으로 되돌립니다",
+    mergeInto: "다른 신고건에 합치기…",
+    moveTo: "다른 신고건으로 옮기기…",
+    splitNew: "새 신고건으로 나누기",
+    groupBar: (n: number) => `고른 ${n}행:`,
+    moved: (id: string) => `신고건 ${id}(으)로 옮겼습니다. 자동으로 다시 묶어도 그대로 둡니다.`,
+    merged: (id: string) => `신고건 ${id}(으)로 합쳤습니다.`,
+    undone: (n: number) => `${n}행을 자동 묶기로 되돌렸습니다.`,
     manualRow: "직접 추가",
     deleteRow: "지우기",
     deleted: "행을 지웠습니다.",
@@ -101,6 +113,9 @@ export const HOME = {
   },
   // 화면 ② 서류 대조·검수 (검역 리스트 탭 3단계)
   reviewPage: {
+    // 맨 위 한 줄(SAMC 피드백 11/30: 다른 것만 고르고, 나머지는 자동)
+    toPick: (n: number) => `고를 것 ${n}개 — 서류끼리 다른 값만 고르면 됩니다. 같은 값은 자동으로 들어갔어요.`,
+    allDone: "끝났어요 — 서류끼리 다른 값이 없습니다. ③ 완성된 검역 리스트에서 확인하세요.",
     open: "미해결",
     openShort: "미해결",
     done: "해결됨",

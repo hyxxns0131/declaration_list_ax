@@ -38,15 +38,18 @@ app.add_middleware(
 )
 install_handlers(app)
 
-# 화면으로 나가는 검역 리스트(서류 판독·검역이력) 응답에서 화주명·연락처·사업자번호를 [화주]로 가린다
-# (팀 규칙, HS 요청 11/30). 원래 값은 서버 안에 그대로 두고 응답만 바꾼다. 가리기 함수는 core/masking 한 곳.
-SCREEN_MASK_PREFIXES = ("/api/reader", "/api/history")
+# 화면으로 나가는 모든 API 응답(검역 리스트·판단·등록·설정·연결 등)에서 화주명·연락처·사업자번호를 [화주]로
+# 가리고, 화주 표기는 A사·B사로 바꾼다(팀 규칙, HS 결정 11/30). 원래 값은 서버 안에 그대로 두고 응답만 바꾼다.
+# 가리기 함수는 core/masking 한 곳. JSON 응답만(엑셀·PDF 내려받기 파일은 그대로).
+SCREEN_MASK_PREFIXES = ("/api/",)
+SCREEN_MASK_SKIP = ("/api/core/auth",)  # 로그인 토큰은 건드리지 않는다
 
 
 @app.middleware("http")
 async def mask_screen_responses(request: Request, call_next):
     response = await call_next(request)
-    if not request.url.path.startswith(SCREEN_MASK_PREFIXES):
+    path = request.url.path
+    if not path.startswith(SCREEN_MASK_PREFIXES) or path.startswith(SCREEN_MASK_SKIP):
         return response
     if not response.headers.get("content-type", "").startswith("application/json"):
         return response

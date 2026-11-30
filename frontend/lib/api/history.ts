@@ -90,3 +90,22 @@ export const fillIfChanged = (shipperId: string) =>
   api<{ changed: boolean; judged?: number; need_registry?: number }>(`/history/fill-if-changed${qs({ shipper_id: shipperId })}`, {
     method: "POST",
   });
+
+// ── ③ 신고건 사람이 고치기(HS 결정 11/30): 옮기기·새 신고건으로 나누기·합치기·되돌리기. 자동 묶기가 덮지 않는다 ──
+export const moveToGroup = (shipperId: string, rowIds: string[], target: string | "new") =>
+  api<{ declaration_id: string; rows: number }>("/history/groups/move", {
+    method: "POST",
+    body: JSON.stringify({ shipper_id: shipperId, row_ids: rowIds, target }),
+  });
+
+export const mergeGroups = (shipperId: string, fromId: string, intoId: string) =>
+  api<{ declaration_id: string; rows: number }>("/history/groups/merge", {
+    method: "POST",
+    body: JSON.stringify({ shipper_id: shipperId, from_id: fromId, into_id: intoId }),
+  });
+
+export const undoGroups = (shipperId: string, opts: { rowIds?: string[]; declarationId?: string }) =>
+  api<{ rows: number }>("/history/groups/undo", {
+    method: "POST",
+    body: JSON.stringify({ shipper_id: shipperId, row_ids: opts.rowIds ?? [], declaration_id: opts.declarationId ?? "" }),
+  });
