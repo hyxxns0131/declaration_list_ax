@@ -1,5 +1,39 @@
 // 탭 3. 검역 리스트 문구(검역이력 표·확인 필요·서류 올리기). 담당: KHS
+
+/** ③ 행 상태를 쉬운 말로: short = 상태 칸 한 줄, text = 무엇이 문제 — 무엇을 하면 됨 (HS 요청 11/30) */
+export const ISSUES = {
+  mismatch: (col: string) => ({ short: `${col}: 서류끼리 다름`, text: `${col}: 서류끼리 값이 달라요 — ②에서 맞는 값을 고르세요` }),
+  materialNotRegistered: {
+    short: "재질 없음(새 모델)",
+    text: "재질 없음 — 이 모델은 지난 신고·성적서·2번 탭 등록 자료에 없어요. 2번 탭에 수입신고필증·성적서를 올리거나, 칸을 눌러 직접 입력하세요",
+  },
+  materialWaitModel: { short: "재질: 모델 먼저", text: "재질 대기 — 서류마다 모델이 달라요. ②에서 모델을 먼저 고르면 재질을 다시 찾아요" },
+  makerNoCo: {
+    short: "제조사 없음(C/O)",
+    text: "제조사 없음 — 원산지증명서(C/O)에서 생산자를 못 읽었어요. C/O를 올리거나 칸을 눌러 직접 입력하세요",
+  },
+  makerNotFound: {
+    short: "제조사 확인(식약처 등록)",
+    text: "제조사 확인 — 이 회사 이름으로 식약처에 등록된 해외제조업소를 못 찾았어요(표기 차이일 수 있음). 2번 탭 '해외제조업소 코드'에서 확인하세요",
+  },
+  makerFromPast: { short: "제조사 확인(지난 신고 값)", text: "제조사 확인 — C/O가 없어 지난 신고의 제조사를 넣었어요. 맞으면 그대로 두세요" },
+  makerAddress: { short: "제조사 확인(주소)", text: "제조사 확인 — 서류 주소와 등록 공장 주소가 달라요. 2번 탭에서 공장 주소를 비교하세요" },
+  recordWaitMaterial: { short: "실적: 재질 먼저", text: "실적 대기 — 재질·제조사가 정해지면 자동으로 찾아요" },
+  recordPrecise: {
+    short: "실적 없음 → 정밀검사",
+    text: "실적 없음 — 이 공장에서 이 재질을 모두 포함하는 유효한 실적이 없어요. 정밀검사 대상입니다",
+  },
+  recordNone: { short: "실적 없음(미등록)", text: "실적 없음 — 2번 탭에 이 모델의 실적이 등록돼 있지 않아요. 2번 탭에서 실적을 등록하세요" },
+  recordNotCover: { short: "실적 확인", text: "실적접수번호 확인 — 실적이 이 모델의 재질을 다 포함하지 않아요. 2번 탭에서 실적을 확인하세요" },
+  emptyCell: (col: string) => ({ short: `${col} 비어 있음`, text: `${col} 비어 있음 — 서류에서 못 찾았어요. 칸을 눌러 직접 입력하세요` }),
+  checkCell: (col: string, why: string) => ({ short: `${col} 확인`, text: `${col} 확인 — ${why || "값을 한 번 확인해 주세요"}` }),
+  more: (n: number) => `외 ${n}개`,
+  go: { edit: "직접 입력", review: "②에서 고르기", registry: "2번 탭에서 등록", factories: "공장 코드 보기", upload: "서류 올리기", none: "" },
+} as const;
+
 export const HOME = {
+  /** 머리 배지: 서류끼리 다른 값 중 아직 고르지 않은 수(SAMC 피드백 11/30) */
+  badgeToPick: "고를 것",
   title: "검역이력 표",
   sub: "선적서류에서 만든 검역이력 행입니다. 칸을 눌러 고치고, 행을 골라 검수 패널을 엽니다.",
   review: {
@@ -57,6 +91,18 @@ export const HOME = {
     records: (n: number) => `실적 ${n}건`,
     declWarn: (n: number) => `확인할 것 ${n}개`,
     selectGroup: "이 묶음 선택",
+    // 신고건 사람이 고치기(HS 결정 11/30) — 자동 묶기가 다시 돌아도 덮지 않는다
+    manualBadge: "✎ 수동 조정",
+    manualTip: "담당자가 정한 신고건입니다. 자동으로 다시 묶어도 바뀌지 않아요",
+    undoGroup: "되돌리기",
+    undoGroupTip: "자동으로 묶은 신고건으로 되돌립니다",
+    mergeInto: "다른 신고건에 합치기…",
+    moveTo: "다른 신고건으로 옮기기…",
+    splitNew: "새 신고건으로 나누기",
+    groupBar: (n: number) => `고른 ${n}행:`,
+    moved: (id: string) => `신고건 ${id}(으)로 옮겼습니다. 자동으로 다시 묶어도 그대로 둡니다.`,
+    merged: (id: string) => `신고건 ${id}(으)로 합쳤습니다.`,
+    undone: (n: number) => `${n}행을 자동 묶기로 되돌렸습니다.`,
     manualRow: "직접 추가",
     deleteRow: "지우기",
     deleted: "행을 지웠습니다.",
@@ -99,6 +145,9 @@ export const HOME = {
   },
   // 화면 ② 서류 대조·검수 (검역 리스트 탭 3단계)
   reviewPage: {
+    // 맨 위 한 줄(SAMC 피드백 11/30: 다른 것만 고르고, 나머지는 자동)
+    toPick: (n: number) => `고를 것 ${n}개 — 서류끼리 다른 값만 고르면 됩니다. 같은 값은 자동으로 들어갔어요.`,
+    allDone: "끝났어요 — 서류끼리 다른 값이 없습니다. ③ 완성된 검역 리스트에서 확인하세요.",
     open: "미해결",
     openShort: "미해결",
     done: "해결됨",

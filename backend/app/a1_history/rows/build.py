@@ -90,6 +90,21 @@ _BARCODE = re.compile(r"^(UPC|EAN|JAN|GTIN|BAR\s*CODE)(\s|:|$)", re.I)
 _NUM_FIELDS = ("qty_per_carton", "quantity", "cartons", "net_kg", "amount")
 
 
+# 품목이 아닌 비용 줄(팔레트·운임·보험·할인 등). 검역할 물건이 아니므로 행을 만들지 않는다
+# (11/30 B사 실제 서류: 인보이스의 'PALLETS' 줄이 품목 행으로 들어가 ②에 '모델 다름'으로 뜨던 문제)
+_CHARGE = re.compile(
+    r"^(PALLETS?|PALLET\s*CHARGE|FREIGHT|INSURANCE|DISCOUNT|BANK\s*CHARGES?|HANDLING(\s*CHARGE)?)\.?$",
+    re.I,
+)
+
+
+def is_charge_line(ln: DocumentLine) -> bool:
+    return bool(
+        _CHARGE.match(ln.model.strip())
+        or (not ln.model.strip() and _CHARGE.match(ln.description.strip()))
+    )
+
+
 def _is_continuation(ln: DocumentLine) -> bool:
     """품목이 아닌 줄: 바코드(UPC 등)만 적힌 다음 줄, 모델·수량·금액이 모두 없는 제목 줄(HS 11/27 B사 빈 행 9개)."""
     if _BARCODE.match(ln.model.strip()):
@@ -102,6 +117,8 @@ def item_lines(lines: list[DocumentLine]) -> list[DocumentLine]:
     줄이 하나뿐이면 그대로 둔다(서류에 품목이 없어도 B/L 행 1개는 만든다)."""
     out: list[DocumentLine] = []
     for ln in lines:
+        if is_charge_line(ln):
+            continue
         if not _is_continuation(ln):
             out.append(ln.model_copy())
             continue
@@ -143,6 +160,39 @@ def pair_lines(ci: ParsedDocument | None, pl: ParsedDocument | None) -> list[_Li
     return out
 
 
+def intake_line(intake: ParsedDocument | None, line: DocumentLine) -> DocumentLine | None:
+    """입고리스트에서 같은 모델(부분품 여부까지 같은) 줄 하나. 같은 모델이 여러 줄이면 색이 하나로 같을 때만."""
+    if not intake:
+        return None
+    key = line.model.strip().upper()
+    hits = [
+        ln
+        for ln in intake.lines
+        if key and ln.model.strip().upper() == key and ln.is_part == line.is_part
+    ]
+    if not hits and line.quantity is not None:
+        # 입고리스트에 모델 칸이 없거나 못 읽었을 때(11/30 B사 실제 서류): 수량이 같은 줄이 하나뿐이면 같은 품목.
+        # 수량이 같은 줄이 여럿이면 금액까지 같은 줄 하나만(통화가 달라 금액이 다르면 고르지 않음, 추측 금지)
+        hits = [
+            ln
+            for ln in intake.lines
+            if not ln.model.strip()
+            and ln.quantity is not None
+            and abs(ln.quantity - line.quantity) < 0.005
+        ]
+        if len(hits) > 1 and line.amount is not None:
+            hits = [
+                ln for ln in hits if ln.amount is not None and abs(ln.amount - line.amount) < 0.005
+            ]
+        if len(hits) != 1:
+            return None
+    if not hits:
+        return None
+    if len({(h.color, h.outer_color) for h in hits}) > 1:
+        return None  # 색이 여러 가지면 고르지 않는다(추측 금지) — 담당자가 확인
+    return hits[0]
+
+
 def build_rows(
     shipper_id: str,
     docs: list[ParsedDocument],
@@ -150,6 +200,9 @@ def build_rows(
     cargo: CargoInfo | None,
 ) -> list[HistoryRow]:
     ci, pl, bl, co = (_first(docs, t) for t in ("CI", "PL", "BL", "CO"))
+    intake = _first(
+        docs, "INTAKE_LIST"
+    )  # 입고리스트: CI·PL에 색상이 없을 때 모델별 색상(B기업, SAMC 피드백 11/30)
     present = {d.doc_type for d in docs}
     bl_no = find_bl(docs)
     pairs = pair_lines(ci, pl)
@@ -258,6 +311,11 @@ def build_rows(
             row.set_ai(COLOR_COLUMN, line.color, _ev(ci or pl, "서류 색상"))
         if line.outer_color:
             row.set_ai(OUTER_COLOR_COLUMN, line.outer_color, _ev(ci or pl, "서류 외색"))
+        in_line = intake_line(intake, line)
+        if in_line and not line.color and in_line.color:
+            row.set_ai(COLOR_COLUMN, in_line.color, _ev(intake, "입고리스트 색상"))
+        if in_line and not line.outer_color and in_line.outer_color:
+            row.set_ai(OUTER_COLOR_COLUMN, in_line.outer_color, _ev(intake, "입고리스트 외색"))
 
         if merged_parts and line is merged_parts.line:
             row.part_lines = merged_parts.part_lines

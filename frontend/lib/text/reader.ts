@@ -35,6 +35,7 @@ export const DOC_LABELS: Record<string, string> = {
   BL: "B/L",
   CO: "원산지증명서",
   INTAKE_LIST: "입고리스트",
+  CI_REF: "참고 인보이스",
   IMPORT_DECL: "수입신고서",
   TEST_REPORT: "시험성적서",
   PHOTO: "현품사진",
@@ -44,7 +45,7 @@ export const DOC_LABELS: Record<string, string> = {
 
 /** 화면 ① 선적 건 카드 문구 (HS 요청 11/27: '?' 대신 말로, 초보자도 쉽게) */
 export const CARDS = {
-  short: { CI: "CI", PL: "PL", BL: "B/L", CO: "CO" } as Record<string, string>,
+  short: { CI: "CI", PL: "PL", BL: "B/L", CO: "CO", INTAKE_LIST: "입고", PHOTO: "사진", CI_REF: "참고 CI", IMPORT_DECL: "신고서" } as Record<string, string>,
   // 칩: 약어 + 쉬운 이름 + 상태 글자 (색만으로 구분하지 않는다)
   state: {
     ok: "✓ 있음",

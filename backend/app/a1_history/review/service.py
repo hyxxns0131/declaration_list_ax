@@ -308,24 +308,41 @@ def _card(r: HistoryRow) -> dict:
     }
 
 
-def review_rows(shipper_id: str) -> dict:
-    """{rows: [{row_id, bl, label, open[], done[], reasons[], open_row, done_row}], counts: {open, done, all},
-    by_bl: {bl: {open_items, done_items}}}. 필터와 숫자는 이 결과 하나로 센다.
-    - 미해결 행: 풀리지 않은 대조 항목이 있거나, 입력·확인할 칸이 있는 행(승인 행 제외)
-    - 해결됨 행: 사람이 고른 대조 항목이 하나라도 있는 행(미해결 항목이 같이 있어도 보인다)"""
-    rows_by_id = {r.row_id: r for r in work_db.list_rows(shipper_id)}
-    acc: dict[str, dict] = {}
-    by_bl: dict[str, dict] = {}
+def _conflicts(shipper_id: str, rows_by_id: dict[str, HistoryRow]) -> list[tuple[HistoryRow, dict]]:
+    """사람이 고를 대조 항목(서류끼리 다름: 불일치·해결됨). 선적 건 단위 항목은 그 건의 첫 행에 한 번만."""
     lead: dict[str, str] = {}  # B/L → 그 건의 첫 행(선적 건 단위 항목은 여기서만 보인다)
     for r in rows_by_id.values():
         if r.shipment_key:
             lead.setdefault(r.shipment_key, r.row_id)
+    out = []
     for it in list_mismatches(shipper_id):
         r = rows_by_id.get(it["row_id"])
-        if r is None:
+        if r is None or r.locked:
             continue
         if is_shipment_item(it) and r.shipment_key and lead.get(r.shipment_key) != r.row_id:
             continue  # 같은 서류 차이가 행마다 되풀이되지 않게(HS 11/27)
+        out.append((r, it))
+    return out
+
+
+def open_conflicts(shipper_id: str) -> dict:
+    """아직 고르지 않은 '서류끼리 다른 값' 수와 그 행들 — 배지·단계 표시줄·② 숫자가 모두 이것 하나로 센다(11/30)."""
+    rows_by_id = {r.row_id: r for r in work_db.list_rows(shipper_id)}
+    pend = [(r, it) for r, it in _conflicts(shipper_id, rows_by_id) if it["status"] == STATUS_BAD]
+    return {"items": len(pend), "rows": sorted({r.row_id for r, _ in pend})}
+
+
+def review_rows(shipper_id: str) -> dict:
+    """{rows: [{row_id, bl, label, open[], done[], reasons[], open_row, done_row}], counts: {open, done, all},
+    by_bl: {bl: {open_items, done_items}}}. 필터와 숫자는 이 결과 하나로 센다.
+    ② 에는 '서류끼리 다른 값'이 있는 행만 보인다(SAMC 피드백 11/30: 다른 것만 사람이 고르고, 나머지는 자동).
+    빈 필수 칸·확인할 칸만 있는 행은 ②에 올리지 않고 ③ 완성된 리스트에서 보인다(신청 전 최종 검수 때 한 번에).
+    - 미해결 행: 아직 고르지 않은 대조 항목이 있는 행(승인 행 제외)
+    - 해결됨 행: 사람이 고른 대조 항목이 하나라도 있는 행(미해결 항목이 같이 있어도 보인다)"""
+    rows_by_id = {r.row_id: r for r in work_db.list_rows(shipper_id)}
+    acc: dict[str, dict] = {}
+    by_bl: dict[str, dict] = {}
+    for r, it in _conflicts(shipper_id, rows_by_id):
         bl = it.get("bl_no") or "(B/L 없음)"
         cur = acc.setdefault(
             r.row_id,
@@ -342,30 +359,12 @@ def review_rows(shipper_id: str) -> dict:
         cur[key].append(friendly_item(it))
         b = by_bl.setdefault(bl, {"open_items": 0, "done_items": 0})
         b[f"{key}_items"] += 1
-    for r in rows_by_id.values():
-        if r.locked or r.status == "승인":
-            continue
-        reasons = _reasons(r)
-        if not reasons and r.row_id not in acc:
-            continue
-        cur = acc.setdefault(
-            r.row_id,
-            {
-                "row_id": r.row_id,
-                "bl": r.text(C_BL),
-                "label": _row_label(r),
-                **_card(r),
-                "open": [],
-                "done": [],
-            },
-        )
-        cur["reasons"] = reasons
     out = []
     for cur in acc.values():
-        cur.setdefault("reasons", [])
         r = rows_by_id[cur["row_id"]]
+        cur["reasons"] = _reasons(r)  # 참고로만 보인다(② 할 일로 세지 않음)
         cur["todo"] = _todo(r, len(cur["open"]), len(cur["done"]))
-        cur["open_row"] = bool(cur["open"] or cur["reasons"])
+        cur["open_row"] = bool(cur["open"])
         cur["done_row"] = bool(cur["done"])
         out.append(cur)
     out.sort(key=lambda x: (not x["open_row"], x["bl"], x["label"]))

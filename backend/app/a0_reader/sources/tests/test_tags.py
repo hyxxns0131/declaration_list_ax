@@ -131,3 +131,60 @@ def test_old_upload_without_record_is_not_imported_again(env, tmp_path, monkeypa
     assert out["status"] == "skipped" and out["folder_id"] == "f1" and out["switched"] == 0
     assert calls == ["f1"]
     assert tags.doc_sources(shipper_id="A") == {"f1-CI.xlsx": "drive"}
+
+
+def test_required_docs_follow_shipper_settings(env, tmp_path, monkeypatch):
+    """B기업처럼 입고리스트·현품사진을 받는 화주는 ① 카드가 그 서류도 빠진 서류로 센다(SAMC 피드백 11/30)."""
+    from app.a0_reader import shipments
+
+    monkeypatch.setattr(
+        shipments, "_required", lambda sid: ["CI", "PL", "BL", "INTAKE_LIST", "PHOTO"]
+    )
+    run, _ = _fake_upload(env, tmp_path)
+    run("B", [("CI.xlsx", b"ci-b")])
+    s = shipments.list_shipments("B")[0]
+    assert s["required"] == ["CI", "PL", "BL", "INTAKE_LIST", "PHOTO"]
+    assert {"INTAKE_LIST", "PHOTO"} <= set(s["missing"])
+    assert "입고리스트 자료 추가 필요" in s["missing_marks"]
+    assert s["doc_states"]["PHOTO"] == "missing"
+    assert s["status"] == "자료 추가 필요"
+
+
+def test_photos_hidden_for_shippers_that_do_not_take_them(env, tmp_path, monkeypatch):
+    """A기업처럼 현품사진을 건마다 받지 않는 화주는 사진이 ① 카드에 끼지 않는다(모델 자료에서 찾는다)."""
+    from app.a0_reader import shipments
+
+    monkeypatch.setattr(shipments, "_required", lambda sid: ["CI", "PL", "BL"])
+    run, _ = _fake_upload(env, tmp_path)
+    run("A", [("CI.xlsx", b"ci-a")])
+    with env.transaction() as conn:
+        doc = ParsedDocument(doc_id="p1", shipper_id="A", folder_id="f1", doc_type="PHOTO")
+        conn.execute(
+            "insert into documents(doc_id, shipper_id, folder_id, doc_type, filename, file_path,"
+            " parsed) values ('p1', 'A', 'f1', 'PHOTO', 'p.jpg', 'x/p.jpg', ?)",
+            (doc.model_dump_json(),),
+        )
+    s = shipments.list_shipments("A")[0]
+    assert "PHOTO" not in s["documents"] and "PHOTO" not in s["doc_states"]
+
+
+def test_remove_duplicates_keeps_oldest_and_repoints_rows(env, tmp_path, monkeypatch):
+    """같은 원본이 두 번 들어온 서류는 먼저 들어온 것만 남기고, 행이 남은 서류를 가리키게 한다(HS 결정 11/30)."""
+    from app.a0_reader.sources import dedupe
+    from app.core.schema.history import HistoryRow
+    from app.core.storage import work_db
+
+    run, _ = _fake_upload(env, tmp_path)
+    run("A", [("CI.xlsx", b"same-file")])  # f1 (먼저)
+    run("A", [("CI.xlsx", b"same-file")])  # f2 (나중, 중복)
+    with env.transaction() as conn:
+        conn.execute("update documents set created_at = '2026-11-27' where folder_id = 'f1'")
+    work_db.save_rows([HistoryRow(row_id="r1", shipper_id="A", source_doc_ids=["f2-CI.xlsx"])])
+    assert dedupe.find_duplicates("A") == [("f1-CI.xlsx", ["f2-CI.xlsx"])]
+    out = dedupe.remove_duplicates("A")
+    assert out["deleted"] == 1 and out["documents_after"] == 1 and out["rows_repointed"] == 1
+    assert work_db.get_row("r1").source_doc_ids == ["f1-CI.xlsx"]
+    from app.core.config import get_settings
+
+    assert (get_settings().data_path / "backup" / out["backup"] / "app.db").exists()
+    assert dedupe.find_duplicates("A") == []

@@ -48,6 +48,9 @@ export interface HistoryRow {
   status: RowStatus;
   source_doc_ids: string[];
   manual?: boolean; // ③에서 직접 추가한 행(HS 요청 11/27)
+  /** 담당자가 ③에서 정한 신고건(옮기기·나누기·합치기, HS 결정 11/30). 자동 묶기가 덮지 않는다 */
+  group_override?: string | null;
+  group_note?: string;
   cells: Record<string, Field>;
   confirmed: boolean;
   pending: boolean;
@@ -65,6 +68,9 @@ export interface Badges {
   need_input: number;
   review_waiting: number;
   manual: number;
+  /** 아직 고르지 않은 '서류끼리 다른 값' 수(② 할 일, SAMC 피드백 11/30) */
+  to_pick?: number;
+  to_pick_rows?: number;
 }
 
 /** 단계 표시줄(GET /history/steps). key 순서 = 업무 순서 */
@@ -104,6 +110,8 @@ export interface Declaration {
   record_nos: string[];
   arrival_date: string | null;
   warnings: string[];
+  /** 담당자가 ③에서 정한 신고건(수동 조정) */
+  manual?: boolean;
 }
 
 export interface ReviewItem {
@@ -121,6 +129,7 @@ export interface ReviewItem {
   status?: "일치" | "불일치" | "해결됨" | "비어 있음" | "참고";
   chosen?: { source: PickKey | "manual"; value: CellValue; memo: string; note: string };
   list_diff?: boolean; // 서류끼리는 같고 완성된 리스트 값만 다름
+  ref_diff?: boolean; // 서류끼리 다르지만 검역이력 칸에 쓰지 않는 값 → 참고만(HS 결정 11/30)
 }
 
 export interface Review {

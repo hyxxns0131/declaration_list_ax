@@ -1,7 +1,7 @@
 """③ 직접 입력·행 직접 추가 (HS 요청 11/27). 가상 값만. 담당: KHS"""
 
 from tests.e2e.test_list_crosscheck import CART, _row, _up
-from tests.e2e.test_p0_flow import client  # noqa: F401
+from tests.e2e.test_p0_flow import SAMPLES, _files, client  # noqa: F401
 
 NAME = "한글 제품명(모델넘버)"
 
@@ -22,8 +22,15 @@ def test_manual_row_add_delete_restore_and_survives_reupload(client):  # noqa: F
     cell = row["cells"]["카톤 수"]
     assert cell["final_value"] == 1 and cell["evidence"][0]["source"] == "MANUAL"
 
-    # 같은 B/L 서류를 다시 올려도 직접 추가한 행은 그대로
-    _up(client, "BL-TEST-004")
+    # 같은 B/L 서류를 다시 읽어도 직접 추가한 행은 그대로(같은 파일 다시 올리기는 중복이라 막힘, HS 11/30)
+    dup = client.post(
+        "/api/reader/upload", data={"shipper_id": "A"}, files=_files(SAMPLES / "A" / "BL-TEST-004")
+    )
+    assert dup.status_code == 409
+    folders = client.get("/api/reader/shipments", params={"shipper_id": "A"}).json()[0][
+        "folder_ids"
+    ]
+    client.post("/api/reader/shipments/reread", json={"shipper_id": "A", "folder_ids": folders})
     again = client.get(f"/api/history/{row['row_id']}").json()
     assert again["manual"] and again["cells"]["카톤 수"]["final_value"] == 1
 

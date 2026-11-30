@@ -58,7 +58,18 @@ async def upload(
                 "too_large", f"{f.filename}: {MAX_FILE_MB}MB를 넘는 파일은 올릴 수 없습니다."
             )
         got.append((f.filename or "file", data))
+    # 같은 파일(sha256)은 어디서 들어왔든 한 번만(HS 결정 11/30 "서류는 중복되는게 있으면 안 돼")
+    have = sources.already_imported(shipper_id, [d for _, d in got])
+    dup = [n for n, d in got if sources.sha256(d) in have]
+    got = [(n, d) for n, d in got if sources.sha256(d) not in have]
+    if not got:
+        raise AppError(
+            "duplicate",
+            f"이미 들어와 있는 서류입니다(같은 파일): {', '.join(dup)} — 새로 만들지 않았습니다.",
+            409,
+        )
     out = rows_service.process_upload(shipper_id, got, folder_id or None)
+    out["skipped_duplicates"] = dup
     # 같은 파일을 DB·드라이브에서 또 가져와 선적 건이 겹치지 않게 기록(HS 요청 11/28)
     sources.record(
         shipper_id, "upload", [(f"{out['folder_id']}/{n}", d) for n, d in got], out["folder_id"]

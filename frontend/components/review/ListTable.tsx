@@ -10,11 +10,12 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 
 import { kindOf } from "@/components/judge/JudgeEvidence";
-import { LIST_BLUE } from "@/components/review/listUi";
+import { LIST_BLUE, STATE_STYLE } from "@/components/review/listUi";
+import { rowIssues, type IssueAction, type RowIssue } from "@/components/review/rowIssues";
 import { Badge, type Tone } from "@/components/ui/Badge";
 import { colors, font, space } from "@/components/ui/tokens";
 import { fmtCell, shown } from "@/lib/format";
-import { HOME } from "@/lib/text/home";
+import { HOME, ISSUES } from "@/lib/text/home";
 import type { CellValue, Declaration, Field, HistoryRow, RowStatus } from "@/lib/types/history";
 
 const L = HOME.listTable;
@@ -49,7 +50,7 @@ const REGISTRY_SOURCES = new Set(["IMPORT_DECL", "TEST_REPORT", "RULE", "HISTORY
 const REGISTRY_LABEL: Record<string, string> = { IMPORT_DECL: "수입신고필증", TEST_REPORT: "시험성적서", RULE: "규칙", HISTORY: "지난 이력" };
 
 const W_CHECK = 34;
-const W_STATUS = 128;
+const W_STATUS = 168; // 상태 + 쉬운 말 한 줄(HS 요청 11/30)
 const W_BL = 140;
 const W_NAME = 240;
 const LEFT = { check: 0, status: W_CHECK, bl: W_CHECK + W_STATUS, name: W_CHECK + W_STATUS + W_BL };
@@ -106,6 +107,48 @@ export function statusReason(r: HistoryRow): { short: string; full: string } {
   return { short: "", full: L.reasonApproved };
 }
 
+const ISSUE_HREF: Partial<Record<IssueAction, string>> = {
+  registry: "/registry/",
+  factories: "/registry/factories/",
+  upload: "/history/upload/",
+};
+
+/** 상태 칸의 쉬운 말 한 줄 + 할 곳으로 가는 버튼(글자로, 색만으로 구분하지 않음) */
+function IssueLink({
+  issue,
+  more,
+  onEdit,
+  onReview,
+}: {
+  issue: RowIssue;
+  more: number;
+  onEdit: () => void;
+  onReview: () => void;
+}) {
+  const go = ISSUES.go[issue.action];
+  const href = ISSUE_HREF[issue.action];
+  const btn: CSSProperties = { border: "none", background: "none", padding: 0, color: LIST_BLUE, fontSize: 11, cursor: "pointer", textDecoration: "underline" };
+  return (
+    <span style={{ display: "block", fontSize: 11, color: colors.text, marginTop: 2, whiteSpace: "normal" }}>
+      {issue.short}
+      {more > 0 && <span style={{ color: colors.muted }}> · {ISSUES.more(more)}</span>}
+      {go && (
+        <span onClick={(e) => e.stopPropagation()} style={{ display: "block" }}>
+          {href ? (
+            <a href={href} style={btn}>
+              → {go}
+            </a>
+          ) : (
+            <button type="button" style={btn} onClick={issue.action === "review" ? onReview : onEdit}>
+              → {go}
+            </button>
+          )}
+        </span>
+      )}
+    </span>
+  );
+}
+
 function shortLabel(col: string): string {
   return col.split(" (")[0];
 }
@@ -128,11 +171,18 @@ function GroupRow({
   decl,
   colSpan,
   onSelectGroup,
+  mergeTargets,
+  onMergeGroup,
+  onUndoGroup,
 }: {
   index: number;
   decl: Declaration;
   colSpan: number;
   onSelectGroup: (rowIds: string[]) => void;
+  /** 합칠 수 있는 다른 신고건 [번호, 화면 이름] */
+  mergeTargets: [string, string][];
+  onMergeGroup?: (fromId: string, intoId: string) => void;
+  onUndoGroup?: (declarationId: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const warns = [...new Set(decl.warnings.map((w) => w.replace(/^\?\s*/, "").trim()).filter(Boolean))];
@@ -143,6 +193,11 @@ function GroupRow({
       <tr>
         <td colSpan={colSpan} style={{ background: colors.bgSubtle, borderTop: `2px solid ${colors.border}`, padding: `6px ${space.sm}px`, fontSize: font.md }}>
           <b>{L.decl(index)}</b> <span style={{ color: colors.muted }}>· {parts}</span>
+          {decl.manual && (
+            <span title={L.manualTip} style={{ marginLeft: space.sm, borderRadius: 999, padding: "1px 8px", fontSize: font.sm, fontWeight: 700, background: STATE_STYLE.manual.bg, color: STATE_STYLE.manual.color }}>
+              {L.manualBadge}
+            </span>
+          )}
           {decl.record_nos.length > 0 && <span style={{ color: colors.muted }}> · {L.records(decl.record_nos.length)}</span>}
           {warns.length > 0 && (
             <button
@@ -161,6 +216,31 @@ function GroupRow({
           >
             {L.selectGroup}
           </button>
+          {onMergeGroup && mergeTargets.length > 0 && (
+            <select
+              aria-label={L.mergeInto}
+              value=""
+              onChange={(e) => e.target.value && onMergeGroup(decl.declaration_id, e.target.value)}
+              style={{ marginLeft: space.sm, fontSize: font.sm, padding: "1px 4px" }}
+            >
+              <option value="">{L.mergeInto}</option>
+              {mergeTargets.map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          )}
+          {decl.manual && onUndoGroup && (
+            <button
+              type="button"
+              title={L.undoGroupTip}
+              onClick={() => onUndoGroup(decl.declaration_id)}
+              style={{ marginLeft: space.sm, border: "none", background: "none", color: LIST_BLUE, fontSize: font.sm, cursor: "pointer" }}
+            >
+              ↺ {L.undoGroup}
+            </button>
+          )}
         </td>
       </tr>
       {open && (
@@ -191,6 +271,8 @@ export function ListTable({
   onDeleteRow,
   onOpenEvidence,
   onMove,
+  onMergeGroup,
+  onUndoGroup,
   maxHeight,
 }: {
   rows: HistoryRow[];
@@ -205,6 +287,9 @@ export function ListTable({
   onDeleteRow: (row: HistoryRow) => void;
   onOpenEvidence: (row: HistoryRow, column: string) => void;
   onMove: (rowId: string, dir: -1 | 1) => void;
+  /** ③ 신고건 합치기·되돌리기(HS 결정 11/30) */
+  onMergeGroup?: (fromId: string, intoId: string) => void;
+  onUndoGroup?: (declarationId: string) => void;
   maxHeight?: string;
 }) {
   const [editing, setEditing] = useState<{ rowId: string; col: string; value: string } | null>(null);
@@ -235,6 +320,9 @@ export function ListTable({
   if (others.length) sections.push({ decl: null, rows: others });
   const colSpan = sorted.length + 5;
   let declNo = 0;
+  const declLabels: [string, string][] = sections
+    .filter((s) => s.decl)
+    .map((s, i) => [s.decl?.declaration_id ?? "", L.decl(i + 1)]);
 
   const th: CSSProperties = {
     position: "sticky",
@@ -418,7 +506,16 @@ export function ListTable({
             if (sec.decl) declNo += 1;
             return [
               sec.decl ? (
-                <GroupRow key={`g-${sec.decl.declaration_id}`} index={declNo} decl={sec.decl} colSpan={colSpan} onSelectGroup={onSelectGroup} />
+                <GroupRow
+                  key={`g-${sec.decl.declaration_id}`}
+                  index={declNo}
+                  decl={sec.decl}
+                  colSpan={colSpan}
+                  onSelectGroup={onSelectGroup}
+                  mergeTargets={declLabels.filter(([id]) => id !== sec.decl?.declaration_id)}
+                  onMergeGroup={onMergeGroup}
+                  onUndoGroup={onUndoGroup}
+                />
               ) : (
                 <tr key={`g-rest-${si}`}>
                   <td colSpan={colSpan} style={{ background: colors.bgSubtle, fontSize: font.md, padding: `6px ${space.sm}px`, borderTop: `2px solid ${colors.border}` }}>
@@ -430,17 +527,34 @@ export function ListTable({
                 const locked = r.status === "승인";
                 const active = r.row_id === activeRowId;
                 const bg = active ? colors.primarySoft : "#fff";
+                const issues = rowIssues(r);
+                const first = issues[0];
                 return (
                   <tr key={r.row_id} onClick={() => onOpenReview(r.row_id)} style={{ cursor: "pointer", color: locked ? colors.approved : undefined }}>
                     <td style={{ ...td, ...stickyCell(LEFT.check, W_CHECK, bg) }} onClick={(e) => e.stopPropagation()}>
                       <input type="checkbox" aria-label="행 선택" checked={selected.has(r.row_id)} onChange={(e) => onSelect(r.row_id, e.target.checked)} />
                     </td>
-                    <td style={{ ...td, ...stickyCell(LEFT.status, W_STATUS, bg), lineHeight: 1.2 }} title={statusReason(r).full}>
+                    <td
+                      style={{ ...td, ...stickyCell(LEFT.status, W_STATUS, bg), lineHeight: 1.2 }}
+                      title={issues.length ? issues.map((i) => `• ${i.text}`).join("\n") : statusReason(r).full}
+                    >
                       <Badge tone={STATUS_TONE[r.status]}>
                         {locked ? "🔒 " : ""}
                         {r.status}
                       </Badge>
-                      {statusReason(r).short && (
+                      {/* 무엇이 문제인지 쉬운 말 + 누르면 할 곳으로(HS 요청 11/30). 전체 문장은 마우스를 올리면 */}
+                      {first && !locked && (
+                        <IssueLink
+                          issue={first}
+                          more={issues.length - 1}
+                          onEdit={() => {
+                            const f = r.cells[first.column];
+                            setEditing({ rowId: r.row_id, col: first.column, value: f ? String(shown(f) ?? "") : "" });
+                          }}
+                          onReview={() => onOpenReview(r.row_id)}
+                        />
+                      )}
+                      {!first && statusReason(r).short && (
                         <span style={{ display: "block", fontSize: 11, color: colors.muted, overflow: "hidden", textOverflow: "ellipsis" }}>
                           {statusReason(r).short}
                         </span>

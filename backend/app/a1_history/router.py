@@ -15,7 +15,10 @@ PATCH /history/{row_id}                           담당자 수정(final_value)
 DELETE /history/{row_id}                          행 지우기(승인 행 금지)
 POST  /history/{row_id}/move                      행 이동
 GET   /history/{row_id}/review                    검수 패널 데이터
-POST  /history/{row_id}/confirm                   확인함 / 확인 취소
+POST  /history/{row_id}/confirm                   확인함 / 확인 취소(선택 사항, 11/30)
+POST  /history/groups/move                        ③ 행을 다른 신고건으로 옮기기·새 신고건으로 나누기(target="new") — HS 11/30
+POST  /history/groups/merge                       ③ 두 신고건 합치기
+POST  /history/groups/undo                        ③ 사람이 정한 신고건 되돌리기(자동 묶기로)
 """
 
 from typing import Any
@@ -24,6 +27,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from app.a1_history.fill import service as fill_service
+from app.a1_history.groups import service as groups_service
 from app.a1_history.review import service as review_service
 from app.a1_history.rows import service
 from app.a1_history.rows.steps import steps as compute_steps
@@ -66,6 +70,40 @@ class ConfirmIn(BaseModel):
 
 class MoveIn(BaseModel):
     before_row_id: str | None = None
+
+
+# ── ③ 신고건 사람이 고치기(HS 결정 11/30). /{row_id}/... 보다 먼저 등록한다 ──
+class GroupMoveIn(BaseModel):
+    shipper_id: str
+    row_ids: list[str]
+    target: str  # 신고건 번호, 또는 "new"(새 신고건으로 나누기)
+
+
+class GroupMergeIn(BaseModel):
+    shipper_id: str
+    from_id: str
+    into_id: str
+
+
+class GroupUndoIn(BaseModel):
+    shipper_id: str
+    row_ids: list[str] = []
+    declaration_id: str = ""
+
+
+@router.post("/groups/move")
+def group_move(body: GroupMoveIn) -> dict:
+    return groups_service.move(body.shipper_id, body.row_ids, body.target)
+
+
+@router.post("/groups/merge")
+def group_merge(body: GroupMergeIn) -> dict:
+    return groups_service.merge(body.shipper_id, body.from_id, body.into_id)
+
+
+@router.post("/groups/undo")
+def group_undo(body: GroupUndoIn) -> dict:
+    return groups_service.undo(body.shipper_id, body.row_ids, body.declaration_id)
 
 
 @router.get("")
@@ -131,7 +169,10 @@ def fill(shipper_id: str) -> dict:
 
 @router.get("/steps")
 def steps(shipper_id: str) -> dict:
-    return compute_steps(work_db.list_rows(shipper_id))
+    return compute_steps(
+        work_db.list_rows(shipper_id),
+        to_pick=review_service.open_conflicts(shipper_id)["items"],
+    )
 
 
 @router.get("/columns")

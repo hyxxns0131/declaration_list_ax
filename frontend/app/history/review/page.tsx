@@ -60,6 +60,7 @@ function ReviewInner() {
 
   // 필터 숫자·목록은 같은 결과(review-rows)에서 센다 — 숫자와 목록 개수가 항상 같다
   const all = data?.rows ?? [];
+  const toPick = all.reduce((n, x) => n + x.open.length, 0);
   const rows = all.filter((x) => (filter === "all" ? true : filter === "open" ? x.open_row : x.done_row));
 
   return (
@@ -67,6 +68,22 @@ function ReviewInner() {
       <ListHeader title={T.side.list.review} onChanged={() => load()} showBadges={false} />
       {(shipperError ?? error) !== null && <ErrorLine error={shipperError ?? error} onRetry={load} />}
       {note && <Notice>{note}</Notice>}
+      {data && (
+        <div
+          role="status"
+          style={{
+            margin: `${space.xs}px 0 ${space.sm}px`,
+            padding: `${space.sm}px ${space.md}px`,
+            borderRadius: 12,
+            fontSize: font.lg,
+            fontWeight: 800,
+            background: toPick ? colors.mismatchSoft : colors.okSoft,
+            color: toPick ? colors.mismatch : colors.ok,
+          }}
+        >
+          {toPick ? R.toPick(toPick) : `✓ ${R.allDone}`}
+        </div>
+      )}
 
       <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap", marginBottom: space.sm }}>
         {(

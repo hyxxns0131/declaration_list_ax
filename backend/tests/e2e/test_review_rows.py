@@ -32,26 +32,20 @@ def test_resolved_row_shows_in_done_filter_and_counts_match(client):  # noqa: F8
     assert out["counts"]["done"] >= 1
     # 선적 건 요약(항목 수)도 같은 결과에서
     assert out["by_bl"]["BLTEST004"]["done_items"] >= 1
-    # 인보이스 합계 항목은 쉬운 말로
-    assert any("인보이스 합계" in i for x in rows for i in x["open"])
+    # 인보이스 합계(검역이력 칸 아님)는 고를 것에 없다 — 참고로만(HS 결정 11/30)
+    assert not any("인보이스 합계" in i for x in rows for i in x["open"])
     # 이름이 비는 행 없음
     assert all(x["label"] for x in rows)
 
 
-def test_shipment_item_shown_once_and_resolved_for_all_rows(client):  # noqa: F811
-    """시트 칸이 없는 선적 건 항목(인보이스 합계 등)은 건마다 한 번만, 고르면 그 건 모든 행에 적용 (HS 11/27)."""
+def test_reference_items_are_not_picks(client):  # noqa: F811
+    """시트 칸이 없는 선적 건 항목(인보이스 합계 등)은 서류끼리 달라도 '참고'로만 보이고 고를 것에 세지 않는다
+    (HS 결정 11/30: 상충하는 값만 고른다)."""
     _up(client, "BL-TEST-004")
     out = _list(client)
-    mine = [x for x in out["rows"] if x["bl"] == "BLTEST004"]
-    hits = [x for x in mine if any("인보이스 합계" in i for i in x["open"])]
-    assert len(hits) == 1
+    assert not any("인보이스 합계" in i for x in out["rows"] for i in x["open"])
     item = "CI 금액 TOTAL (시트 칸 = 줄 합)"
-    r = client.patch(
-        f"/api/history/{hits[0]['row_id']}/resolve",
-        json={"choices": [{"item": item, "source": "CI", "memo": "인보이스 TOTAL 기준"}]},
-    )
-    assert r.status_code == 200, r.text
-    for x in mine:
-        rv = client.get(f"/api/history/{x['row_id']}/review").json()
-        st = [i["status"] for i in rv["items"] if i["item"] == item]
-        assert st in ([], ["해결됨"])
+    rid = next(x["row_id"] for x in out["rows"] if x["bl"] == "BLTEST004")
+    rv = client.get(f"/api/history/{rid}/review").json()
+    st = [i["status"] for i in rv["items"] if i["item"] == item]
+    assert st in ([], ["참고"])

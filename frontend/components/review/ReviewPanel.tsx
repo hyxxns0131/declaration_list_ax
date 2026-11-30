@@ -118,20 +118,22 @@ export function ReviewPanel({
       return { ...cur, [item]: { ...base, ...p } };
     });
 
-  const save = async () => {
-    const choices: ResolveChoice[] = Object.entries(picks)
-      .filter(([, p]) => p.source !== "manual" || p.value.trim() !== "")
-      .map(([item, p]) => ({ item, source: p.source, value: p.source === "manual" ? p.value : undefined, memo: p.memo }));
-    if (!choices.length) {
+  /** 고르는 즉시 저장(SAMC 피드백 11/30: 따로 [저장]을 누르지 않음). 직접 입력은 칸 옆 [저장]으로. */
+  const saveChoice = async (choice: ResolveChoice) => {
+    if (choice.source === "manual" && String(choice.value ?? "").trim() === "") {
       setNote(REVIEW.pickFirst);
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      await resolveRow(rowId, choices);
-      setNote(REVIEW.saved(choices.length));
-      setPicks({});
+      await resolveRow(rowId, [choice]);
+      setNote(REVIEW.savedOne(friendlyItem(choice.item)));
+      setPicks((cur) => {
+        const next = { ...cur };
+        delete next[choice.item];
+        return next;
+      });
       load();
       notifyListChanged();
       onConfirmed(rowId);
@@ -183,7 +185,7 @@ export function ReviewPanel({
               </div>
             </details>
           )}
-          <Button small variant={data?.confirmed ? "default" : "primary"} disabled={!data || busy} onClick={toggle}>
+          <Button small variant="default" disabled={!data || busy} onClick={toggle} title={REVIEW.confirmTip}>
             {data?.confirmed ? REVIEW.unconfirm : REVIEW.confirm}
           </Button>
           <Button small onClick={onClose} aria-label="닫기">
@@ -196,6 +198,7 @@ export function ReviewPanel({
       {!data && error === null && <Skeleton lines={4} />}
       {data?.confirmed && <Notice>{REVIEW.confirmedNote}</Notice>}
       {note && <Notice>{note}</Notice>}
+      {data && open.length > 0 && !note && <Notice>{REVIEW.pickHint}</Notice>}
 
       {data && (
         <div style={{ overflowX: "auto" }}>
@@ -248,7 +251,7 @@ export function ReviewPanel({
                       )}
                       {st === "참고" && (
                         <div style={{ fontSize: 12, color: colors.muted, marginTop: 2 }} title={REVIEW.refTip}>
-                          ⓘ {REVIEW.refLine}
+                          ⓘ {it.ref_diff ? REVIEW.refDiffLine : REVIEW.refLine}
                         </div>
                       )}
                       {it.different && it.ai && (
@@ -286,17 +289,33 @@ export function ReviewPanel({
                           {suggested && (
                             <span style={{ marginLeft: 4, fontSize: 11, fontWeight: 800, color: LIST_BLUE }}>{REVIEW.suggest}</span>
                           )}
-                          {can && has && (
-                            <label style={{ display: "flex", alignItems: "center", gap: 4, marginTop: 4, fontSize: 12, cursor: "pointer", justifyContent: "flex-start" }}>
-                              <input
-                                type="radio"
-                                name={`pick-${rowId}-${it.item}`}
-                                checked={p?.source === d}
-                                onChange={() => setPick(it.item, { source: d })}
-                              />
-                              {REVIEW.useThis}
-                            </label>
-                          )}
+                          {can && has && (() => {
+                            const chosen = p?.source === d || (st === "해결됨" && it.chosen?.source === d);
+                            return (
+                              // 한 번 누르면 고르고 바로 저장(SAMC 피드백 11/30). 글자로도 '고름' 표시
+                              <button
+                                type="button"
+                                aria-pressed={chosen}
+                                disabled={busy}
+                                onClick={() => saveChoice({ item: it.item, source: d, memo: "" })}
+                                style={{
+                                  display: "block",
+                                  marginTop: 6,
+                                  minWidth: 96,
+                                  padding: "6px 10px",
+                                  borderRadius: 10,
+                                  border: `2px solid ${chosen ? STATE_STYLE.manual.color : LIST_BLUE}`,
+                                  background: chosen ? STATE_STYLE.manual.bg : "#fff",
+                                  color: chosen ? STATE_STYLE.manual.color : LIST_BLUE,
+                                  fontWeight: 800,
+                                  fontSize: 13,
+                                  cursor: busy ? "wait" : "pointer",
+                                }}
+                              >
+                                {chosen ? `✓ ${REVIEW.chosenBtn}` : REVIEW.useThis}
+                              </button>
+                            );
+                          })()}
                         </td>
                       );
                     })}
@@ -328,21 +347,32 @@ export function ReviewPanel({
                             {REVIEW.manual}
                           </label>
                           {p?.source === "manual" && (
-                            <input
-                              aria-label={`${it.item} ${REVIEW.manual}`}
-                              value={p.value}
-                              onChange={(e) => setPick(it.item, { value: e.target.value })}
-                              style={{ padding: "4px 8px", fontSize: 13 }}
-                            />
-                          )}
-                          {p && (
-                            <input
-                              aria-label={`${it.item} ${REVIEW.memo}`}
-                              placeholder={REVIEW.memo}
-                              value={p.memo}
-                              onChange={(e) => setPick(it.item, { memo: e.target.value })}
-                              style={{ padding: "4px 8px", fontSize: 12 }}
-                            />
+                            <>
+                              <input
+                                aria-label={`${it.item} ${REVIEW.manual}`}
+                                value={p.value}
+                                onChange={(e) => setPick(it.item, { value: e.target.value })}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") saveChoice({ item: it.item, source: "manual", value: p.value, memo: p.memo });
+                                }}
+                                style={{ padding: "4px 8px", fontSize: 13 }}
+                              />
+                              <input
+                                aria-label={`${it.item} ${REVIEW.memo}`}
+                                placeholder={REVIEW.memo}
+                                value={p.memo}
+                                onChange={(e) => setPick(it.item, { memo: e.target.value })}
+                                style={{ padding: "4px 8px", fontSize: 12 }}
+                              />
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => saveChoice({ item: it.item, source: "manual", value: p.value, memo: p.memo })}
+                                style={{ ...pillPrimary, height: 28, fontSize: 12, ...(busy ? pillDisabled : {}) }}
+                              >
+                                {busy ? REVIEW.saving : REVIEW.save}
+                              </button>
+                            </>
                           )}
                         </div>
                       )}
@@ -383,13 +413,6 @@ export function ReviewPanel({
         </div>
       )}
 
-      {data && open.length > 0 && (
-        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: space.sm }}>
-          <button type="button" onClick={save} disabled={busy} style={{ ...pillPrimary, ...(busy ? pillDisabled : {}) }}>
-            {busy ? REVIEW.saving : REVIEW.save}
-          </button>
-        </div>
-      )}
 
       {data && data.warnings.length > 0 && (
         <div style={{ marginTop: space.sm, fontSize: font.sm }}>

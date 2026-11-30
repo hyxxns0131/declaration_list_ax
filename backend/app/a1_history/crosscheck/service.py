@@ -101,11 +101,39 @@ def _num(v: object) -> float | None:
         return None
 
 
+_YMD = re.compile(r"^(\d{4})[-./](\d{1,2})[-./](\d{1,2})")
+_DMY = re.compile(r"^(\d{1,2})[-./](\d{1,2})[-./](\d{4})")
+
+
+def _date_keys(text: str) -> set[str] | None:
+    """날짜 표기를 YYYY-MM-DD 후보로(2026-11-06 = 2026.11.6 = 11/6/2026). 11/5/2026처럼 월·일 순서를 모르면
+    두 가지 다 후보로 둔다. 날짜가 아니면 None."""
+    t = text.strip()
+    m = _YMD.match(t)
+    if m:
+        y, mo, d = m.groups()
+        return {f"{y}-{int(mo):02d}-{int(d):02d}"}
+    m = _DMY.match(t)
+    if m:
+        a, b, y = m.groups()
+        out = set()
+        for mo, d in ((a, b), (b, a)):
+            if 1 <= int(mo) <= 12 and 1 <= int(d) <= 31:
+                out.add(f"{y}-{int(mo):02d}-{int(d):02d}")
+        return out or None
+    return None
+
+
 def _different(values: list[object]) -> bool:
     nums = [v for v in values if isinstance(v, int | float)]
     texts = [str(v).strip().upper() for v in values if isinstance(v, str) and v.strip()]
     if nums and max(nums) - min(nums) > TOLERANCE:
         return True
+    dates = [_date_keys(t) for t in texts]
+    if texts and all(dates):
+        # 표기만 다른 같은 날짜는 같다고 본다(11/30: '2026-11-06'과 '11/6/2026')
+        common = set.intersection(*[d for d in dates if d])
+        return not common
     return len(set(texts)) > 1
 
 
@@ -179,6 +207,18 @@ STATUS_REF = "참고"
 CI_TOTAL_ITEM = "CI 금액 TOTAL (시트 칸 = 줄 합)"
 
 
+def reference_only(items: list[dict]) -> None:
+    """검역이력 칸에 쓰지 않는 값(총중량·총 포장 수·인보이스 번호·서류 날짜·CI 합계 등, 시트 칸 없음)은 서류끼리
+    달라도 사람이 고를 것이 아니다 → '참고'로만 보인다(HS 결정 11/30: 상충하는 값만 고른다). ref_diff=True로 남긴다."""
+    for it in items:
+        if it.get("cell") or it.get(UNIPASS):
+            continue
+        if it.get("different") or it.get("status") == STATUS_BAD:
+            it["ref_diff"] = True
+            it["different"] = False
+            it["status"] = STATUS_REF
+
+
 def merge_ai(items: list[dict], ai: dict[str, dict] | None) -> None:
     """AI 판단을 항목에 붙이고 최종 판정(코드 OR AI)을 정한다. ai = {item 이름: {same, what, ...}}."""
     for it in items:
@@ -189,9 +229,14 @@ def merge_ai(items: list[dict], ai: dict[str, dict] | None) -> None:
             continue
         if it.get(UNIPASS):  # 유니패스 기준 값이 있는 항목은 AI가 다르다 해도 막지 않는다(참고만)
             continue
+        if it["item"] == CI_TOTAL_ITEM:
+            # 합계는 코드가 '본품 줄 합'과 '전체 줄 합' 둘 다 본다. AI는 한쪽만 보고 다르다고 해서(11/30 A사 실제 서류
+            # 3건 모두 본품 줄 합과 같음) 결론은 코드 판단만 쓰고 AI 설명은 참고로 남긴다
+            continue
         ai_diff = bool(a) and a.get("same") is False
         it["different"] = bool(it["code_different"] or ai_diff)
         it["status"] = STATUS_BAD if it["different"] else STATUS_OK
+    reference_only(items)
 
 
 def mark_resolved(row: HistoryRow, items: list[dict], previous: list[dict] | None = None) -> None:
@@ -346,6 +391,7 @@ def crosscheck_row(
                 C_CURRENCY,
             )
         )
+    reference_only(out)
     return out
 
 
@@ -404,7 +450,12 @@ def apply_flags(row: HistoryRow, items: list[dict]) -> None:
     row.set_note("서류 대조", " · ".join(parts) if parts else None)
     # 참고(막지 않음): 모선은 유니패스 값을 쓰고, 서류 모선과 다르면 비고에 알려만 준다(HS 결정 11/27)
     refs = [
-        f"{it['item']}: 유니패스 값 사용, 서류 "
+        f"{it['item']}: "
+        + (
+            "서류끼리 다름(검역이력에 쓰지 않는 값), "
+            if it.get("ref_diff")
+            else "유니패스 값 사용, 서류 "
+        )
         + ", ".join(f"{d} {it[d]}" for d in DOC_COLS if it.get(d) not in (None, ""))
         for it in items
         if it.get("status") == STATUS_REF

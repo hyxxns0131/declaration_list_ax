@@ -222,7 +222,10 @@ function Card({
   const [busy, setBusy] = useState<"" | "bl" | "reread" | "del">("");
   const [askDel, setAskDel] = useState(false);
   const [err, setErr] = useState("");
-  const extra = Object.keys(s.documents).filter((t) => !MAIN.includes(t as (typeof MAIN)[number]));
+  const isMain = (t: string) => MAIN.includes(t as (typeof MAIN)[number]);
+  // 화주 설정의 받는 서류(예: B기업 입고리스트·현품사진)도 칩으로 보인다(SAMC 피드백 11/30)
+  const needed = (s.required ?? []).filter((t) => !isMain(t));
+  const extra = [...needed, ...Object.keys(s.documents).filter((t) => !isMain(t) && !needed.includes(t))];
   const problems = Object.entries(s.doc_states).filter(([, st]) => st !== "ok");
   const todo = s.next !== "done";
 
@@ -287,7 +290,7 @@ function Card({
             <Chip key={t} type={t} state={s.doc_states[t] ?? "missing"} source={s.documents[t]?.source} />
           ))}
           {extra.map((t) => (
-            <Chip key={t} type={t} state={s.doc_states[t] ?? "ok"} source={s.documents[t]?.source} />
+            <Chip key={t} type={t} state={s.doc_states[t] ?? (needed.includes(t) ? "missing" : "ok")} source={s.documents[t]?.source} />
           ))}
         </span>
         <span style={{ fontSize: font.sm, color: colors.muted }}>

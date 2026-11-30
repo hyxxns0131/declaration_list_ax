@@ -71,6 +71,10 @@ class HistoryRow(BaseModel):
     row_id: str
     shipper_id: str
     declaration_id: str | None = None
+    # 담당자가 ③에서 정한 신고건(옮기기·나누기·합치기, HS 결정 11/30). 값이 있으면 자동 묶기가 덮지 않는다.
+    # final_value와 같은 성격(사람 결정). 근거는 group_note에 "MANUAL: …"으로 남긴다. 되돌리기 = None.
+    group_override: str | None = None
+    group_note: str = ""
     is_part: bool = False  # 부분품
     parent_row_id: str | None = None
     source_models: dict[str, str] = PField(default_factory=dict)

@@ -10,7 +10,7 @@ from datetime import date
 from pathlib import Path
 
 from app.a0_reader.classify.service import classify_by_name
-from app.a0_reader.extract.service import extract_documents
+from app.a0_reader.extract.service import extract_documents, mark_reference_invoices
 from app.a1_history.arrival.service import apply_cargo
 from app.a1_history.crosscheck.ai_check import analyze as analyze_with_ai
 from app.a1_history.crosscheck.service import (
@@ -20,11 +20,11 @@ from app.a1_history.crosscheck.service import (
     mark_resolved,
     merge_ai,
 )
+from app.a1_history.groups.service import recompute  # 자동 묶기 + 사람이 정한 신고건(HS 11/30)
 from app.a1_history.missing.service import DOC_LABELS, missing_docs
 from app.a1_history.price.service import fill_prices
 from app.a1_history.rows.build import build_rows, find_bl, merge_with_existing
 from app.a1_history.rows.names import apply_name_style
-from app.a3_judge.grouping.service import recompute
 from app.a3_judge.pipeline.service import judge_rows
 from app.a4_settings.engine.service import get_rules
 from app.core.config import get_settings
@@ -91,6 +91,14 @@ def _bl_label(rows: list[HistoryRow], bl: str) -> str:
     return f"{bl} {models[0]} 외" if models else bl
 
 
+def _save_reference_invoices(docs: list[ParsedDocument]) -> None:
+    """인보이스가 여러 장이면 패킹리스트와 번호가 같은 것만 CI로, 나머지는 참고 인보이스로 저장(HS 11/30)."""
+    for d in mark_reference_invoices(docs):
+        got = work_db.get_document(d.doc_id)
+        if got:
+            work_db.save_document(d, got[1], got[2])
+
+
 def process_upload(
     shipper_id: str,
     files: list[tuple[str, bytes]],
@@ -134,6 +142,7 @@ def process_upload(
 
     warnings: list[str] = []
     folder_docs = before + docs  # 같은 폴더 = 같은 선적 건
+    _save_reference_invoices(folder_docs)
     bls = {d.bl_no for d in folder_docs if d.bl_no}
     if len(bls) > 1:
         warnings.append(W_MULTI_BL)
@@ -479,21 +488,24 @@ def review(row_id: str) -> dict:
 def badges(shipper_id: str) -> dict:
     rows = work_db.list_rows(shipper_id)
     decls = work_db_more.list_declarations(shipper_id)
+    # 사람이 고를 것 = 서류끼리 다른 값만(SAMC 피드백 11/30). 행마다 [확인함]을 누르지 않아도 된다
+    from app.a1_history.review.service import open_conflicts
+
+    pick = open_conflicts(shipper_id)
     return {
+        "to_pick": pick["items"],
+        "to_pick_rows": len(pick["rows"]),
         "need_check": sum(1 for r in rows if r.needs_attention()),
         "in_progress": len(decls),
         "ready": sum(1 for r in rows if r.status == "신청 전"),
-        "mismatch": sum(
-            1
-            for r in rows
-            if not r.confirmed and any(c.flag == "mismatch" for c in r.cells.values())
-        ),
+        "mismatch": len(pick["rows"]),  # 고를 것이 있는 행(②와 같은 기준, 11/30)
         "edited": sum(1 for r in rows if any(c.flag == "edited" for c in r.cells.values())),
         "approved": sum(1 for r in rows if r.locked),
         "total": len(rows),
         # 검역 리스트 탭 헤더 배지 (0단계, HS 요청 11/26)
         "need_input": sum(1 for r in rows if not r.locked and "need_input" in r.attention_flags()),
-        "review_waiting": sum(1 for r in rows if r.needs_attention()),
+        # 예전 '검수 대기'(행마다 확인함). 이제는 고를 것이 있는 행 수와 같다(11/30)
+        "review_waiting": len(pick["rows"]),
         "manual": sum(1 for r in rows if any(c.final_value is not None for c in r.cells.values())),
     }
 
@@ -699,6 +711,7 @@ def reread_shipment(shipper_id: str, folder_ids: list[str]) -> dict:
                 fresh.append(nd)
             extra = ids[len(new_docs) :]
             work_db_more.delete_documents(extra)
+    _save_reference_invoices(fresh)
     bl_no = bl_no or find_bl(fresh)
     for fid in folder_ids:
         if bl_no:

@@ -25,7 +25,7 @@ def test_mask_screen_hides_names_contacts_and_keeps_pseudonyms():
     text = json.dumps(out, ensure_ascii=False)
     for bad in ("Virtual Kitchen", "가상상사", "1234-5678", "buyer@", "123-45-67890", "123-4567"):
         assert bad not in text
-    assert out["label"] == "선적서류 공유 › A기업 / 1"
+    assert out["label"] == "선적서류 공유 › A사 / 1"  # 화면 표기는 A사·B사만(HS 결정 11/30)
     assert out["bl_no"] == "VBL2611001" and out["date"] == "2026-11-30"
     assert out["word"] == "VKTX" and out["n"] == 12.5
     assert "[화주]" in out["filename"]
@@ -124,3 +124,25 @@ def test_db_import_endpoint_refuses_by_default(client):
     assert r.status_code == 409
     # 다른 Supabase 읽기(연결 상태 등)는 이 설정과 상관없다
     assert client.get("/api/core/connections").status_code == 200
+
+
+@pytest.mark.parametrize("prefix", ["/api/judge", "/api/registry", "/api/settings", "/api/core"])
+def test_every_screen_api_is_masked(client, prefix):
+    """판단·등록·설정·연결 등 모든 화면 API 응답에 같은 가리기가 걸린다(HS 결정 11/30)."""
+    from app.main import app
+
+    path = f"{prefix}/_probe/x/y/z"
+    app.router.add_api_route(
+        path, lambda: {"maker": "가상상사 공장", "label": "A기업 / 1", "tel": "TEL 02-123-4567"}
+    )
+    try:
+        body = client.get(path).json()
+    finally:
+        app.router.routes[:] = [r for r in app.router.routes if getattr(r, "path", "") != path]
+    assert body == {"maker": "[화주] 공장", "label": "A사 / 1", "tel": "[화주]"}
+
+
+def test_login_response_is_not_touched():
+    from app.main import SCREEN_MASK_SKIP
+
+    assert "/api/core/auth/login".startswith(SCREEN_MASK_SKIP)

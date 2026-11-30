@@ -4,7 +4,7 @@
 """
 
 from app.a0_reader.sources import tags
-from app.a1_history.missing.service import MARK_BL, MARK_CI_PL
+from app.a1_history.missing.service import DOC_LABELS, MARK_BL, MARK_CI_PL
 from app.core.schema.document import ParsedDocument
 from app.core.storage import work_db, work_db_more
 
@@ -30,11 +30,22 @@ def doc_state(doc: dict | None) -> str:
     return "check" if warns else "ok"
 
 
+def _required(shipper_id: str) -> list[str]:
+    """화주 설정의 받는 서류. CI·PL·B/L은 늘 받는다(검역이력 행의 바탕). 설정을 못 읽으면 CI·PL·B/L만."""
+    try:
+        from app.a4_settings.engine.service import get_rules
+
+        extra = [t for t in get_rules(shipper_id).required_docs if t not in MAIN_TYPES]
+    except Exception:  # noqa: BLE001 — 설정 파일이 없거나 깨져도 ① 화면은 떠야 한다
+        extra = []
+    return [*MAIN_TYPES, *extra]
+
+
 def _next(g: dict) -> str:
     states = g["doc_states"]
     if not g["bl_no"]:
         return "enter_bl"
-    if any(states[t] == "missing" for t in MAIN_TYPES):
+    if any(states.get(t) == "missing" for t in g.get("required", MAIN_TYPES)):
         return "upload_missing"
     if any(s in ("unreadable", "unknown") for s in states.values()):
         return "fix_docs"
@@ -72,9 +83,12 @@ def list_shipments(shipper_id: str) -> list[dict]:
     """[{bl_no, folder_ids, documents: {CI|PL|BL|CO: 최신 서류 요약}, missing: [...], missing_marks, status}]"""
     groups: dict[str, dict] = {}
     src = tags.doc_sources(shipper_id=shipper_id)
+    # 화주마다 받는 서류가 다르다(화주 설정 required_docs, 1. 기업 설정 › 규칙 — SAMC 피드백 11/30).
+    # 예: B기업은 건마다 현품사진·입고리스트(색상)를 받고, A기업은 현품사진을 화주 자료(모델 폴더)에서 찾는다.
+    required = _required(shipper_id)
     for doc, filename, created, ship_bl in work_db_more.list_documents(shipper_id):
-        if doc.doc_type in ("PHOTO", "LABEL"):
-            continue
+        if doc.doc_type == "LABEL" or (doc.doc_type == "PHOTO" and "PHOTO" not in required):
+            continue  # 받지 않는 사진·라벨은 이 화면에 두지 않는다(원본은 가린 사본으로만 보인다)
         key = (
             ship_bl or f"{NO_BL}:{doc.folder_id}"
         )  # 폴더 단위 B/L (서류 하나의 오타로 갈리지 않게)
@@ -106,12 +120,14 @@ def list_shipments(shipper_id: str) -> list[dict]:
     out = []
     for key, g in groups.items():
         have = set(g["documents"])
-        missing = [t for t in MAIN_TYPES if t not in have]
+        missing = [t for t in required if t not in have]
         marks = []
         if "CI" in missing or "PL" in missing:
             marks.append(MARK_CI_PL)
         if "BL" in missing:
             marks.append(MARK_BL)
+        marks += [f"{DOC_LABELS.get(t, t)} 자료 추가 필요" for t in missing if t not in MAIN_TYPES]
+        g["required"] = required
         warns = sum(len(d["warnings"]) for d in g["documents"].values())
         g.update(
             missing=missing,
@@ -129,7 +145,7 @@ def list_shipments(shipper_id: str) -> list[dict]:
         # 품목(모델) → 검역 리스트 행(② 그 행으로 가기). 키: "모델|부분품 여부(0·1)"
         g["row_ids"] = {f"{r.model.upper()}|{int(r.is_part)}": r.row_id for r in rows if r.model}
         g["doc_states"] = {
-            t: doc_state(g["documents"].get(t)) for t in g["documents"].keys() | set(MAIN_TYPES)
+            t: doc_state(g["documents"].get(t)) for t in g["documents"].keys() | set(required)
         }
         g["next"] = _next(g)
         out.append(g)

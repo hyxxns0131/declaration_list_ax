@@ -33,7 +33,10 @@ def test_carton_mismatch_blocks_cell(client):  # noqa: F811
     assert any(
         m["item"] == CART and m["model"] == "RC-200" and m["CI"] == 8 and m["PL"] == 9 for m in bad
     )
-    assert any(m["item"].startswith("CI 금액 TOTAL") for m in bad)
+    # CI 합계는 검역이력 칸이 아니어서 고를 것이 아니라 참고(HS 결정 11/30)
+    assert not any(m["item"].startswith("CI 금액 TOTAL") for m in bad)
+    ref = client.get("/api/history/mismatches", params={"shipper_id": "A", "status": "참고"}).json()
+    assert any(m["item"].startswith("CI 금액 TOTAL") and m.get("ref_diff") for m in ref)
     cell = _row(client, "BLTEST004", "RC-200")["cells"][CART]
     assert (
         cell["ai_value"] is None and cell["flag"] == "mismatch"
@@ -95,7 +98,7 @@ def test_bl_typo_ai_points_document(client, monkeypatch):  # noqa: F811
     monkeypatch.setattr(llm, "ready", lambda: True)
     monkeypatch.setattr(llm, "send_allowed", lambda: True)  # 화주명 목록이 있다고 가정(가짜 AI)
     monkeypatch.setattr(llm, "call_structured", fake_call)
-    _up(client, "BL-TEST-006")
+    first = _up(client, "BL-TEST-006")
     ms = [
         m
         for m in client.get("/api/history/mismatches", params={"shipper_id": "A"}).json()
@@ -109,7 +112,15 @@ def test_bl_typo_ai_points_document(client, monkeypatch):  # noqa: F811
     assert cell["ai_value"] is None and cell["final_value"] is None
     pick = {"choices": [{"item": "B/L 번호", "source": "manual", "value": "CHECKED"}]}
     assert client.patch(f"/api/history/{rid}/resolve", json=pick).status_code == 200
-    again = _up(client, "BL-TEST-006")
+    # 같은 파일을 다시 올리면 막는다(중복 금지, HS 결정 11/30) → 다시 읽기로 같은 흐름을 시험
+    dup = client.post(
+        "/api/reader/upload", data={"shipper_id": "A"}, files=_files(SAMPLES / "A" / "BL-TEST-006")
+    )
+    assert dup.status_code == 409 and dup.json()["error"]["code"] == "duplicate"
+    again = client.post(
+        "/api/reader/shipments/reread",
+        json={"shipper_id": "A", "folder_ids": [first["folder_id"]]},
+    ).json()
     assert rid in again["updated"] and not again["created"]
     assert client.post("/api/history/crosscheck", params={"shipper_id": "A"}).status_code == 200
     review = client.get(f"/api/history/{rid}/review").json()
