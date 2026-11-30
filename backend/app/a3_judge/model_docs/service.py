@@ -5,18 +5,24 @@
   화주 설정에 드라이브 폴더 이름 칸이 생기면 그 값을 먼저 쓴다(JUJ·KHS 요청 예정).
 - 모델 폴더: 모델 코드가 정확히 같아야 한다(대소문자만 무시, RULES 11-2).
 - 폴더를 새로 만들지 않는다(core drive.folder_path는 만들기 때문에 쓰지 않는다). 쓰기·이동·삭제 없음.
-- 사진·라벨만으로 재질을 정하지 않는다(AGENTS 7-9). 담당자가 열어 보도록 목록만 준다.
+- 사진·라벨만으로 재질을 정하지 않는다(AGENTS 7-9).
+- **원본 파일은 화면으로 보내지 않는다**(담당자 요청 11/30: 현품사진·라벨에 화주명·유추 정보가 있어
+  프로그램 화면에 노출 금지). 화면에는 가린 파일 이름·종류만 준다. 원본은 드라이브에서 직접 본다.
+  서버 안에서 읽을 때(AI 재질 후보 등)만 fetch_for_server()를 쓰고, 그 결과를 화면·로그에 내지 않는다.
 """
 
 import httpx
 
 from app.a3_judge.history_lookup.model_key import same_model
 from app.core.config import get_settings
+from app.core.masking import all_names, mask_text
 from app.core.storage import drive, google_auth
 
 MODEL_DOCS_DIR = "현품사진 및 한글표시 사항"
 PRECISE_PREFIX = "정밀실적"
-_known_files: dict[str, str] = {}  # 목록으로 보여 준 파일만 내려받게 한다 (file_id → 이름)
+_known_files: dict[
+    str, str
+] = {}  # 목록으로 찾은 파일만 서버 안에서 읽게 한다 (file_id → 원래 이름)
 
 
 def _kind(f: dict) -> str:
@@ -89,22 +95,30 @@ def find_model_docs(shipper_id: str, model: str) -> dict:
         if not hit:
             out["reason"] = "이 모델의 자료 폴더 없음"
             return out
+        names = all_names()
+        raw = drive.list_children(hit["id"], h)
         files = [
-            {"id": f["id"], "name": f["name"], "kind": _kind(f)}
-            for f in drive.list_children(hit["id"], h)
+            # 파일 이름에도 화주명이 들어갈 수 있어 가린다(목록이 없으면 이름 그대로 — 가명 폴더만 있는 경우)
+            {
+                "id": f["id"],
+                "name": mask_text(f["name"], names) if names else f["name"],
+                "kind": _kind(f),
+            }
+            for f in raw
         ]
+        originals = {f["id"]: f["name"] for f in raw}
     except httpx.HTTPError as e:
         out["reason"] = f"드라이브를 읽지 못함: {type(e).__name__}"
         return out
     for f in files:
         if f["kind"] not in ("folder", "precise"):
-            _known_files[f["id"]] = f["name"]
+            _known_files[f["id"]] = originals[f["id"]]
     out.update(ok=True, files=files)
     return out
 
 
-def download_model_doc(file_id: str) -> tuple[str, bytes] | None:
-    """목록으로 보여 준 파일만 내려받는다. (이름, 바이트) 또는 None."""
+def fetch_for_server(file_id: str) -> tuple[str, bytes] | None:
+    """서버 안에서만(가리기·글자 꺼내기용) 원본을 읽는다. 목록으로 찾은 파일만. 화면·API로 그대로 내보내지 않는다."""
     name = _known_files.get(file_id)
     h = google_auth.headers()
     if not name or not h:

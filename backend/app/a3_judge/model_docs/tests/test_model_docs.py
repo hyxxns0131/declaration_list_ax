@@ -70,10 +70,29 @@ def test_shipper_folder_fallback_and_missing(fake):
     assert not out["ok"] and "B기업 또는 B" in out["reason"]
 
 
-def test_download_only_listed_files(fake):
+def test_server_only_read_listed_files(fake):
+    """원본은 서버 안에서만(목록으로 찾은 파일만). 화면으로 내보내는 API는 없다(담당자 요청 11/30)."""
     service.find_model_docs("A", "DEMO-M01")
-    assert service.download_model_doc("f1") == ("DEMO-M01 현품사진.xlsx", b"DATA-f1")
-    assert service.download_model_doc("not-listed") is None
+    assert service.fetch_for_server("f1") == ("DEMO-M01 현품사진.xlsx", b"DATA-f1")
+    assert service.fetch_for_server("not-listed") is None
+    assert not hasattr(service, "download_model_doc")
+
+
+def test_file_names_masked(fake, monkeypatch):
+    """파일 이름에 화주명이 있으면 가린 이름만 화면에 준다. 서버 안 읽기는 원래 이름. 가상 이름."""
+    monkeypatch.setattr(service, "all_names", lambda: ["DEMO-M01"])
+    out = service.find_model_docs("A", "DEMO-M01")
+    shown = {f["id"]: f["name"] for f in out["files"]}
+    assert "DEMO-M01" not in shown["f1"] and "[화주]" in shown["f1"]
+    assert service.fetch_for_server("f1")[0] == "DEMO-M01 현품사진.xlsx"
+
+
+def test_no_download_route():
+    """원본 내려받기 주소가 없어졌는지."""
+    from app.main import app
+
+    paths = {getattr(r, "path", "") for r in app.routes}
+    assert not any("model-docs/file" in p for p in paths)
 
 
 def test_not_connected(monkeypatch):

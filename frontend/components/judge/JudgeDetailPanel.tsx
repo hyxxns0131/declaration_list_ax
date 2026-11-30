@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
-import { downloadModelDoc, getJudge, getModelDocs } from "@/lib/api/judge";
+import { getJudge, getModelDocs } from "@/lib/api/judge";
 import { fmtDate, shown } from "@/lib/format";
 import { JUDGE } from "@/lib/text/judge";
 import type { Evidence, HistoryRow } from "@/lib/types/history";
@@ -34,7 +34,7 @@ function matches(src: string, e: Evidence): boolean {
   return src === "PHOTO" ? e.source === "PHOTO" || e.source === "LABEL" : e.source === src;
 }
 
-// 재질 카드 ④ 안: 드라이브 모델 자료 목록(읽기만). 담당자가 열어 보고 재질을 고른다(사진만으로 확정 안 함)
+// 재질 카드 ④ 안: 드라이브 모델 자료 목록(가린 이름·종류만). 원본은 화주 정보가 있어 화면으로 받지 않는다(담당자 요청 11/30)
 function ModelDocsList({ rowId }: { rowId: string }) {
   const [docs, setDocs] = useState<ModelDocs | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -52,29 +52,12 @@ function ModelDocsList({ rowId }: { rowId: string }) {
       {docs?.ok && (
         <>
           <div style={{ color: colors.muted, wordBreak: "break-all" }}>{docs.path}</div>
+          <div style={{ color: colors.muted }}>{D.docsPrivate}</div>
           <ul style={list}>
             {docs.files.map((f) => (
               <li key={f.id} style={item}>
                 <Badge tone={f.kind === "precise" ? "needCheck" : "info"}>{D.docsKind[f.kind] ?? f.kind}</Badge>{" "}
-                {f.kind === "precise" || f.kind === "folder" ? (
-                  <span>{f.name}</span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => downloadModelDoc(f.id, f.name).catch(setError)}
-                    style={{
-                      border: "none",
-                      background: "none",
-                      padding: 0,
-                      cursor: "pointer",
-                      color: colors.primary,
-                      textAlign: "left",
-                      wordBreak: "break-all",
-                    }}
-                  >
-                    ⇩ {f.name}
-                  </button>
-                )}
+                <span style={{ wordBreak: "break-all" }}>{f.name}</span>
               </li>
             ))}
           </ul>
