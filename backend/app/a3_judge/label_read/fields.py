@@ -48,6 +48,23 @@ DROP: tuple[str, ...] = (
     "전자파식별부호",
     "적합성평가",
 )
+IGNORE: tuple[str, ...] = (  # 아는 항목이지만 쓰지 않음(모르는 항목으로 세지 않음)
+    "정격전압",
+    "포장재질",
+    "주파수",
+    "정격소비전력",
+    "소비전력",
+    "정격전류",
+    "최대취반용량",
+    "용량",
+    "제조년월",
+    "제조연월",
+    "반품및교환",
+    "반품",
+    "교환",
+    "사용상주의사항",
+    "주의사항",
+)
 TITLE_WORDS = (
     "한글표시사항",
     "한글표시",
@@ -55,33 +72,85 @@ TITLE_WORDS = (
     "식품위생법",
 )  # 라벨 사진인지 알아보는 글자
 
-_SEP = re.compile(r"[•·▪■●◆※]")
+_SEP = re.compile(r"[•·▪■●◆※*]")
+COLON = re.compile(r"\s*[:：;]\s*")  # OCR이 콜론을 ;·：로 읽기도 한다
 
 
 def _key(text: str) -> str:
     return re.sub(r"\s+", "", text)
 
 
-def split_items(line: str) -> list[tuple[str, str]]:
-    """'• 제품명 : A • 모델명 : B' → [('제품명','A'), ('모델명','B')]. 콜론 없는 조각은 버림."""
-    out: list[tuple[str, str]] = []
-    for piece in _SEP.split(line):
-        if ":" not in piece and "：" not in piece:
+def _near(a: str, b: str) -> bool:
+    """글자 수가 같고 한 글자만 다르면 같은 이름(OCR 오타: 정격전암 ≈ 정격전압). 3글자 이상만."""
+    return len(a) == len(b) >= 3 and sum(x != y for x, y in zip(a, b, strict=True)) <= 1
+
+
+def _all_names() -> list[str]:
+    names = [n for ns in KEEP.values() for n in ns] + list(DROP) + list(IGNORE)
+    return sorted({_key(n) for n in names}, key=len, reverse=True)
+
+
+def _is_name(text: str) -> bool:
+    """아는 항목 이름인지(괄호 꼬리 '(A/S)'는 떼고, 한 글자 오타 허용)."""
+    k = re.sub(r"\([^)]*\)$", "", _key(text))
+    return bool(k) and any(k == n or _near(k, n) for n in _all_names())
+
+
+def _cut_at_names(piece: str) -> list[str]:
+    """'•'를 못 읽어 항목이 붙은 줄: '제품명 : A 모델명 : B' → ['제품명 : A', '모델명 : B'].
+    낱말(또는 두 낱말) 바로 뒤에 콜론이 오고 그 낱말이 아는 항목 이름일 때만 그 자리에서 자른다."""
+    tokens = list(re.finditer(r"\S+", piece))
+    cuts = [0]
+    for i in range(len(tokens)):
+        if i == 0:
             continue
-        name, _, value = piece.replace("：", ":").partition(":")
-        if name.strip():
-            out.append((name.strip(), value.strip()))
+        for span in (1, 2):  # '반품 및 교환'처럼 이름이 띄어 쓰인 경우 두 낱말까지
+            j = i + span - 1
+            if j >= len(tokens):
+                break
+            text = piece[tokens[i].start() : tokens[j].end()]
+            after = piece[tokens[j].end() :].lstrip()
+            bare = COLON.split(text)[0]  # '모델명:'처럼 콜론이 붙은 낱말
+            if (COLON.search(text) and _is_name(bare)) or (
+                after[:1] in ":：;" and after and _is_name(text)
+            ):
+                cuts.append(tokens[i].start())
+                break
+    cuts = sorted(set(cuts))
+    ends = [*cuts[1:], len(piece)]
+    return [piece[a:b].strip() for a, b in zip(cuts, ends, strict=True) if piece[a:b].strip()]
+
+
+def split_items(line: str) -> list[tuple[str, str]]:
+    """'• 제품명 : A • 모델명 : B' → [('제품명','A'), ('모델명','B')]. '•'가 없어도 아는 이름 앞에서 나눈다.
+    콜론 없는 조각은 버림."""
+    out: list[tuple[str, str]] = []
+    for part in _SEP.split(line):
+        for piece in _cut_at_names(part):
+            m = COLON.search(piece)
+            if not m:
+                continue
+            name, value = piece[: m.start()].strip(), piece[m.end() :].strip()
+            if name:
+                out.append((name, value))
     return out
 
 
 def _match(name: str) -> str | None:
+    """'DROP' · 우리 칸 이름 · 'IGNORE' · None(모름).
+    먼저 정확히 같은(또는 그 이름으로 시작하는) 이름을 찾고, 없을 때만 한 글자 OCR 오타를 허용한다
+    (제조국 ↔ 제조자처럼 한 글자 차이인 다른 항목을 잘못 잡지 않게)."""
     k = _key(name)
-    for d in DROP:
-        if _key(d) in k:
-            return "DROP"
-    for field, names in KEEP.items():
-        if any(k == _key(n) or k.startswith(_key(n)) for n in names):
-            return field
+    table: list[tuple[str, str]] = [("DROP", d) for d in DROP]
+    table += [(field, n) for field, names in KEEP.items() for n in names]
+    table += [("IGNORE", n) for n in IGNORE]
+    for target, n in table:
+        nk = _key(n)
+        if k == nk or k.startswith(nk) or (target == "DROP" and nk in k):
+            return target
+    for target, n in table:
+        if _near(k, _key(n)):
+            return target
     return None
 
 
@@ -103,7 +172,7 @@ def label_score(lines: list[str]) -> int:
     joined = _key("".join(lines))
     score = sum(3 for w in TITLE_WORDS if w in joined)
     for line in lines:
-        score += sum(1 for name, _ in split_items(line) if _match(name))
+        score += sum(1 for name, _ in split_items(line) if _match(name) not in (None, "IGNORE"))
     return score
 
 
@@ -116,6 +185,8 @@ def parse_fields(lines: list[str], names: list[str] | None = None) -> LabelField
             field = _match(name)
             if field == "DROP":
                 out.dropped += 1
+                continue
+            if field == "IGNORE":
                 continue
             if field is None:
                 if name not in out.unknown_items:

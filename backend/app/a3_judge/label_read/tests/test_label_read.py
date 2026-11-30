@@ -67,7 +67,11 @@ def test_parse_fields_keeps_and_drops():
     assert f.dropped == 3  # 안전인증번호·수입/판매원·고객센터 값은 버림
     dumped = f.model_dump_json()
     assert "가상화주" not in dumped and "000-0000-0000" not in dumped and "DEMO-0000" not in dumped
-    assert "정격전압" in f.unknown_items  # 모르는 항목은 이름만(값 없음)
+    assert f.origin == "중국" and f.unknown_items == []  # 정격전압 등은 아는 항목(안 씀)
+    g = parse_fields(["• 포장재질 : 종이", "• 사용연령 : 전연령"], names=[])
+    assert (
+        g.unknown_items == ["사용연령"] and g.material == ""
+    )  # 포장재질은 제품 재질이 아님, 모르는 항목은 이름만
 
 
 def test_masks_kept_values_too():
@@ -122,3 +126,25 @@ def test_read_model_label_end_to_end(fake_ocr, monkeypatch):
 def test_no_model_docs():
     out = service.read_model_label("A", "")
     assert not out.ok and out.reason
+
+
+def test_ocr_without_bullets_and_typos():
+    """OCR이 '•'를 못 읽고, 콜론을 ;로, 항목 이름을 한 글자 틀려도 읽는다(11/30 예시 파일 시험 결과 반영)."""
+    lines = [
+        "제품명 : 전기주전자 모델명 : DEMO-K01",
+        "정격전암 : 220V / 60Hz 소비전력 : 800W",
+        "제조자 ; VIRTUAL KETTLE FACTORY",
+        "제조국 : 중국 세조년월 : 별도표기",
+        "재질 : 304 스테인리스. 강화유리",
+        "수입/판매원 : (주)가상화주 고객센터(A/S) : 000-0000-0000",
+    ]
+    f = parse_fields(lines, names=["가상화주"])
+    assert (f.product_name, f.model, f.maker, f.origin) == (
+        "전기주전자",
+        "DEMO-K01",
+        "VIRTUAL KETTLE FACTORY",
+        "중국",
+    )
+    assert f.material == "304 스테인리스. 강화유리"
+    assert f.dropped == 2 and f.unknown_items == []  # 정격전압·소비전력·제조년월은 아는 항목(안 씀)
+    assert "가상화주" not in f.model_dump_json()
