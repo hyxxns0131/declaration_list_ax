@@ -20,9 +20,8 @@ from app.core.storage import drive, google_auth
 
 MODEL_DOCS_DIR = "현품사진 및 한글표시 사항"
 PRECISE_PREFIX = "정밀실적"
-_known_files: dict[
-    str, str
-] = {}  # 목록으로 찾은 파일만 서버 안에서 읽게 한다 (file_id → 원래 이름)
+# 목록으로 찾은 파일만 서버 안에서 읽게 한다 (file_id → 드라이브 파일 정보: id·원래 이름·종류)
+_known_files: dict[str, dict] = {}
 
 
 def _kind(f: dict) -> str:
@@ -106,7 +105,7 @@ def find_model_docs(shipper_id: str, model: str) -> dict:
             }
             for f in raw
         ]
-        originals = {f["id"]: f["name"] for f in raw}
+        originals = {f["id"]: f for f in raw}
     except httpx.HTTPError as e:
         out["reason"] = f"드라이브를 읽지 못함: {type(e).__name__}"
         return out
@@ -118,9 +117,9 @@ def find_model_docs(shipper_id: str, model: str) -> dict:
 
 
 def fetch_for_server(file_id: str) -> tuple[str, bytes] | None:
-    """서버 안에서만(가리기·글자 꺼내기용) 원본을 읽는다. 목록으로 찾은 파일만. 화면·API로 그대로 내보내지 않는다."""
-    name = _known_files.get(file_id)
-    h = google_auth.headers()
-    if not name or not h:
+    """서버 안에서만(가리기·글자 꺼내기용) 원본을 읽는다. 목록으로 찾은 파일만. 화면·API로 그대로 내보내지 않는다.
+    구글 시트(드라이브에서 바로 열리지 않고 내려받아야 하는 형식)는 엑셀로 내보내 받는다(core drive.download_doc)."""
+    f = _known_files.get(file_id)
+    if not f or not google_auth.headers():
         return None
-    return name, drive.download(file_id, h)
+    return drive.download_doc(f)

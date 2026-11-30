@@ -67,7 +67,7 @@ def read_model_label(shipper_id: str, model: str) -> LabelResult:
         got = model_docs.fetch_for_server(f["id"])
         if got:
             files.append(got)
-            shown[got[0]] = f["name"]  # 원래 이름 → 가린 이름
+            shown[got[0]] = f["name"]  # 받은 이름(구글 시트면 .xlsx가 붙음) → 화면용 가린 이름
     if not files:
         return LabelResult(reason="라벨·현품사진 파일 없음")
     lines, src, notes = read_label_lines(files)

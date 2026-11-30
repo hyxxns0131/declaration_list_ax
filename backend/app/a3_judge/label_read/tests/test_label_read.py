@@ -180,3 +180,11 @@ def test_real_ocr_shape_colon_misread():
 def test_model_not_in_label():
     f = parse_fields(["• 제품명 : 전기주전자"], names=[], expect_model="DEMO-K99")
     assert not f.model_confirmed and f.model == ""
+
+
+def test_maker_name_variant_and_titles():
+    """11/30 A사 라벨 확인: 제조자 항목명 '제조회사', 제목 두 가지."""
+    f = parse_fields(["• 제조회사 : VIRTUAL CERAMIC CO., LTD.", "• 재질 : 도자기제"], names=[])
+    assert f.maker == "VIRTUAL CERAMIC CO., LTD." and f.material == "도자기제"
+    assert label_score(["식품표시광고법에 의한 한글 표시사항"]) > 0
+    assert label_score(["전기용품 및 생활용품 안전 관리법/식품 위생법에 의한 표시"]) > 0

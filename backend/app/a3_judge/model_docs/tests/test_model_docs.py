@@ -103,3 +103,27 @@ def test_not_connected(monkeypatch):
 
 def test_no_model_code():
     assert service.find_model_docs("A", "")["reason"].startswith("모델 코드가 없어")
+
+
+def test_google_sheet_exported_as_excel(fake, monkeypatch):
+    """구글 시트(드라이브에서 바로 열리지 않는 형식)는 엑셀로 내보내 받는다(core drive.download_doc)."""
+    sheet = {
+        "id": "g1",
+        "name": "DEMO-M01 라벨",
+        "mimeType": "application/vnd.google-apps.spreadsheet",
+    }
+    TREE["m1"].append(sheet)
+    seen = {}
+
+    def fake_doc(f):
+        seen["f"] = f
+        return f"{f['name']}.xlsx", b"XLSX"
+
+    monkeypatch.setattr(drive, "download_doc", fake_doc)
+    try:
+        out = service.find_model_docs("A", "DEMO-M01")
+        assert {f["id"]: f["kind"] for f in out["files"]}["g1"] == "excel"
+        assert service.fetch_for_server("g1") == ("DEMO-M01 라벨.xlsx", b"XLSX")
+        assert seen["f"]["mimeType"] == sheet["mimeType"]
+    finally:
+        TREE["m1"].remove(sheet)
