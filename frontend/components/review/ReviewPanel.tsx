@@ -6,6 +6,7 @@
 // 담당: KHS
 import { useCallback, useEffect, useState } from "react";
 
+import { SourceBadge } from "@/components/reader/SourceBadge";
 import { LIST_BLUE, STATE_STYLE, pillDisabled, pillPrimary } from "@/components/review/listUi";
 import { notifyListChanged } from "@/components/review/useListSteps";
 import { Button } from "@/components/ui/Button";
@@ -176,6 +177,7 @@ export function ReviewPanel({
                     style={{ display: "block", width: "100%", textAlign: "left", border: "none", background: "none", padding: "6px 8px", fontSize: font.sm, cursor: "pointer" }}
                   >
                     {DOC_LABELS[d.doc_type] ?? d.doc_type}
+                    <SourceBadge source={d.source} />
                   </button>
                 ))}
               </div>
@@ -203,7 +205,10 @@ export function ReviewPanel({
                 <th>{REVIEW.cols.item}</th>
                 <th>{REVIEW.cols.state}</th>
                 {cols.map((d) => (
-                  <th key={d}>{REVIEW.cols[d]}</th>
+                  <th key={d}>
+                    {REVIEW.cols[d]}
+                    <SourceBadge source={data.documents.find((x) => x.doc_type === d)?.source} />
+                  </th>
                 ))}
                 <th>{REVIEW.cols.sheet}</th>
               </tr>

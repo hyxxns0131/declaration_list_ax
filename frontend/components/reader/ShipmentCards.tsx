@@ -6,6 +6,7 @@
 // 데이터는 GET /reader/shipments. 버튼 동작은 부모(upload page)가 넘긴 콜백·API만 부른다.
 import { useState } from "react";
 
+import { SourceBadge } from "@/components/reader/SourceBadge";
 import { LIST_BLUE, pillPrimary, pillSecondary } from "@/components/review/listUi";
 import { colors, font, space } from "@/components/ui/tokens";
 import { deleteShipment, openDocument, rereadShipment, setShipmentBl } from "@/lib/api/reader";
@@ -177,7 +178,7 @@ function ItemsTable({ s, docs, onRow }: { s: Shipment; docs: string[]; onRow: (r
   );
 }
 
-function Chip({ type, state }: { type: string; state: DocState }) {
+function Chip({ type, state, source }: { type: string; state: DocState; source?: string }) {
   const t = TONE[state];
   return (
     <span
@@ -198,6 +199,7 @@ function Chip({ type, state }: { type: string; state: DocState }) {
       <b>{CARDS.short[type] ?? type}</b>
       <span style={{ opacity: 0.85 }}>{DOC_LABELS[type] ?? type}</span>
       <span style={{ fontWeight: 700 }}>{CARDS.state[state]}</span>
+      {source && <SourceBadge source={source} />}
     </span>
   );
 }
@@ -282,10 +284,16 @@ function Card({
         <span style={{ fontWeight: 800, fontSize: font.lg, minWidth: 150 }}>{s.bl_no || CARDS.noBl}</span>
         <span style={{ display: "flex", gap: space.xs + 2, flexWrap: "wrap" }}>
           {MAIN.map((t) => (
-            <Chip key={t} type={t} state={s.doc_states[t] ?? "missing"} />
+            <Chip key={t} type={t} state={s.doc_states[t] ?? "missing"} source={s.documents[t]?.source} />
           ))}
           {extra.map((t) => (
-            <Chip key={t} type={t} state={s.doc_states[t] ?? "ok"} />
+            <Chip key={t} type={t} state={s.doc_states[t] ?? "ok"} source={s.documents[t]?.source} />
+          ))}
+        </span>
+        <span style={{ fontSize: font.sm, color: colors.muted }}>
+          {CARDS.from}
+          {(s.doc_sources ?? []).map((src) => (
+            <SourceBadge key={src} source={src} />
           ))}
         </span>
         {s.row_count > 0 && (
@@ -388,10 +396,11 @@ function Card({
                 {[...MAIN, ...extra].map((t) => (
                   <th key={t} style={{ textAlign: "left" }}>
                     {DOC_LABELS[t] ?? t}
+                    {s.documents[t] && <SourceBadge source={s.documents[t].source} />}
                     {s.documents[t] && (
                       <button
                         type="button"
-                        onClick={() => openDocument(s.documents[t].doc_id)}
+                        onClick={() => openDocument(s.documents[t].doc_id).catch((e) => setErr(e instanceof Error ? e.message : String(e)))}
                         style={{ marginLeft: 6, border: "none", background: "none", color: LIST_BLUE, cursor: "pointer", fontSize: 12 }}
                       >
                         원본

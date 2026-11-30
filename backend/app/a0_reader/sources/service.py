@@ -15,6 +15,7 @@ from pathlib import PurePosixPath
 
 import httpx
 
+from app.a0_reader.sources import tags
 from app.a1_history.rows import service as rows_service
 from app.core import llm
 from app.core.config import get_settings
@@ -65,27 +66,67 @@ def _folders_for_sha(shipper_id: str, shas: list[str]) -> dict[str, str]:
             " and exists(select 1 from documents d where d.folder_id = i.folder_id)",
             (shipper_id, *shas),
         ).fetchall()
-    return {r["sha256"]: r["folder_id"] for r in rows}
+    out = {r["sha256"]: r["folder_id"] for r in rows}
+    # 가져오기 기록이 없는 예전 서류(imports 표 전에 올린 것)도 저장된 원본 해시로 찾는다(11/30: 11/27 올린 건과 겹침 확인)
+    want = set(shas) - set(out)
+    if want:
+        with local_db.transaction() as conn:
+            folder = {
+                r["doc_id"]: r["folder_id"]
+                for r in conn.execute(
+                    "select doc_id, folder_id from documents where shipper_id = ?", (shipper_id,)
+                ).fetchall()
+            }
+        for doc_id, sha in tags.doc_shas(shipper_id=shipper_id).items():
+            if sha in want and doc_id in folder:
+                out.setdefault(sha, folder[doc_id])
+    return out
 
 
 def record(shipper_id: str, source: str, items: list[tuple[str, bytes]], folder_id: str) -> None:
     """가져온 파일 기록. items = [(ref, 바이트)]. 내 PC 올리기도 기록해 두면 DB·드라이브에서 같은 파일을 또 들이지 않는다."""
+    _record_rows(shipper_id, source, [(ref, _sha(data), folder_id) for ref, data in items])
+
+
+def _record_rows(shipper_id: str, source: str, rows: list[tuple[str, str, str]]) -> None:
+    """rows = [(ref, sha256, folder_id)]"""
+    if not rows:
+        return
     with local_db.transaction() as conn:
         conn.executemany(
             "insert or replace into imports(shipper_id, source, ref, sha256, folder_id)"
             " values (?, ?, ?, ?, ?)",
-            [(shipper_id, source, ref, _sha(data), folder_id) for ref, data in items],
+            [(shipper_id, source, ref, sha, fid) for ref, sha, fid in rows],
         )
+
+
+def _switch_count(shipper_id: str, source: str, shas: set[str]) -> int:
+    """이미 들어온 같은 파일을 이번 출처로 기록하면 출처가 'DB'에서 바뀌는 서류 수(DB → 구글 드라이브, HS 11/30)."""
+    if not shas:
+        return 0
+    by_sha = tags._sources_by_sha(shipper_id)
+    n = 0
+    for sha in tags.doc_shas(shipper_id=shipper_id).values():
+        if sha in shas:
+            before = tags.best(by_sha.get(sha, set()))
+            after = tags.best(by_sha.get(sha, set()) | {source})
+            n += before == "db" and after != "db"
+    return n
 
 
 def import_files(
     shipper_id: str, source: str, label: str, files: list[tuple[str, str, bytes]]
 ) -> dict:
-    """files = [(ref, 파일 이름, 바이트)] 한 선적 건. 같은 파일은 건너뛰고 새 파일만 처리한다."""
-    by_sha = _folders_for_sha(shipper_id, [_sha(d) for _, _, d in files])
-    new = [f for f in files if _sha(f[2]) not in by_sha]
+    """files = [(ref, 파일 이름, 바이트)] 한 선적 건. 같은 파일은 건너뛰고 새 파일만 처리한다.
+    건너뛴 같은 파일도 이번 출처로 기록한다 → DB로 먼저 들어온 서류가 '구글 드라이브' 출처로 바뀐다(값은 그대로)."""
+    shas = {ref: _sha(d) for ref, _, d in files}
+    by_sha = _folders_for_sha(shipper_id, list(shas.values()))
+    new = [f for f in files if shas[f[0]] not in by_sha]
+    old = [(ref, shas[ref], by_sha[shas[ref]]) for ref, _, _ in files if shas[ref] in by_sha]
+    switched = _switch_count(shipper_id, source, {sha for _, sha, _ in old})
+    _record_rows(shipper_id, source, old)
     folder_id = next(iter(by_sha.values()), None)
-    base = {"label": label, "files": len(files)}
+    base = {"label": label, "files": len(files), "switched": switched}
     if not new:
         return {**base, "status": "skipped", "folder_id": folder_id, "bl_no": "", "rows": 0,
                 "new_files": 0, "warnings": []}  # fmt: skip
@@ -118,7 +159,8 @@ def _summary(results: list[dict], source: str, shipper_id: str) -> dict:
         f"failed={sum(r['status'] == 'failed' for r in results)}",
     )
     problem = llm.last_problem()
-    return {"ok": True, "reason": "", "results": results, "ai_note": problem}
+    switched = sum(r.get("switched", 0) for r in results)
+    return {"ok": True, "reason": "", "results": results, "ai_note": problem, "switched": switched}
 
 
 # ── DB(Supabase) ────────────────────────────────────────────────────────
@@ -185,8 +227,25 @@ def _db_label(key: str) -> str:
     return " / ".join(parts[1:]) if len(parts) > 1 else key
 
 
+DB_OFF = (
+    "DB에서 선적서류 가져오기는 꺼져 있습니다. 같은 선적서류가 구글 드라이브에 있어 두 번 들어오지 않게 "
+    "[구글 드라이브에서 고르기]를 써 주세요(.env READER_DB_IMPORT_ENABLED, HS 결정 11/30)."
+)
+
+
+def db_import_enabled() -> bool:
+    return bool(get_settings().reader_db_import_enabled)
+
+
+def _require_db_import() -> None:
+    """DB 선적서류 가져오기(① [DB에서 고르기])만 막는다. 다른 Supabase 읽기는 이 함수를 거치지 않는다."""
+    if not db_import_enabled():
+        raise AppError("db_import_off", DB_OFF, 409)
+
+
 def db_shipments(shipper_id: str, session_token: str | None, all_shippers: bool = False) -> dict:
     """DB의 선적 건 목록(폴더 = 1건). 화주가 다른 폴더는 all_shippers일 때만."""
+    _require_db_import()
     s = get_settings()
     if not s.supabase_url or not s.supabase_anon_key:
         return {
@@ -237,6 +296,7 @@ def db_shipments(shipper_id: str, session_token: str | None, all_shippers: bool 
 
 
 def db_import(shipper_id: str, keys: list[str], session_token: str | None) -> dict:
+    _require_db_import()
     if not keys:
         raise AppError("invalid_input", "가져올 선적 건을 골라 주세요.")
     if len(keys) > MAX_IMPORT:
@@ -264,7 +324,7 @@ def db_import(shipper_id: str, keys: list[str], session_token: str | None) -> di
 
 def _failed(label: str, why: str) -> dict:
     return {"label": label, "files": 0, "status": "failed", "folder_id": None, "bl_no": "",
-            "rows": 0, "new_files": 0, "warnings": [why]}  # fmt: skip
+            "rows": 0, "new_files": 0, "switched": 0, "warnings": [why]}  # fmt: skip
 
 
 # ── 구글 드라이브 ──────────────────────────────────────────────────────
@@ -285,6 +345,9 @@ def drive_shipments(shipper_id: str, display: str = "", all_shippers: bool = Fal
     done = _imported_refs(shipper_id, "drive")
     out = []
     for it in items:
+        # 현품사진·라벨 폴더는 모델 자료(탭 4)라 이 탭에 보이지 않는다(HS 요청 11/30)
+        if any(w in seg for seg in it["path"] for w in SKIP_PATH_WORDS):
+            continue
         mine = _matches(it["path"], shipper_id, display)
         if not all_shippers and not mine:
             continue
@@ -345,8 +408,13 @@ def sources_status(session_token: str | None) -> dict:
         session_token or (s.admin_username and s.admin_password)
     )
     st = drive.status()
+    on = db_import_enabled()
     return {
-        "db": {"ok": db_ok, "reason": "" if db_ok else ".env Supabase 설정 없음"},
+        "db": {
+            "ok": db_ok and on,
+            "enabled": on,
+            "reason": DB_OFF if not on else ("" if db_ok else ".env Supabase 설정 없음"),
+        },
         "drive": {
             "ok": st["ok"],
             "reason": st["reason"],
