@@ -128,11 +128,11 @@ def _name_value(piece: str) -> tuple[str, str]:
     ('제조자 Zhongshan …'처럼 OCR이 콜론을 못 읽은 경우). 이름이 없으면 ('', 조각)."""
     m = COLON.search(piece)
     if m and piece[: m.start()].strip():
-        return piece[: m.start()].strip(), piece[m.end() :].strip(" .:：;")
+        return piece[: m.start()].strip(), piece[m.end() :].lstrip(" .:：;").strip()
     words = piece.split()
     for n in (2, 1):
         if len(words) >= n and _is_name(" ".join(words[:n])):
-            return " ".join(words[:n]), " ".join(words[n:]).strip(" .:：;")
+            return " ".join(words[:n]), " ".join(words[n:]).lstrip(" .:：;").strip()
     return "", piece
 
 
@@ -143,7 +143,7 @@ def split_items(line: str) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     pending = ""  # 값 없이 이름만 있던 조각 → 다음 조각이 값
     for part in _SEP.split(line):
-        part = part.strip(" .:：;")
+        part = part.lstrip(" .:：;").strip()
         if not part:
             continue
         for piece in _cut_at_names(part):
@@ -152,15 +152,11 @@ def split_items(line: str) -> list[tuple[str, str]]:
                 out.append((pending, value))
                 pending = ""
                 continue
-            if pending:
-                out.append((pending, ""))
-                pending = ""
+            pending = ""  # 값 없이 끝난 이름(예: '사용상 주의사항' 제목)은 버린다
             if name and not value:
                 pending = name
             elif name:
                 out.append((name, value))
-    if pending:
-        out.append((pending, ""))
     return out
 
 
