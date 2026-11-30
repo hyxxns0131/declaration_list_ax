@@ -251,7 +251,7 @@ export function ReviewPanel({
                       )}
                       {st === "참고" && (
                         <div style={{ fontSize: 12, color: colors.muted, marginTop: 2 }} title={REVIEW.refTip}>
-                          ⓘ {REVIEW.refLine}
+                          ⓘ {it.ref_diff ? REVIEW.refDiffLine : REVIEW.refLine}
                         </div>
                       )}
                       {it.different && it.ai && (

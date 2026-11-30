@@ -33,7 +33,10 @@ def test_carton_mismatch_blocks_cell(client):  # noqa: F811
     assert any(
         m["item"] == CART and m["model"] == "RC-200" and m["CI"] == 8 and m["PL"] == 9 for m in bad
     )
-    assert any(m["item"].startswith("CI 금액 TOTAL") for m in bad)
+    # CI 합계는 검역이력 칸이 아니어서 고를 것이 아니라 참고(HS 결정 11/30)
+    assert not any(m["item"].startswith("CI 금액 TOTAL") for m in bad)
+    ref = client.get("/api/history/mismatches", params={"shipper_id": "A", "status": "참고"}).json()
+    assert any(m["item"].startswith("CI 금액 TOTAL") and m.get("ref_diff") for m in ref)
     cell = _row(client, "BLTEST004", "RC-200")["cells"][CART]
     assert (
         cell["ai_value"] is None and cell["flag"] == "mismatch"

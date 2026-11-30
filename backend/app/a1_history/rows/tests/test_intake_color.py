@@ -34,7 +34,18 @@ def test_intake_without_model_matches_by_quantity_and_amount():
     )
     hit = intake_line(intake, DocumentLine(model="M1", quantity=168, amount=80.0))
     assert hit is not None and hit.color == "SHELL PINK"
-    assert intake_line(intake, DocumentLine(model="M2", quantity=168, amount=81.0)) is None
+    # 인보이스가 USD·입고리스트가 원화여도 수량이 하나로 맞으면 같은 품목
+    usd = intake_line(intake, DocumentLine(model="M1", quantity=248, amount=1.5))
+    assert usd is not None and usd.color == "MERINGUE"
+    # 수량이 같은 줄이 여럿이고 금액으로도 못 가르면 고르지 않는다
+    twin = _doc(
+        "INTAKE_LIST",
+        [
+            DocumentLine(quantity=10, amount=1, color="A"),
+            DocumentLine(quantity=10, amount=2, color="B"),
+        ],
+    )
+    assert intake_line(twin, DocumentLine(model="M3", quantity=10, amount=9)) is None
 
 
 def test_document_color_wins_and_ambiguous_intake_is_not_guessed():

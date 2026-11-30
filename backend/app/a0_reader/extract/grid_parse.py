@@ -141,6 +141,17 @@ def _value_right(row: list[object], i: int) -> str:
     return ""
 
 
+_CARTONS_IN = re.compile(r"(\d[\d,]*)\s*(?:CARTONS?|CTNS?|C/T|BOXES)\b", re.I)
+
+
+def _cartons_in_row(row: list[object], i: int) -> str:
+    """'Number of Packages | 14 | PALLETS. (999 CARTONS.)' 처럼 팔레트 수와 카톤 수가 같이 있으면 카톤 수.
+    B/L·검역이력은 카톤 수로 세므로 단위를 맞춘다(11/30 B사 실제 서류: 14 팔레트 = 999 카톤)."""
+    text = " ".join(str(c) for c in row[i:] if c not in (None, ""))
+    m = _CARTONS_IN.search(text)
+    return m.group(1).replace(",", "") if m else ""
+
+
 def _parse_head(grid: Grid) -> dict[str, str]:
     head: dict[str, str] = {}
     for row in grid:
@@ -151,6 +162,8 @@ def _parse_head(grid: Grid) -> dict[str, str]:
             for name, keys in HEAD_LABELS:
                 if name not in head and _match(n, keys):
                     v = _value_right(row, i)
+                    if name == "total_cartons":
+                        v = _cartons_in_row(row, i) or v
                     if v:
                         head[name] = to_date_text(v) if "date" in name else str(v)
                     break

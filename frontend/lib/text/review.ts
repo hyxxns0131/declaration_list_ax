@@ -38,6 +38,7 @@ export const REVIEW = {
     `${what}${doc ? ` · 오타로 보이는 서류: ${doc}` : ""}${val ? ` · 추천 값 ${val}` : ""} (확신 ${Math.round(conf * 100)}%)`,
   status: { 일치: "일치", 불일치: "불일치", 해결됨: "해결됨", "비어 있음": "비어 있음", 참고: "참고" },
   refLine: "참고 · 유니패스 값을 씁니다(서류 모선과 다름 — 환적 등)",
+  refDiffLine: "참고 · 서류끼리 다르지만 검역이력에 쓰지 않는 값이라 고르지 않아도 돼요(예: 팔레트 무게가 든 총중량)",
   chosenLine: (v: string, note: string, memo: string) =>
     `고른 값: ${v || "—"} · ${note.replace("MANUAL: ", "담당자: ")}${memo ? ` · 메모: ${memo}` : ""}`,
   repick: "다시 고르기",

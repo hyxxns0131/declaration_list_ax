@@ -129,6 +129,7 @@ export interface ReviewItem {
   status?: "일치" | "불일치" | "해결됨" | "비어 있음" | "참고";
   chosen?: { source: PickKey | "manual"; value: CellValue; memo: string; note: string };
   list_diff?: boolean; // 서류끼리는 같고 완성된 리스트 값만 다름
+  ref_diff?: boolean; // 서류끼리 다르지만 검역이력 칸에 쓰지 않는 값 → 참고만(HS 결정 11/30)
 }
 
 export interface Review {

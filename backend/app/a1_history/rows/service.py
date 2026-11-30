@@ -10,7 +10,7 @@ from datetime import date
 from pathlib import Path
 
 from app.a0_reader.classify.service import classify_by_name
-from app.a0_reader.extract.service import extract_documents
+from app.a0_reader.extract.service import extract_documents, mark_reference_invoices
 from app.a1_history.arrival.service import apply_cargo
 from app.a1_history.crosscheck.ai_check import analyze as analyze_with_ai
 from app.a1_history.crosscheck.service import (
@@ -91,6 +91,14 @@ def _bl_label(rows: list[HistoryRow], bl: str) -> str:
     return f"{bl} {models[0]} 외" if models else bl
 
 
+def _save_reference_invoices(docs: list[ParsedDocument]) -> None:
+    """인보이스가 여러 장이면 패킹리스트와 번호가 같은 것만 CI로, 나머지는 참고 인보이스로 저장(HS 11/30)."""
+    for d in mark_reference_invoices(docs):
+        got = work_db.get_document(d.doc_id)
+        if got:
+            work_db.save_document(d, got[1], got[2])
+
+
 def process_upload(
     shipper_id: str,
     files: list[tuple[str, bytes]],
@@ -134,6 +142,7 @@ def process_upload(
 
     warnings: list[str] = []
     folder_docs = before + docs  # 같은 폴더 = 같은 선적 건
+    _save_reference_invoices(folder_docs)
     bls = {d.bl_no for d in folder_docs if d.bl_no}
     if len(bls) > 1:
         warnings.append(W_MULTI_BL)
@@ -702,6 +711,7 @@ def reread_shipment(shipper_id: str, folder_ids: list[str]) -> dict:
                 fresh.append(nd)
             extra = ids[len(new_docs) :]
             work_db_more.delete_documents(extra)
+    _save_reference_invoices(fresh)
     bl_no = bl_no or find_bl(fresh)
     for fid in folder_ids:
         if bl_no:

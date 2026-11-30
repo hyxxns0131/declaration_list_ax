@@ -3,6 +3,7 @@
 공개 함수: extract_file() — 파일 1개 → 서류 1개, extract_documents() — 엑셀 한 파일에 CI·PL 시트가 같이 있으면 서류 여러 개
 """
 
+import re
 import uuid
 from pathlib import Path
 
@@ -358,6 +359,43 @@ def _merge_part_sheet(main: ParsedDocument, extra: list) -> None:
                 setattr(m, f, getattr(ln, f))
 
 
+_PL_TOKEN = re.compile(r"(?<![A-Z])(PL|P/L|PACKING)(?![A-Z])")
+_INV_TOKEN = re.compile(r"(?<![A-Z])(INV|INVOICE|CI|C/I)(?![A-Z])")
+
+
+def _combined_name(filename: str) -> bool:
+    """파일 이름에 패킹리스트와 인보이스가 같이 적혀 있으면(예: '_PL&INV.xlsx') 한 시트에 둘 다 있는 서류."""
+    up = filename.upper()
+    return bool(_PL_TOKEN.search(up) and _INV_TOKEN.search(up))
+
+
+def _inv_key(v: str) -> str:
+    return re.sub(r"[^0-9A-Z]", "", (v or "").upper())
+
+
+def mark_reference_invoices(docs: list[ParsedDocument]) -> list[ParsedDocument]:
+    """한 선적 건에 인보이스가 여러 장이면, 패킹리스트와 인보이스 번호가 같은 것을 CI로 두고 나머지는
+    참고 인보이스(CI_REF)로 바꾼다(11/30 B사: 수출자 USD 인보이스 + 국내 원화 인보이스). 대조·가격에는 CI만 쓴다.
+    번호로 가를 수 없으면 바꾸지 않는다(추측 금지). 바뀐 서류만 돌려준다."""
+    cis = [d for d in docs if d.doc_type == "CI"]
+    pl_inv = {_inv_key(d.invoice_no) for d in docs if d.doc_type == "PL" and d.invoice_no}
+    if len(cis) < 2 or not pl_inv:
+        return []
+    keep = [d for d in cis if _inv_key(d.invoice_no) in pl_inv]
+    if not keep:
+        return []
+    changed = []
+    for d in cis:
+        if d in keep:
+            continue
+        d.doc_type = "CI_REF"
+        note = "참고 인보이스 — 패킹리스트와 인보이스 번호가 달라 대조·가격에 쓰지 않음"
+        if note not in d.warnings:
+            d.warnings.append(note)
+        changed.append(d)
+    return changed
+
+
 def extract_documents(
     path: Path,
     filename: str,
@@ -377,6 +415,24 @@ def extract_documents(
     kinds = [(name, grid, *_sheet_kind(name)) for name, grid in sheets]
     types = {t for _, _, t, part in kinds if t and not part}
     if not {"CI", "PL"} <= types:
+        if sheets and _combined_name(filename):
+            # 'PL&INV'처럼 한 시트에 인보이스·패킹리스트가 같이 있는 파일 → 같은 시트에서 CI와 PL을 하나씩(11/30 B사)
+            name, grid = sheets[0]
+            out_docs = []
+            for t in ("CI", "PL"):
+                doc = ParsedDocument(
+                    doc_id=uuid.uuid4().hex[:12],
+                    shipper_id=shipper_id,
+                    folder_id=folder_id,
+                    doc_type=t,  # type: ignore[arg-type]
+                    parser="excel",
+                )
+                out_docs.append(
+                    _extract_grid(
+                        doc, grid, "", path, f"{filename} [{name}]", mask_names or [], forced_type=t
+                    )
+                )
+            return out_docs
         return [extract_file(path, filename, shipper_id, folder_id, mask_names)]
     mask = mask_names or []
     out: dict[str, ParsedDocument] = {}
