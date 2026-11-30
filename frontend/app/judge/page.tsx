@@ -1,8 +1,10 @@
 "use client";
 // 탭 4. 재질·실적 판단 › 신고건 묶음 (DESIGN 5장). 부품 배치와 상태 연결만 한다 — 데이터는 judge·history API에서. 담당: LSY
+// 11/30 피드백 A안: 탭 5(품목사항 엑셀) 기능을 여기에도 둔다(신고용 ZIP·검토용 전체·같은 품목끼리·구글 시트). 탭 5는 PM 확인 전까지 그대로
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 
 import { AppliedRules } from "@/components/judge/AppliedRules";
+import { GoogleSheetButton, GoogleSheetNotice, ItemExportBar } from "@/components/judge/ItemExports";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import { DeclarationRowsTable } from "@/components/judge/DeclarationRowsTable";
 import { JudgeDetailPanel } from "@/components/judge/JudgeDetailPanel";
@@ -16,6 +18,7 @@ import { colors, font, space } from "@/components/ui/tokens";
 import { shippers as getShippers } from "@/lib/api/core";
 import { getHistory } from "@/lib/api/history";
 import { computeDeclarations, getDeclarations, rejudgeShipper } from "@/lib/api/judge";
+import type { GoogleSheetOut } from "@/lib/api/judge";
 import { fmtDate, shown } from "@/lib/format";
 import { T } from "@/lib/text/common";
 import { JUDGE } from "@/lib/text/judge";
@@ -50,6 +53,7 @@ export default function JudgePage() {
   // 행 체크박스는 '고르기'만 한다. 품목사항은 도구 줄의 별도 버튼으로 만든다(시연 피드백 11/27)
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [active, setActive] = useState<HistoryRow | null>(null);
+  const [gOut, setGOut] = useState<GoogleSheetOut | null>(null);
 
   useEffect(() => {
     getShippers()
@@ -179,13 +183,18 @@ export default function JudgePage() {
               </Button>
               <span style={{ color: colors.muted, fontSize: font.sm }}>{P.pickedCount(pickedIds.length)}</span>
             </div>
-            <ItemSheetButton
-              shipperId={shipperId}
-              selectedRowIds={pickedIds}
-              onCreated={() => setPicked(new Set())}
-              showReasons
-            />
+            <div style={{ display: "grid", gap: space.xs, justifyItems: "end" }}>
+              <ItemSheetButton
+                shipperId={shipperId}
+                selectedRowIds={pickedIds}
+                onCreated={() => setPicked(new Set())}
+                showReasons
+              />
+              {/* 탭 5 기능을 여기서도(피드백 11/30 A안) — 신고용 ZIP·검토용 전체·같은 품목끼리 */}
+              <ItemExportBar shipperId={shipperId} />
+            </div>
           </div>
+          {gOut && <GoogleSheetNotice out={gOut} />}
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead>
             <tr>
@@ -239,9 +248,19 @@ export default function JudgePage() {
                       ))}
                     </td>
                     <td style={td}>
-                      <Button small onClick={() => pickGroup(d)}>
-                        {P.pickGroup}
-                      </Button>
+                      <div style={{ display: "flex", gap: space.xs, flexWrap: "wrap" }}>
+                        <Button small onClick={() => pickGroup(d)}>
+                          {P.pickGroup}
+                        </Button>
+                        <GoogleSheetButton
+                          shipperId={shipperId}
+                          declarationId={d.declaration_id}
+                          onResult={(out, e) => {
+                            setGOut(out);
+                            if (e) setError(e);
+                          }}
+                        />
+                      </div>
                     </td>
                   </tr>
                   {isOpen && (
