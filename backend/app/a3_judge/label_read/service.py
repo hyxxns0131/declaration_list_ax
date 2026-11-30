@@ -10,8 +10,10 @@ from pydantic import BaseModel
 from pydantic import Field as PField
 
 from app.a3_judge.label_read.fields import LabelFields, label_score, parse_fields
+from app.a3_judge.label_read.material_map import MaterialMap, map_label_materials
 from app.a3_judge.label_read.media import extract_media
 from app.a3_judge.label_read.ocr import read_lines
+from app.a3_judge.material.codes import load_aliases, load_known_names
 from app.a3_judge.model_docs import service as model_docs
 
 LABEL_KINDS = (
@@ -25,6 +27,7 @@ class LabelResult(BaseModel):
     ok: bool = False
     reason: str = ""
     fields: LabelFields | None = None
+    materials: MaterialMap | None = None  # 재질 칸 → 재질 코드명(맞춘 것·못 맞춘 것)
     source: str = ""  # 어느 파일(가린 이름)에서 읽었는지
     notes: list[str] = PField(default_factory=list)
 
@@ -76,4 +79,11 @@ def read_model_label(shipper_id: str, model: str) -> LabelResult:
     fields = parse_fields(lines, expect_model=model)
     if not fields.model_confirmed:
         notes.append(f"라벨 글자에서 모델 {model}을(를) 찾지 못함 — 다른 모델 라벨인지 확인")
-    return LabelResult(ok=True, fields=fields, source=shown.get(src, ""), notes=notes)
+    mats = map_label_materials(fields.material, load_known_names(), load_aliases())
+    if fields.material and mats.unknown:
+        notes.append(
+            f"재질 코드명으로 못 맞춘 표기: {', '.join(mats.unknown)} → 확인 필요(AI 후보 대상)"
+        )
+    return LabelResult(
+        ok=True, fields=fields, materials=mats, source=shown.get(src, ""), notes=notes
+    )
