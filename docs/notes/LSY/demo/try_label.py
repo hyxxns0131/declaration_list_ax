@@ -18,7 +18,9 @@ os.chdir(BACKEND)
 sys.path.insert(0, str(BACKEND))
 
 from app.a3_judge.label_read.fields import parse_fields  # noqa: E402
+from app.a3_judge.label_read.material_map import map_label_materials  # noqa: E402
 from app.a3_judge.label_read.service import read_label_lines  # noqa: E402
+from app.a3_judge.material.codes import load_aliases, load_known_names  # noqa: E402
 
 
 def main() -> None:
@@ -52,6 +54,14 @@ def main() -> None:
         ("제조국", f.origin),
     ):
         print(f"{label}: {value or '(못 찾음)'}")
+    known = load_known_names()
+    if not known:
+        print("재질 코드명 목록을 못 읽음(Supabase 연결 확인) — 재질 맞추기 건너뜀")
+    else:
+        m = map_label_materials(f.material, known, load_aliases())
+        for term in m.terms:
+            print(f"  재질 '{term.raw}' → {term.code_name or '(못 맞춤)'}  [{term.how}]")
+        print("재질 칸에 쓸 코드명:", ", ".join(m.code_names) or "없음")
     print(
         "모델 확인:",
         "라벨 글자에서 찾음" if f.model_confirmed else f"라벨 글자에서 {model} 못 찾음",
