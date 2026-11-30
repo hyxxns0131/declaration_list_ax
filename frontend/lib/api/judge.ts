@@ -85,6 +85,40 @@ export async function downloadItemReview(
   saveBlob(await apiBlob(`/judge/item-sheet/review${q}`), filename);
 }
 
+export interface LabelTerm {
+  raw: string;
+  code_name: string;
+  how: string;
+}
+export interface StoredLabel {
+  model: string;
+  model_confirmed: boolean;
+  material_text: string;
+  code_names: string[];
+  unknown: string[];
+  terms: LabelTerm[];
+  source: string;
+  read_at: string;
+  notes: string[];
+}
+export interface LabelView {
+  ok?: boolean;
+  reason?: string;
+  notes?: string[];
+  stored: StoredLabel | null;
+  maker?: string; // 저장하지 않는 값(읽은 그때만)
+  dropped?: number;
+  material_now: string;
+  label_warning: string;
+  maker_doc: string;
+}
+
+/** 저장된 라벨 읽기 결과(재질 관련 값만) */
+export const getLabel = (rowId: string) => api<LabelView>(`/judge/${encodeURIComponent(rowId)}/label`);
+/** [라벨 읽기]: 서버가 모델 폴더 라벨을 읽음(OCR은 Windows PC만). 원본·OCR 글자는 오지 않음 */
+export const readLabel = (rowId: string) =>
+  api<LabelView>(`/judge/${encodeURIComponent(rowId)}/label/read`, { method: "POST" });
+
 /** 모델 자료 목록(드라이브 읽기만). 드라이브가 연결되지 않았으면 ok=false + 이유 */
 export const getModelDocs = (rowId: string) =>
   api<ModelDocs>(`/judge/${encodeURIComponent(rowId)}/model-docs`);

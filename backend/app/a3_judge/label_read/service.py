@@ -87,3 +87,33 @@ def read_model_label(shipper_id: str, model: str) -> LabelResult:
     return LabelResult(
         ok=True, fields=fields, materials=mats, source=shown.get(src, ""), notes=notes
     )
+
+
+def read_and_store(shipper_id: str, model: str) -> dict:
+    """[라벨 읽기] 버튼: 읽고 → 재질 관련 값만 저장 → 화면용 결과(제조자는 저장하지 않고 이번 응답에만)."""
+    from app.a3_judge.label_read.store import StoredLabel, save
+
+    res = read_model_label(shipper_id, model)
+    if not res.ok or not res.fields:
+        return {"ok": False, "reason": res.reason, "notes": res.notes}
+    mats = res.materials or MaterialMap()
+    stored = save(
+        shipper_id,
+        StoredLabel(
+            model=model,
+            model_confirmed=res.fields.model_confirmed,
+            material_text=res.fields.material,
+            code_names=mats.code_names,
+            unknown=mats.unknown,
+            terms=[t.model_dump() for t in mats.terms],
+            source=res.source,
+            notes=res.notes,
+        ),
+    )
+    return {
+        "ok": True,
+        "stored": stored.model_dump(),
+        # 저장하지 않는 값(이번 화면에만): 제조자 — 서류 제조사와 비교 표시용
+        "maker": res.fields.maker,
+        "dropped": res.fields.dropped,
+    }

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
+import { LabelReadBox } from "@/components/judge/LabelReadBox";
 import { getJudge, getModelDocs } from "@/lib/api/judge";
 import { fmtDate, shown } from "@/lib/format";
 import { JUDGE } from "@/lib/text/judge";
@@ -67,7 +68,17 @@ function ModelDocsList({ rowId }: { rowId: string }) {
   );
 }
 
-function MaterialCards({ detail, rowId }: { detail: JudgeDetail; rowId: string }) {
+function MaterialCards({
+  detail,
+  rowId,
+  model,
+  onChanged,
+}: {
+  detail: JudgeDetail;
+  rowId: string;
+  model: string;
+  onChanged: () => void;
+}) {
   const ev = detail.material?.evidence ?? [];
   const order = detail.material?.order?.length ? detail.material.order : DEFAULT_ORDER;
   const used = ev.find((e) => e.source !== "RULE" && e.source !== "PHOTO" && e.source !== "LABEL")?.source;
@@ -114,6 +125,7 @@ function MaterialCards({ detail, rowId }: { detail: JudgeDetail; rowId: string }
               )}
               {src === "PHOTO" && <p style={{ margin: `${space.xs}px 0 0`, color: colors.muted }}>{D.photoNote}</p>}
               {src === "PHOTO" && <ModelDocsList rowId={rowId} />}
+              {src === "PHOTO" && <LabelReadBox rowId={rowId} model={model} onChanged={onChanged} />}
             </section>
           );
         })}
@@ -231,7 +243,12 @@ export function JudgeDetailPanel({ row, onClose }: { row: HistoryRow; onClose: (
       {detail === null && error === null && <Skeleton lines={4} />}
       {detail && (
         <div style={{ display: "grid", gap: space.md }}>
-          <MaterialCards detail={detail} rowId={row.row_id} />
+          <MaterialCards
+            detail={detail}
+            rowId={row.row_id}
+            model={row.model}
+            onChanged={() => getJudge(row.row_id).then(setDetail).catch(setError)}
+          />
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: space.md }}>
             <FactoryCard detail={detail} />
             <RecordCard detail={detail} />

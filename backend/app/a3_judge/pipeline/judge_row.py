@@ -218,11 +218,17 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
 
 def _label_check(row: HistoryRow, ctx: JudgeContext) -> None:
     """라벨 재질이 지금 재질 칸과 다르면 비고 한 줄(값은 안 바꿈, material/label_diff.py)."""
+    terms = label_terms_from(ctx.docs_for(row))
+    if not terms and row.model:
+        # 탭 4 [라벨 읽기]로 저장해 둔 라벨 재질(label_read/store.py, 재질 관련 값만)
+        from app.a3_judge.label_read.material_map import split_label_materials, tidy
+        from app.a3_judge.label_read.store import load
+
+        saved = load(row.shipper_id, row.model)
+        if saved and saved.material_text:
+            terms = [tidy(t) for t in split_label_materials(saved.material_text)]
     msg = label_warning(
-        material_list(row.text(C_MATERIAL)),
-        label_terms_from(ctx.docs_for(row)),
-        ctx.aliases,
-        ctx.known_materials,
+        material_list(row.text(C_MATERIAL)), terms, ctx.aliases, ctx.known_materials
     )
     row.set_note(TAG_LABEL, msg)
 
