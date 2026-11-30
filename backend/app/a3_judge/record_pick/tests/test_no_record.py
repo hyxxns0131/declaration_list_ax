@@ -22,6 +22,6 @@ def test_spec_and_color():
         "재질 구분이 달라 건너뛴 실적: R → "
     )
     assert (
-        no_record.color_mismatch("R", "흰색")
-        == "R실적과 현품(흰색)의 색상이 달라 추가 정밀검사 필요"
+        no_record.color_mismatch("R", "그릇 외부")
+        == "R실적과 그릇 외부 부분의 색상이 달라 추가 정밀검사 필요"  # RULES 11-8 문구
     )
