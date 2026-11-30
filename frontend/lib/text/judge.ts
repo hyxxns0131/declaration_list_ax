@@ -58,6 +58,7 @@ export const JUDGE = {
     docsTitle: "모델 자료(드라이브)",
     docsCount: (n: number) => `파일 ${n}개`,
     docsOpen: "목록 보기",
+    sourceViewOnly: "보기만 합니다. 재질 칸은 바뀌지 않습니다.",
     label: {
       title: "라벨 읽기",
       read: "라벨 읽기",
