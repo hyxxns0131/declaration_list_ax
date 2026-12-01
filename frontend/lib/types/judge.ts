@@ -18,6 +18,11 @@ export interface RecordCandidate {
   expires_on: string | null;
   expired: boolean;
   fits: boolean;
+  // 근거 패널용(11/26 백엔드 [개선]): 검사별 통과 여부·빠진 재질·상태·제외 이유
+  checks?: Record<string, boolean>;
+  missing_materials?: string[];
+  status?: "선택" | "후보" | "제외";
+  reason?: string;
 }
 
 export interface JudgeDetail {
@@ -25,9 +30,15 @@ export interface JudgeDetail {
   model: string;
   is_part: boolean;
   locked?: boolean;
-  material?: { candidates: string[]; evidence: Evidence[] };
-  maker?: { candidates: FactoryCandidate[]; notes: string[]; address: string };
-  record?: { candidates: RecordCandidate[] };
+  material?: { candidates: string[]; evidence: Evidence[]; order?: string[] };
+  maker?: {
+    candidates: FactoryCandidate[];
+    notes: string[];
+    address: string;
+    /** 고르는 기준(12/01): 주소 일치 최소값·2등과의 차이, 이 화주의 '과거 신고 코드 우선' */
+    rule?: { min_score: number; min_gap: number; prefer_past: boolean };
+  };
+  record?: { candidates: RecordCandidate[]; basis_date?: string; factory?: { code: string; basis: string } };
   past_row_id?: string | null;
 }
 
@@ -66,4 +77,18 @@ export interface ItemBulkOut {
   filename: string;
   included: { declaration_id: string; number: number; filename: string; rows: number; warnings: string[] }[];
   excluded: { declaration_id: string; number: number; reasons: string[] }[];
+}
+
+// 모델 자료(드라이브 서류 접수/{화주}/현품사진 및 한글표시 사항/{모델명}) — 읽기만 (11/27)
+export interface ModelDocFile {
+  id: string;
+  name: string;
+  kind: "excel" | "import_decl" | "test_report" | "json" | "image" | "precise" | "folder" | "other";
+}
+
+export interface ModelDocs {
+  ok: boolean;
+  reason: string;
+  path: string;
+  files: ModelDocFile[];
 }

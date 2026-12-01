@@ -14,7 +14,14 @@ from pydantic import BaseModel
 from pydantic import Field as PField
 
 from app.a2_registry.records.service import expires_on, format_record_cell, is_expired, to_date
+from app.a3_judge.color.check import (  # noqa: F401 (color_words: 예전 이름 유지)
+    check_record,
+    color_words,
+)
+from app.a3_judge.record_pick import no_record
 from app.a3_judge.record_pick.eligibility import covers_materials, covers_product, factory_match
+from app.a3_judge.record_pick.spec_filter import spec_ok as spec_fits
+from app.a3_judge.record_pick.spec_filter import split_by_spec
 from app.core.schema.record import Record
 
 
@@ -28,14 +35,9 @@ class RecordChoice(BaseModel):
     basis_date: str = ""  # 유효기간을 비교한 기준일(신고일, 없으면 오늘) — 화면에 "○월 ○일 기준"
 
 
-def _color_ok(rec: Record, color: str) -> bool | None:
-    """None = 비교 불가(검체 색 기록 없음 또는 현품 색 없음)."""
-    if not color:
-        return None
-    colors = {s.color.strip() for s in rec.sample_parts if s.color.strip()}
-    if not colors:
-        return None
-    return color.strip() in colors
+def _color_ok(rec: Record, color: str, outer: str = "") -> bool | None:
+    """True 같은 색 · False 확실히 다른 색 · None 확인 필요. 부위별 비교는 color/check.py."""
+    return check_record(rec, color, outer).ok
 
 
 def _reason(
@@ -81,6 +83,7 @@ def choose_record(
     same_spec: bool = True,
     color: str = "",
     color_check: bool = False,
+    outer_color: str = "",
 ) -> RecordChoice:
     out = RecordChoice(basis_date=on.isoformat())
     pool: list[tuple[Record, str]] = []
@@ -91,7 +94,7 @@ def choose_record(
         mats_ok = covers_materials(materials, r)
         name_ok = covers_product(name_ko, r)
         fits = bool(how) and mats_ok and name_ok
-        spec_ok = not (same_spec and spec and r.spec_class and r.spec_class != spec)
+        spec_ok = spec_fits(r.spec_class, spec, same_spec)
         checks = {
             "공장": bool(how),
             "품명": name_ok,
@@ -99,6 +102,18 @@ def choose_record(
             "재질 구분": spec_ok,
             "기간": bool(approved) and not expired,
         }
+        cc = check_record(r, color, outer_color) if color_check else None
+        color_bad = bool(cc and cc.ok is False)
+        if color_check:
+            checks["색상"] = not color_bad
+        reason = _reason(checks, materials, r, approved, on)
+        if cc and color_bad:
+            why = "; ".join(
+                f"{', '.join(p for p in s.parts if p) or '검체'} {', '.join(s.sample_colors)} ↔ 현품 {s.product_color or '-'}"
+                for s in cc.sides
+                if s.verdict == "different"
+            )
+            reason = " / ".join(x for x in (reason, f"색상 다름({why})") if x)
         out.candidates.append(
             {
                 "record_no": r.record_no,
@@ -113,7 +128,7 @@ def choose_record(
                 "checks": checks,
                 "missing_materials": sorted(set(materials) - set(r.materials)),
                 "status": "후보",
-                "reason": _reason(checks, materials, r, approved, on),
+                "reason": reason,
             }
         )
         if fits and not expired and approved:
@@ -130,15 +145,15 @@ def choose_record(
 
     notes: list[str] = []
     if same_spec and spec:
-        kept = [(r, h) for r, h in pool if not r.spec_class or r.spec_class == spec]
-        skipped = [r.record_no for r, _ in pool if r.spec_class and r.spec_class != spec]
+        kept, skipped_pairs, no_spec = split_by_spec(pool, spec, lambda x: x[0].spec_class)
+        skipped = [r.record_no for r, _ in skipped_pairs]
         if skipped:
             notes.append(f"재질 구분이 달라 건너뛴 실적: {', '.join(skipped)}")
-        if any(not r.spec_class for r, _ in kept):
+        if no_spec:
             notes.append("실적 쪽 재질 구분 기록 없음 → 같은 구분인지 확인 필요")
         if pool and not kept:
             out.precise_needed, out.need_check = True, True
-            out.note = " / ".join(notes) + " → 같은 재질 구분의 유효한 실적 없음 → 정밀검사 대상"
+            out.note = no_record.spec_mismatch(notes)
             _mark(out)
             return out
         pool = kept
@@ -148,13 +163,11 @@ def choose_record(
         out.precise_needed, out.need_check = True, True
         if expired_fit:
             last = max(expired_fit, key=lambda c: c["approved_on"] or "")
-            out.note = (
-                f"실적 만료 ({last['record_no']}, {(last['expires_on'] or '').replace('-', '.')}) "
-                "→ 정밀검사 신청 대상"
+            out.note = no_record.expired(
+                last["record_no"], (last["expires_on"] or "").replace("-", ".")
             )
         else:
-            who = factory_code or "주소 기준"
-            out.note = f"이 공장({who})에서 이 재질을 모두 포함하는 유효한 정밀검사 실적 없음 → 정밀검사 대상"
+            out.note = no_record.no_valid_record(factory_code)
         _mark(out)
         return out
 
@@ -166,11 +179,13 @@ def choose_record(
         fails = []
         chosen = None
         for r, h in ordered:
-            ok = _color_ok(r, color)
+            ok = _color_ok(r, color, outer_color)
             if ok is not False:
                 chosen = (r, h)
                 if ok is None:
-                    notes.append("색상 확인 필요(검체 색 또는 현품 색 기록 없음)")
+                    notes.append(
+                        "색상 확인 필요(색 기록이 없거나 사전에 없는 색 이름 — 담당자가 같은 색인지 확인)"
+                    )
                 break
             fails.append(r.record_no)
         if chosen:
@@ -179,7 +194,8 @@ def choose_record(
                 notes.append(f"색상이 안 맞아 건너뛴 실적: {', '.join(fails)}")
         else:
             out.precise_needed, out.need_check = True, True
-            out.note = f"{best.record_no}실적과 현품({color})의 색상이 달라 추가 정밀검사 필요"
+            parts = check_record(best, color, outer_color).different_parts()
+            out.note = no_record.color_mismatch(best.record_no, parts or color)
             _mark(out)
             return out
 

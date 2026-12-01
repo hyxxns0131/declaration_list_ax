@@ -16,8 +16,11 @@ NAME_TOKENS: list[tuple[DocType, tuple[str, ...]]] = [
         ("수입신고필증", "신고필증", "수입신고서", "importdeclaration", "importpermit"),
     ),
     ("INTAKE_LIST", ("입고", "intake")),
-    ("CO", ("co", "origin", "원산지", "certificateoforigin")),
-    ("BL", ("bl", "billoflading", "선하증권")),
+    (
+        "CO",
+        ("co", "origin", "원산지", "certificateoforigin", "fta"),
+    ),  # FTA 원산지증명서(초안) 포함(HS 11/27)
+    ("BL", ("bl", "hbl", "mbl", "billoflading", "선하증권", "seawaybill", "waybill")),
     ("PL", ("pl", "packing", "packinglist", "패킹", "포장명세서")),
     ("CI", ("ci", "invoice", "commercialinvoice", "인보이스")),
     ("TEST_REPORT", ("시험성적서", "검사성적서", "testreport")),
@@ -34,6 +37,9 @@ TITLE_WORDS: list[tuple[DocType, str]] = [
     ("CI", "commercialinvoice"),
     ("CI", "invoice"),
 ]
+
+# 포워더 하우스·마스터 B/L 파일 이름: 'ABCD1234567HB.pdf'처럼 번호 뒤에 HB·MB (실제 A기업 선적서류 4건, HS 11/28)
+HOUSE_BL_NAME = re.compile(r"\d{5,}\s*[-_]?\s*(HB|MB|HBL|MBL)$", re.I)
 
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".heic", ".webp"}
 
@@ -53,6 +59,8 @@ def classify_by_name(filename: str) -> DocType | None:
         return "LABEL" if any(k in norm(stem) for k in ("라벨", "label", "한글표시")) else "PHOTO"
     # 'B/L', 'B-L', 'C/O' 같은 표기를 한 조각으로
     stem = re.sub(r"(?<![A-Za-z])([BbCc])\s*[/\-_.]\s*([LlOo])(?![A-Za-z])", r"\1\2", stem)
+    if HOUSE_BL_NAME.search(stem.strip()):
+        return "BL"
     toks = _tokens(stem)
     joined = norm(stem)
     for doc_type, keys in NAME_TOKENS:
@@ -87,7 +95,9 @@ def classify_shipping_name(filename: str) -> DocType | None:
     return got if got in SHIPPING_TYPES else None
 
 
-def classify_with_ai(filename: str, head_text: str, mask_names: list[str]) -> DocType | None:
+def classify_with_ai(
+    filename: str, head_text: str, mask_names: list[str], images: list[bytes] | None = None
+) -> DocType | None:
     """파일 이름 → 본문 키워드로도 모를 때만. 끝까지 모르면 None(호출한 쪽이 '서류 종류 확인 필요')."""
     from typing import Literal
 
@@ -104,9 +114,10 @@ def classify_with_ai(filename: str, head_text: str, mask_names: list[str]) -> Do
     out = call_structured(
         "a0_reader/classify_doc",
         2,
-        {"filename": filename, "head_text": head_text[:1500]},
+        {"filename": filename, "head_text": head_text[:1500], "has_images": bool(images)},
         _Out,
         mask_names=mask_names,
+        images=images,  # 글자 없는 스캔본: 화주명을 가린 첫 쪽 PNG(HS 결정 11/26)
     )
     if out is None or out.doc_type == "UNKNOWN":
         return None

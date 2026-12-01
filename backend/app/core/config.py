@@ -42,6 +42,32 @@ class Settings(BaseSettings):
     google_credentials_file: str = "credentials.json"
     google_token_file: str = "token.json"
     drive_inbox_folder_id: str = ""
+    drive_law_folder_id: str = ""
+    # OAuth 데스크톱 앱 클라이언트를 .env에서 읽는다(credentials.json 파일 대신, 값이 있으면 우선)
+    google_client_type: str = "installed"
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    google_auth_uri: str = "https://accounts.google.com/o/oauth2/auth"
+    google_token_uri: str = "https://oauth2.googleapis.com/token"
+    google_redirect_uri: str = "http://localhost:8080/"
+    # 구글 시트 ID (공유본만. 운영용 ID 금지)
+    spreadsheet_id: str = ""  # 검역 이력 (공유본)
+    item_spreadsheet_id: str = ""  # 품목사항 (공유본)
+    # '선적서류 공유' 폴더. 비우면 이름으로 찾는다(검역 리스트 ① 드라이브에서 고르기, 공유 드라이브 지도 11/28)
+    drive_shipping_folder_id: str = ""
+    # 프로그램이 드라이브에 새로 만드는 폴더·파일·시트 이름 앞 글자(HS 요청 12/01: 기존 자료와 구별).
+    # 이미 있는 폴더(접두어 없이 예전에 만든 것)는 찾아서 그대로 쓰고 이름을 바꾸지 않는다
+    drive_new_name_prefix: str = "(AX 연습용) "
+    # 검역 리스트 ① [DB에서 고르기](Supabase samc_files의 선적서류 가져오기). 같은 선적서류가 구글 드라이브에도 있어
+    # 두 번 들어오므로 기본 꺼짐(HS 결정 11/30). /reader/db/* 가져오기만 막는다 — 화주명 목록·재질 코드·법령·
+    # samc_* 이력 읽기 등 다른 Supabase 읽기는 그대로 쓴다.
+    reader_db_import_enabled: bool = False
+    # 쓰기용 연습 드라이브(11/30 LSY): 기존 공유 드라이브는 읽기 전용(프로그램 계정 뷰어). 폴더 만들기·업로드 사본·
+    # 처리완료 이동·품목사항 시트는 이 폴더 안에서만. 비우면 드라이브에 쓰지 않는다(읽기는 그대로)
+    drive_write_folder_id: str = ""
+    item_sheet_folder_id: str = (
+        ""  # 품목사항 구글 시트를 만들 폴더(연습용 드라이브 안). 비우면 drive_write_folder_id
+    )
     gmail_sender: str = ""
     alert_email_to: str = ""
 

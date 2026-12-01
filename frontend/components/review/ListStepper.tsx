@@ -1,5 +1,5 @@
 "use client";
-// 검역 리스트 탭 단계 표시줄 (헤더 바로 아래, 세 화면 공통): ① 서류 올리기·추출 → ② 서류 대조·검수 → ③ 완성된 검역 리스트.
+// 검역 리스트 탭 단계 표시줄 (헤더 바로 아래, 세 화면 공통): ① 서류 올리기·추출 → ② 완성된 검역 리스트(서류끼리 다른 칸은 여기서 고른다, HS 12/01).
 // 순서·경로는 lib/nav.ts의 list 탭 side, 완료 판단은 GET /history/steps(화주별). 원을 누르면 그 화면으로(막지 않음).
 // 담당: KHS (검역 리스트 탭 0단계, HS 요청 11/26)
 import Link from "next/link";
@@ -12,7 +12,7 @@ import { useShipper } from "@/lib/hooks/useShipper";
 import { TABS, isSideActive } from "@/lib/nav";
 
 const GREY = "#c7ced9";
-const KEYS = ["upload", "review", "list"] as const;
+const KEYS = ["upload", "list"] as const; // ② 서류 대조·검수 단계는 없앰(HS 요청 12/01)
 
 export function ListStepper() {
   const pathname = usePathname();
@@ -27,7 +27,7 @@ export function ListStepper() {
     <nav aria-label="검역 리스트 단계" className="list-stepper" style={{ margin: `${space.xs}px 0 ${space.md}px` }}>
       <style>{`
         .list-stepper .ring { animation: stepGlow 1.6s ease-out 1; }
-        @keyframes stepGlow { from { box-shadow: 0 0 0 0 rgba(37,99,201,.45); } to { box-shadow: 0 0 0 12px rgba(37,99,201,0); } }
+        @keyframes stepGlow { from { box-shadow: 0 0 0 0 rgba(58,155,232,.45); } to { box-shadow: 0 0 0 12px rgba(58,155,232,0); } }
         @media (prefers-reduced-motion: reduce) { .list-stepper .ring { animation: none; } }
         .list-stepper a:focus-visible { outline: 2px solid ${LIST_BLUE}; outline-offset: 3px; border-radius: 999px; }
         @media (max-width: 760px) { .list-stepper .name, .list-stepper .left { display: none; } .list-stepper .current-name { display: block !important; } }
@@ -119,8 +119,8 @@ export function SideStepMark({ step }: { step: number }) {
         fontWeight: 800,
         display: "inline-grid",
         placeItems: "center",
-        background: info.done ? "rgba(255,255,255,0.9)" : "rgba(255,255,255,0.22)",
-        color: info.done ? LIST_BLUE : "#fff",
+        background: info.done ? colors.okSoft : colors.pillWarnSoft,
+        color: info.done ? colors.ok : colors.pillWarnText,
         fontVariantNumeric: "tabular-nums",
       }}
     >

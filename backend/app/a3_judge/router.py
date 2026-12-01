@@ -1,28 +1,40 @@
 """영역 라우터 (판단·신고건·품목사항). 담당: LSY
 
 GET  /judge/{row_id}                  재질·실적·제조사 판단 근거와 후보 (DESIGN 5장 JudgeEvidence)
+POST /judge/rejudge?shipper_id=       기업 설정 바꾼 뒤 재질·제조사·실적 다시 판단(확정 값 유지) — 11/28
 POST /judge/declarations?shipper_id=  신고건 나누기 계산(저장하고 돌려준다)
 GET  /judge/declarations?shipper_id=  저장된 신고건
 POST /judge/item-sheet/preview        고른 행 → 한 신고건인지 + 품목사항 미리보기
 POST /judge/item-sheet                품목사항 엑셀 생성 → file_id
 GET  /judge/item-sheet/{file_id}      엑셀 다운로드
 GET  /judge/item-sheet-groups?shipper_id=&group_by=   같은 품목끼리 묶음 (재질·제조업소·품목·실적번호) — HS 요청 11/26
-POST /judge/item-sheet/bulk           전체 / 고른 신고건 / 고른 묶음 → ZIP(신고건마다 xlsx + 합본 + 제외됨.txt) file_id
+GET  /judge/item-sheet/review?shipper_id=&declaration_ids=  검토용 전체 엑셀 1개(신고건 사이 빈 행, 막힌 건 포함) — 시연 피드백 11/27
+POST /judge/item-sheet/bulk           전체 / 고른 신고건 / 고른 묶음 → ZIP(신고건마다 xlsx + 검토용 전체 + 제외됨.txt) file_id
 GET  /judge/item-sheet/bulk/{file_id} ZIP 다운로드
+POST /judge/item-sheet/google?shipper_id=&declaration_id=  신고건 1건 → 결과물 드라이브 구글 시트(같은 신고건은 덮어씀, 엑셀 받을 때 자동 12/01)
+POST /judge/item-sheet/google-bulk     신고용 ZIP의 신고건들 → 구글 시트(덮어씀)
+GET  /judge/{row_id}/label · POST /judge/{row_id}/label/read  라벨 읽기(재질 관련 값만 저장, 11/30)
+POST /judge/history-sheet/sync?shipper_id=  검역이력 → 결과물 드라이브 구글 시트(화주별 1개, 한 방향, 12/01)
+GET  /judge/label-memory?shipper_id= · POST /judge/label-term/suggest · POST /judge/label-memory · DELETE /judge/label-memory  라벨 못 맞춘 표기: 전에 고른 값·AI 후보(누를 때만)·기억(추천만, 12/01)
+GET  /judge/{row_id}/source?source=&ref=  재질 근거 카드 [자세히]: 근거 1건 원래 값(읽기만, 11/30)
+GET  /judge/{row_id}/model-docs       모델 자료(현품사진·라벨 엑셀·수입신고서.json) 목록 — 가린 이름·종류만, 원본 내려받기 없음(11/30)
 """
 
+from urllib.parse import quote
+
 from fastapi import APIRouter
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from app.a3_judge.grouping.service import recompute
 from app.a3_judge.item_sheet import bulk as item_bulk
 from app.a3_judge.item_sheet import service as item_sheet
+from app.a3_judge.model_docs import service as model_docs
 from app.a3_judge.pipeline.service import judge_detail
 from app.core.errors import AppError
 from app.core.schema.declaration import Declaration
 from app.core.storage import work_db, work_db_more
 
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 router = APIRouter(prefix="/judge", tags=["judge"])
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 ZIP = "application/zip"
@@ -39,9 +51,63 @@ class BulkIn(BaseModel):
     groups: list[str] | None = None
 
 
+@router.post("/item-sheet/google")
+def item_sheet_google(shipper_id: str, declaration_id: str) -> dict:
+    """신고건 1건 → 결과물 드라이브 구글 시트(같은 신고건은 덮어씀). 엑셀을 받을 때 화면이 뒤에서 부른다(12/01).
+    로그인·폴더가 없거나 실패하면 이유만 돌려준다(엑셀 받기는 막지 않음)."""
+    from app.a3_judge.item_sheet.google_sheet import create_item_sheet
+
+    try:
+        return create_item_sheet(shipper_id, declaration_id)
+    except AppError as e:
+        return {"ok": False, "reason": e.message}
+
+
+class GoogleBulkIn(BaseModel):
+    shipper_id: str
+    declaration_ids: list[str]
+
+
+@router.post("/item-sheet/google-bulk")
+def item_sheet_google_bulk(body: GoogleBulkIn) -> dict:
+    """신고용 ZIP을 받을 때: 들어간 신고건마다 구글 시트(덮어쓰기). 하나가 실패해도 나머지는 계속."""
+    from app.a3_judge.item_sheet.google_sheet import create_item_sheets
+
+    return create_item_sheets(body.shipper_id, body.declaration_ids)
+
+
+@router.post("/history-sheet/sync")
+def history_sheet_sync(shipper_id: str) -> dict:
+    """탭 5 최종 수정 뒤 버튼 없이 부른다(화면이 몇 초 모아서). 실패해도 로컬 값은 그대로, 이유만 돌려준다."""
+    from app.a3_judge.history_sheet.service import sync
+
+    try:
+        return sync(shipper_id)
+    except AppError as e:
+        return {"ok": False, "reason": e.message}
+
+
+@router.post("/rejudge")
+def rejudge(shipper_id: str, only_if_changed: bool = False) -> dict:
+    """기업 설정(재질 근거 순서 등)을 바꾼 뒤 재질·제조사·실적 다시 판단 + 신고건 다시 묶기. 확정 값·승인 행 유지.
+    설정 저장(기능 4)이 판단을 다시 부르지 않아서 탭 4에서 누른다(11/28)."""
+    from app.a1_history.rows.service import rejudge as rows_rejudge
+    from app.a3_judge.pipeline import freshness
+
+    # 탭 4를 열 때: 행·등록·설정·라벨·날짜가 지난 판단 뒤와 같으면 건너뜀(12/01, 400행 약 2초 → 바로)
+    if only_if_changed and freshness.unchanged(shipper_id):
+        return {"rejudged": 0, "skipped": True}
+    n = rows_rejudge(shipper_id)
+    freshness.remember(shipper_id)
+    return {"rejudged": n}
+
+
 @router.post("/declarations")
 def declarations(shipper_id: str) -> list[Declaration]:
-    return recompute(shipper_id)
+    # 자동 묶기 + 담당자가 정한 신고건(KHS ③)을 함께 — 자동만 부르면 수동 조정이 화면에서 사라졌다(12/01)
+    from app.a1_history.groups.service import recompute as with_manual
+
+    return with_manual(shipper_id)
 
 
 @router.get("/declarations")
@@ -69,6 +135,19 @@ def item_sheet_bulk(body: BulkIn) -> dict:
     return item_bulk.export(body.shipper_id, body.declaration_ids, body.group_by, body.groups)
 
 
+@router.get("/item-sheet/review")
+def item_sheet_review(shipper_id: str, declaration_ids: str = "") -> Response:
+    """검토용 전체 엑셀 1개(시트 1장, 신고건 사이 빈 행, 막힌 건도 이유와 함께). 신고용이 아님.
+    declaration_ids: 쉼표로 여러 개(비우면 전체)."""
+    ids = [x for x in declaration_ids.split(",") if x.strip()]
+    filename, data = item_bulk.review_export(shipper_id, ids or None)
+    return Response(
+        data,
+        media_type=XLSX_TYPE,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
+
+
 @router.get("/item-sheet/bulk/{file_id}")
 def item_sheet_bulk_download(file_id: str) -> FileResponse:
     filename, path = item_sheet.file_path(file_id)
@@ -79,6 +158,120 @@ def item_sheet_bulk_download(file_id: str) -> FileResponse:
 def item_sheet_download(file_id: str) -> FileResponse:
     filename, path = item_sheet.file_path(file_id)
     return FileResponse(path, filename=filename, media_type=XLSX)
+
+
+@router.get("/{row_id}/label")
+def row_label(row_id: str) -> dict:
+    """저장된 라벨 읽기 결과(재질 관련 값만) + 지금 재질 칸·서류 제조사. 없으면 stored=None."""
+    from app.a3_judge.label_read.store import load
+
+    row = work_db.get_row(row_id)
+    if not row:
+        raise AppError("not_found", "행이 없습니다.", 404)
+    saved = load(row.shipper_id, row.model)
+    return {"stored": saved.model_dump() if saved else None, **_label_context(row)}
+
+
+@router.post("/{row_id}/label/read")
+def row_label_read(row_id: str) -> dict:
+    """[라벨 읽기]: 모델 폴더 라벨을 서버 안에서 읽고(OCR은 Windows PC만) 재질 관련 값만 저장한 뒤 재판단.
+    원본·사진·OCR 전체 글자·화주 정보는 돌려주지 않는다. 제조자는 저장하지 않고 이번 응답에만."""
+    from app.a1_history.rows.service import rejudge as rows_rejudge
+    from app.a3_judge.label_read.service import read_and_store
+
+    row = work_db.get_row(row_id)
+    if not row:
+        raise AppError("not_found", "행이 없습니다.", 404)
+    out = read_and_store(row.shipper_id, row.model)
+    if out.get("ok"):
+        rows_rejudge(row.shipper_id, [row_id])  # 라벨 경고(비고) 다시 계산
+        row = work_db.get_row(row_id) or row
+    else:  # 읽기에 실패해도 전에 저장한 결과는 그대로 보여 준다
+        from app.a3_judge.label_read.store import load
+
+        saved = load(row.shipper_id, row.model)
+        out["stored"] = saved.model_dump() if saved else None
+    return {**out, **_label_context(row)}
+
+
+def _label_context(row) -> dict:
+    """화면 비교용: 지금 재질 칸, 라벨 경고(비고), 서류 제조사."""
+    from app.a3_judge.pipeline.judge_row import TAG_LABEL
+    from app.core.schema.history import C_MAKER, C_MATERIAL
+
+    note = row.text("비고")
+    warn = next((ln for ln in note.splitlines() if TAG_LABEL in ln), "")
+    return {
+        "material_now": row.text(C_MATERIAL),
+        "label_warning": warn,
+        "maker_doc": row.text(C_MAKER),
+    }
+
+
+@router.get("/{row_id}/model-docs")
+def row_model_docs(row_id: str) -> dict:
+    """그 행 모델의 자료 폴더(서류 접수/{화주}/현품사진 및 한글표시 사항/{모델명}) 파일 목록. 읽기만."""
+    row = work_db.get_row(row_id)
+    if not row:
+        raise AppError("not_found", "행이 없습니다.", 404)
+    return model_docs.find_model_docs(row.shipper_id, row.model)
+
+
+class TermIn(BaseModel):
+    shipper_id: str
+    term: str
+    use_ai: bool = False
+
+
+class MemoryIn(BaseModel):
+    shipper_id: str
+    term: str
+    code_name: str = ""
+
+
+@router.post("/label-term/suggest")
+def label_term_suggest(body: TermIn) -> dict:
+    """못 맞춘 라벨 표기 하나 → 후보(전에 고른 값, use_ai면 AI 후보). 재질 칸은 안 바꿈."""
+    from app.a3_judge.ai_material.candidates import suggest
+
+    return suggest(body.shipper_id, body.term.strip()[:60], body.use_ai)
+
+
+@router.get("/label-memory")
+def label_memory(shipper_id: str) -> list[dict]:
+    from app.a3_judge.ai_material.learn import memory_list
+
+    return memory_list(shipper_id)
+
+
+@router.post("/label-memory")
+def label_memory_save(body: MemoryIn) -> dict:
+    """담당자가 고른 짝을 기억(다음에 '전에 고른 값' 후보로만). 공식 코드명만 받는다."""
+    from app.a3_judge.ai_material.learn import remember
+    from app.a3_judge.material.codes import load_known_names
+
+    known = load_known_names()
+    if known and body.code_name not in known:
+        raise AppError("invalid_input", "공식 재질 코드명만 기억할 수 있습니다.")
+    remember(body.shipper_id, body.term, body.code_name)
+    return {"ok": True}
+
+
+@router.delete("/label-memory")
+def label_memory_forget(shipper_id: str, term: str) -> dict:
+    from app.a3_judge.ai_material.learn import forget
+
+    return {"ok": forget(shipper_id, term)}
+
+
+@router.get("/{row_id}/source")
+def row_source(row_id: str, source: str, ref: str = "") -> dict:
+    from app.a3_judge.source_detail.service import source_detail
+
+    row = work_db.get_row(row_id)
+    if not row:
+        raise AppError("not_found", "행이 없습니다.", 404)
+    return source_detail(row, source, ref)
 
 
 @router.get("/{row_id}")

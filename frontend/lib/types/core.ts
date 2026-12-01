@@ -65,6 +65,8 @@ export interface ConnRow {
   uses: string;
   configured: boolean;
   config_reason: string;
+  /** required(기본) / optional(지금 기능에서 안 씀) / later(나중에 연결) — 12/01 */
+  need?: "required" | "optional" | "later";
   last: ConnCheck | null;
   ai?: { in_use: boolean; model: string; models: AiModelOption[]; account_list: boolean };
 }

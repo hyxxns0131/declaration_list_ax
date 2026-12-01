@@ -1,5 +1,7 @@
 "use client";
-// 품목사항 만들기 (DESIGN 5장). props: shipperId, selectedRowIds → onCreated(fileId). AI 없음. 담당: LSY
+// 품목사항 만들기 (DESIGN 5장). props: shipperId, selectedRowIds, showReasons? → onCreated(fileId). AI 없음. 담당: LSY
+// showReasons: 한 신고건이 아니라 막혔을 때 이유를 버튼 아래에 바로 보여 준다(시연 피드백 11/27)
+import { DownloadIcon } from "@/components/judge/DownloadIcon";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
@@ -7,7 +9,7 @@ import { Modal } from "@/components/ui/Modal";
 import { ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { fmtDate } from "@/lib/format";
-import { createItemSheet, downloadItemSheet, previewItemSheet } from "@/lib/api/judge";
+import { createItemGoogleSheet, createItemSheet, downloadItemSheet, previewItemSheet } from "@/lib/api/judge";
 import { HOME } from "@/lib/text/home";
 import { JUDGE } from "@/lib/text/judge";
 import type { ItemSheetPreview } from "@/lib/types/judge";
@@ -19,11 +21,23 @@ export function ItemSheetButton({
   shipperId,
   selectedRowIds,
   onCreated,
+  showReasons = false,
+  lazy = false,
+  declarationId,
+  compact = false,
 }: {
   shipperId: string;
   selectedRowIds: string[];
   onCreated: (fileId: string) => void;
+  showReasons?: boolean;
+  /** true면 창을 열 때만 미리 검사(신고건이 많은 탭 5에서 한꺼번에 수십 번 부르지 않게, 12/01) */
+  lazy?: boolean;
+  /** 있으면 엑셀을 받은 뒤 같은 신고건 구글 시트도 뒤에서 만든다/덮어쓴다(팀·회사가 드라이브에서 확인, 12/01) */
+  declarationId?: string;
+  /** true면 표 칸 안의 작은 내려받기 아이콘 버튼(탭 5 최종 수정 표 첫 칸, 12/01) */
+  compact?: boolean;
 }) {
+  const [sheet, setSheet] = useState("");
   const [check, setCheck] = useState<ItemSheetPreview | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -33,7 +47,7 @@ export function ItemSheetButton({
   const key = selectedRowIds.join(",");
   useEffect(() => {
     setCheck(null);
-    if (!selectedRowIds.length) return;
+    if (!selectedRowIds.length || (lazy && !open)) return;
     let alive = true;
     previewItemSheet(selectedRowIds)
       .then((p) => alive && setCheck(p))
@@ -42,7 +56,7 @@ export function ItemSheetButton({
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, shipperId]);
+  }, [key, shipperId, lazy && open]);
 
   const disabled = !selectedRowIds.length || (check !== null && !check.ok);
   const title = !selectedRowIds.length ? T.noneSelected : check && !check.ok ? `${T.notOne}\n${check.reasons.join("\n")}` : "";
@@ -55,6 +69,12 @@ export function ItemSheetButton({
       await downloadItemSheet(out.file_id, out.filename);
       setDone(T.done(out.filename));
       onCreated(out.file_id);
+      if (declarationId) {
+        setSheet(JUDGE.itemSheetPage.sheetMaking);
+        createItemGoogleSheet(shipperId, declarationId)
+          .then((g) => setSheet(g.ok ? JUDGE.itemSheetPage.googleDone(g.title ?? "") : JUDGE.itemSheetPage.googleFail(g.reason ?? "")))
+          .catch(() => setSheet(JUDGE.itemSheetPage.googleFail("")));
+      }
     } catch (e) {
       setError(e);
     } finally {
@@ -64,19 +84,28 @@ export function ItemSheetButton({
 
   return (
     <>
-      <span title={title}>
+      <span title={title} style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: space.xs }}>
         <Button
           variant="primary"
+          small={compact}
+          style={compact ? { padding: 0, width: 26, height: 26, minWidth: 26, display: "inline-flex", alignItems: "center", justifyContent: "center", lineHeight: 1 } : undefined}
           disabled={disabled}
+          aria-label={compact ? `${HOME.buttons.itemSheet} (${selectedRowIds.length})` : undefined}
+          title={compact ? `${HOME.buttons.itemSheet} (${selectedRowIds.length}행)` : undefined}
           onClick={() => {
             setOpen(true);
             setDone("");
             setError(null);
           }}
         >
-          {HOME.buttons.itemSheet}
-          {selectedRowIds.length ? ` (${selectedRowIds.length})` : ""}
+          {compact ? <DownloadIcon /> : HOME.buttons.itemSheet}
+          {!compact && selectedRowIds.length ? ` (${selectedRowIds.length})` : ""}
         </Button>
+        {showReasons && check && !check.ok && (
+          <span role="status" style={{ color: colors.mismatch, fontSize: font.sm, textAlign: "right", maxWidth: 460 }}>
+            {T.blocked} {check.reasons.join(" / ")}
+          </span>
+        )}
       </span>
       {open && (
         <Modal
@@ -155,6 +184,7 @@ export function ItemSheetButton({
           )}
           {error !== null && <ErrorLine error={error} onRetry={make} />}
           {done && <Notice>{done}</Notice>}
+          {done && sheet && <div style={{ fontSize: font.sm, color: colors.muted }}>{sheet}</div>}
         </Modal>
       )}
     </>

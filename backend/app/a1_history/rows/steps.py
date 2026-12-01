@@ -2,7 +2,8 @@
 화주별로 한 번에 계산한다. 순수 계산(저장 없음). 담당: KHS [신규] (검역 리스트 탭 0단계, HS 요청 11/26)
 
 - ① 올린 선적 건(B/L)마다 CI·PL·B/L이 모두 있다 = '○○ 자료 추가 필요' 칸이 있는 선적 건 0
-- ② 미해결 불일치 0 = 담당자 값(final_value)이 없는 flag=mismatch 칸 0 (확인함 행은 뺀다)
+- ② 미해결 불일치 0 = 아직 고르지 않은 '서류끼리 다른 값' 0 (router가 review.open_conflicts 수를 넘긴다, 11/30.
+  넘기지 않으면 예전처럼 담당자 값이 없는 flag=mismatch 칸 수)
 - ③ 완성된 검역 리스트에 빈 필수 칸 0 (등록 정보 연동 칸 포함). 승인 행은 뺀다.
 """
 
@@ -59,7 +60,9 @@ def _empty(row: HistoryRow, col: str) -> bool:
     return v is None or v == "" or _missing_any(v)
 
 
-def steps(rows: list[HistoryRow]) -> dict:
+def steps(rows: list[HistoryRow], to_pick: int | None = None) -> dict:
+    """to_pick: 아직 고르지 않은 '서류끼리 다른 값' 수(review.open_conflicts). 주면 ② 남은 일로 이 값을 쓴다
+    (선적 건 단위 항목을 한 번만 세고, 칸이 없는 항목도 센다 — 배지·② 목록과 같은 숫자, 11/30)."""
     active = [r for r in rows if not r.locked]
     shipments = {r.shipment_key or f"(B/L 미상:{r.row_id})" for r in rows}
     missing_docs = {
@@ -74,6 +77,8 @@ def steps(rows: list[HistoryRow]) -> dict:
         for c in r.cells.values()
         if c.flag == "mismatch" and c.final_value is None
     )
+    if to_pick is not None:
+        mismatches = to_pick
     empty_rows = sum(1 for r in active if any(_empty(r, c) for c in REQUIRED_COLUMNS))
     has_rows = bool(rows)
     return {
