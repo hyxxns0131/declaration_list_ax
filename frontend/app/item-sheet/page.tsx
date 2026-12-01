@@ -1,6 +1,6 @@
 "use client";
 // 탭 5. 품목사항 엑셀 (DESIGN 5-1, HS 요청 11/26: 판단 탭에서 분리). 담당: LSY (품목사항 로직 a3_judge/item_sheet)
-// - 신고건마다 [품목사항 만들기] (예전과 같음)
+// - 신고건마다 품목사항: 최종 확인 표의 신고건 첫 칸 ⇩ (12/01, 신고건별 만들기 카드 대신)
 // - [신고용: 신고건별 ZIP]: 검사를 통과한 모든 신고건 → ZIP(신고건마다 xlsx + 검토용 전체 + 제외됨.txt)
 // - [검토용 전체 엑셀]: 시트 1장, 신고건 사이 빈 행, 막힌 건도 이유와 함께(신고용 아님, 시연 피드백 11/27)
 // - (12/01 버튼 줄이기) 신고건마다 [구글 시트로]는 뺌 — 검역이력 시트가 자동 반영되고 유니패스에는 엑셀을 올림
@@ -9,7 +9,6 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { FinalEditTable } from "@/components/judge/FinalEditTable";
-import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, PageHeader } from "@/components/ui/Card";
@@ -17,7 +16,6 @@ import { EmptyState, ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { getColumns, getHistory } from "@/lib/api/history";
 import { createItemBulk, createItemGoogleSheets, downloadItemBulk, downloadItemReview, getDeclarations, getItemGroups } from "@/lib/api/judge";
-import { fmtDate } from "@/lib/format";
 import { useShipper } from "@/lib/hooks/useShipper";
 import { T } from "@/lib/text/common";
 import { JUDGE } from "@/lib/text/judge";
@@ -129,16 +127,6 @@ export default function ItemSheetPage() {
         }
       />
       {(shipperError ?? error) !== null && <ErrorLine error={shipperError ?? error} onRetry={load} />}
-      <Card title={JUDGE.finalEdit.title}>
-        <p style={{ margin: `0 0 ${space.sm}px`, fontSize: font.sm, color: colors.muted }}>{JUDGE.finalEdit.sub}</p>
-        {rows === null || decls === null ? (
-          <Skeleton lines={3} />
-        ) : rows.length === 0 ? (
-          <EmptyState text={P.empty} />
-        ) : (
-          <FinalEditTable shipperId={shipperId} rows={rows} decls={decls} columns={cols} />
-        )}
-      </Card>
 
       {/* 내려받은 결과는 한 줄로(12/01: 카드가 자리를 많이 차지함). 제외된 신고건이 있을 때만 이유 목록 */}
       {result && (
@@ -207,49 +195,17 @@ export default function ItemSheetPage() {
         </details>
       </Card>
 
-      <Card title={I.one}>
-        {decls === null && error === null && <Skeleton lines={4} />}
-        {decls && decls.length === 0 && <EmptyState text={P.empty} />}
-        {decls && decls.length > 0 && (
-          <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead>
-              <tr>
-                <th />
-                <th>{P.cols.vessel}</th>
-                <th>{P.cols.factory}</th>
-                <th>{P.cols.material}</th>
-                <th>{P.cols.records}</th>
-                <th>{P.cols.rows}</th>
-                <th>{P.cols.warnings}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {decls.map((d, i) => (
-                <tr key={d.declaration_id}>
-                  <td style={{ whiteSpace: "nowrap" }}>{P.group(i + 1)}</td>
-                  <td>
-                    {d.key.vessel_key.replace(/^모선명:/, "") || <span style={{ color: colors.needCheck }}>? 확인 필요</span>}
-                    {d.arrival_date && <div style={{ color: colors.muted, fontSize: font.sm }}>반입 {fmtDate(d.arrival_date)}</div>}
-                  </td>
-                  <td>{d.key.factory_code || "-"}</td>
-                  <td>
-                    {d.key.material || "-"} {d.key.color && <Badge>{d.key.color}</Badge>}
-                  </td>
-                  <td>{d.record_nos.join(", ") || <span style={{ color: colors.needCheck }}>{T.noData}</span>}</td>
-                  <td>{d.row_ids.length}</td>
-                  <td>
-                    {d.warnings.length > 0 ? <Badge tone="needCheck" title={d.warnings.join("\n")}>? {d.warnings.length}</Badge> : "-"}
-                  </td>
-                  <td>
-                    <ItemSheetButton shipperId={shipperId} selectedRowIds={d.row_ids} onCreated={() => undefined} lazy declarationId={d.declaration_id} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <Card title={JUDGE.finalEdit.title}>
+        <p style={{ margin: `0 0 ${space.sm}px`, fontSize: font.sm, color: colors.muted }}>{JUDGE.finalEdit.sub}</p>
+        {rows === null || decls === null ? (
+          <Skeleton lines={3} />
+        ) : rows.length === 0 ? (
+          <EmptyState text={P.empty} />
+        ) : (
+          <FinalEditTable shipperId={shipperId} rows={rows} decls={decls} columns={cols} />
         )}
       </Card>
+
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 // 탭 4. 재질·실적 판단 › 신고건 묶음 (DESIGN 5장). 부품 배치와 상태 연결만 한다 — 데이터는 judge·history API에서. 담당: LSY
 // 11/30 피드백 A안: 탭 5(품목사항 엑셀) 기능을 여기에도 둔다(신고용 ZIP·검토용 전체·같은 품목끼리·구글 시트). 탭 5는 PM 확인 전까지 그대로
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AppliedRules } from "@/components/judge/AppliedRules";
 import { DeclarationRowsTable } from "@/components/judge/DeclarationRowsTable";
@@ -55,6 +55,7 @@ export default function JudgePage() {
   const [decls, setDecls] = useState<Declaration[] | null>(null);
   const [rows, setRows] = useState<HistoryRow[]>([]);
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const opened = useRef(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [evidence, setEvidence] = useState<{ row: HistoryRow; column: string } | null>(null);
@@ -79,6 +80,9 @@ export default function JudgePage() {
       const [d, r] = await Promise.all([getDeclarations(shipperId), getHistory(shipperId)]);
       setDecls(d);
       setRows(r);
+      // 처음 열 때는 신고건을 모두 펼친다(12/01). 사용자가 접은 뒤 다시 불러올 때는 그대로 둔다
+      if (!opened.current) setOpen(new Set(d.map((x) => x.declaration_id)));
+      opened.current = true;
     } catch (e) {
       setError(e);
     }
@@ -87,6 +91,7 @@ export default function JudgePage() {
   useEffect(() => {
     setDecls(null);
     setOpen(new Set());
+    opened.current = false;
     setActive(null);
     if (!shipperId) return;
     rememberShipper(shipperId);

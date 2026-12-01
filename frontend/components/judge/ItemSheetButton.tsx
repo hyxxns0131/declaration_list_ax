@@ -23,6 +23,7 @@ export function ItemSheetButton({
   showReasons = false,
   lazy = false,
   declarationId,
+  compact = false,
 }: {
   shipperId: string;
   selectedRowIds: string[];
@@ -32,6 +33,8 @@ export function ItemSheetButton({
   lazy?: boolean;
   /** 있으면 엑셀을 받은 뒤 같은 신고건 구글 시트도 뒤에서 만든다/덮어쓴다(팀·회사가 드라이브에서 확인, 12/01) */
   declarationId?: string;
+  /** true면 표 칸 안의 작은 ⇩ 버튼(탭 5 최종 수정 표 첫 칸, 12/01) */
+  compact?: boolean;
 }) {
   const [sheet, setSheet] = useState("");
   const [check, setCheck] = useState<ItemSheetPreview | null>(null);
@@ -82,16 +85,19 @@ export function ItemSheetButton({
     <>
       <span title={title} style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: space.xs }}>
         <Button
-          variant="primary"
+          variant={compact ? "ghost" : "primary"}
+          small={compact}
           disabled={disabled}
+          aria-label={compact ? `${HOME.buttons.itemSheet} (${selectedRowIds.length})` : undefined}
+          title={compact ? `${HOME.buttons.itemSheet} (${selectedRowIds.length}행)` : undefined}
           onClick={() => {
             setOpen(true);
             setDone("");
             setError(null);
           }}
         >
-          {HOME.buttons.itemSheet}
-          {selectedRowIds.length ? ` (${selectedRowIds.length})` : ""}
+          {compact ? "⇩" : HOME.buttons.itemSheet}
+          {!compact && selectedRowIds.length ? ` (${selectedRowIds.length})` : ""}
         </Button>
         {showReasons && check && !check.ok && (
           <span role="status" style={{ color: colors.mismatch, fontSize: font.sm, textAlign: "right", maxWidth: 460 }}>

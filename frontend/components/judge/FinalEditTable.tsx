@@ -9,6 +9,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 
+import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import { RowFilter, passes } from "@/components/judge/RowFilter";
 import type { RowFilterState } from "@/components/judge/RowFilter";
 import { toTsv } from "@/components/judge/useSheetGrid";
@@ -39,9 +40,9 @@ const th = {
   zIndex: 2,
 } as const;
 // 왼쪽 고정 칸: 신고건·B/L (가로로 넘겨도 어느 행인지 보이게)
-const STICKY_LEFT = [0, 84];
+const STICKY_LEFT = [0, 112];
 const stickyCol = (c: number, bg: string) =>
-  c < STICKY_LEFT.length ? ({ position: "sticky", left: STICKY_LEFT[c], background: bg, zIndex: 1, minWidth: c === 0 ? 84 : 120 } as const) : {};
+  c < STICKY_LEFT.length ? ({ position: "sticky", left: STICKY_LEFT[c], background: bg, zIndex: 1, minWidth: c === 0 ? 112 : 120 } as const) : {};
 const tdBase = {
   padding: "4px 8px",
   borderBottom: `1px solid ${colors.border}`,
@@ -54,7 +55,7 @@ const tdBase = {
 } as const;
 
 type Pos = { r: number; c: number };
-type Line = { row: HistoryRow; group: string; newGroup: boolean; vals: string[] };
+type Line = { row: HistoryRow; group: string; newGroup: boolean; vals: string[]; declId: string; declRows: string[] };
 
 function toValue(column: string, text: string): CellValue {
   const t = text.trim();
@@ -65,10 +66,12 @@ function toValue(column: string, text: string): CellValue {
   return t;
 }
 
+const noop = () => undefined;
 const locked = (row: HistoryRow) => row.status === "승인";
 const editable = (row: HistoryRow, columns: string[], c: number) => c > 0 && !locked(row) && !COMPUTED.has(columns[c - 1]);
 
 type RowProps = {
+  shipperId: string;
   line: Line;
   r: number;
   columns: string[];
@@ -85,7 +88,7 @@ type RowProps = {
   onStart: (r: number, c: number) => void;
 };
 
-const Row = memo(function Row({ line, r, columns, selFrom, selTo, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart }: RowProps) {
+const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart }: RowProps) {
   const lock = locked(line.row);
   return (
     <tr style={{ borderTop: line.newGroup && r > 0 ? `3px solid ${colors.border}` : undefined, background: lock ? colors.bgSubtle : undefined }}>
@@ -138,6 +141,12 @@ const Row = memo(function Row({ line, r, columns, selFrom, selTo, curC, firstRow
               />
             ) : c === 0 && !line.newGroup ? (
               ""
+            ) : c === 0 && line.declId ? (
+              // 신고건 첫 행: 이 신고건 품목사항 엑셀 바로 받기(안 되면 창에서 이유, 12/01 '신고건별 만들기' 카드 대신)
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                {v}
+                <ItemSheetButton shipperId={shipperId} selectedRowIds={line.declRows} declarationId={line.declId} onCreated={noop} lazy compact />
+              </span>
             ) : (
               v
             )}
@@ -177,18 +186,18 @@ export function FinalEditTable({
   // 신고건 순서대로, 신고건 밖 행은 맨 뒤. 칸 글자는 행이 바뀔 때만 다시 만든다
   const all = useMemo(() => {
     const byId = new Map(data.map((r) => [r.row_id, r]));
-    const out: { row: HistoryRow; group: string }[] = [];
+    const out: { row: HistoryRow; group: string; declId: string; declRows: string[] }[] = [];
     const used = new Set<string>();
     decls.forEach((d, i) =>
       d.row_ids.forEach((id) => {
         const r = byId.get(id);
         if (r && !used.has(id)) {
-          out.push({ row: r, group: F.group(i + 1) });
+          out.push({ row: r, group: F.group(i + 1), declId: d.declaration_id, declRows: d.row_ids });
           used.add(id);
         }
       }),
     );
-    data.filter((r) => !used.has(r.row_id)).forEach((r) => out.push({ row: r, group: F.noGroup }));
+    data.filter((r) => !used.has(r.row_id)).forEach((r) => out.push({ row: r, group: F.noGroup, declId: "", declRows: [] }));
     return out;
   }, [data, decls]);
 
@@ -417,6 +426,7 @@ export function FinalEditTable({
               return (
                 <Row
                   key={l.row.row_id}
+                  shipperId={shipperId}
                   line={l}
                   r={r}
                   columns={columns}
