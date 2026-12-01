@@ -72,14 +72,38 @@ export function AppliedRules({ shipperId }: { shipperId: string }) {
       {error !== null && <ErrorLine error={error} />}
       {values === null && error === null && <Skeleton lines={1} />}
       {values && (
-        <div style={{ display: "grid", gap: 2, fontSize: font.sm }}>
-          <div>
-            <span style={{ color: colors.muted }}>{R.differs}: </span>
+        <div style={{ display: "grid", gap: 6, fontSize: font.sm }}>
+          {/* 규칙마다 작은 칩: 이름(보통 글씨) + 값(켬/끔 작은 표). 한 줄에 다 붙이면 읽기 어려워서(12/01) */}
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+            <span style={{ color: colors.muted }}>{R.differs}</span>
             {diffRules.length ? (
-              diffRules.map((r, i) => (
-                <span key={r.key} title={r.description} style={{ color: colors.primary, fontWeight: 700 }}>
-                  {i > 0 && <span style={{ color: colors.muted, fontWeight: 400 }}> · </span>}
-                  {r.label} {show(r, values[r.key])}
+              diffRules.map((r) => (
+                <span
+                  key={r.key}
+                  title={r.description}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    border: `1px solid ${colors.border}`,
+                    borderRadius: 999,
+                    padding: "1px 4px 1px 10px",
+                    background: colors.bg,
+                  }}
+                >
+                  {r.label}
+                  <span
+                    style={{
+                      fontSize: font.sm - 1,
+                      fontWeight: 700,
+                      borderRadius: 999,
+                      padding: "0 7px",
+                      color: colors.primary,
+                      background: colors.primarySoft,
+                    }}
+                  >
+                    {show(r, values[r.key])}
+                  </span>
                 </span>
               ))
             ) : (
@@ -88,7 +112,7 @@ export function AppliedRules({ shipperId }: { shipperId: string }) {
           </div>
           {orderRule && (
             <div>
-              <span style={{ color: colors.muted }}>{orderRule.label}: </span>
+              <span style={{ color: colors.muted }}>{orderRule.label} </span>
               {show(orderRule, values[orderRule.key])}
             </div>
           )}
