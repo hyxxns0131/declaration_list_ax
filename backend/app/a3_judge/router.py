@@ -12,6 +12,8 @@ GET  /judge/item-sheet/review?shipper_id=&declaration_ids=  검토용 전체 엑
 POST /judge/item-sheet/bulk           전체 / 고른 신고건 / 고른 묶음 → ZIP(신고건마다 xlsx + 검토용 전체 + 제외됨.txt) file_id
 GET  /judge/item-sheet/bulk/{file_id} ZIP 다운로드
 POST /judge/item-sheet/google?shipper_id=&declaration_id=  신고건 1건 → 공유 폴더에 구글 시트 새로 만들기 — 11/28
+GET  /judge/{row_id}/label · POST /judge/{row_id}/label/read  라벨 읽기(재질 관련 값만 저장, 11/30)
+GET  /judge/{row_id}/source?source=&ref=  재질 근거 카드 [자세히]: 근거 1건 원래 값(읽기만, 11/30)
 GET  /judge/{row_id}/model-docs       모델 자료(현품사진·라벨 엑셀·수입신고서.json) 목록 — 가린 이름·종류만, 원본 내려받기 없음(11/30)
 """
 
@@ -119,6 +121,54 @@ def item_sheet_download(file_id: str) -> FileResponse:
     return FileResponse(path, filename=filename, media_type=XLSX)
 
 
+@router.get("/{row_id}/label")
+def row_label(row_id: str) -> dict:
+    """저장된 라벨 읽기 결과(재질 관련 값만) + 지금 재질 칸·서류 제조사. 없으면 stored=None."""
+    from app.a3_judge.label_read.store import load
+
+    row = work_db.get_row(row_id)
+    if not row:
+        raise AppError("not_found", "행이 없습니다.", 404)
+    saved = load(row.shipper_id, row.model)
+    return {"stored": saved.model_dump() if saved else None, **_label_context(row)}
+
+
+@router.post("/{row_id}/label/read")
+def row_label_read(row_id: str) -> dict:
+    """[라벨 읽기]: 모델 폴더 라벨을 서버 안에서 읽고(OCR은 Windows PC만) 재질 관련 값만 저장한 뒤 재판단.
+    원본·사진·OCR 전체 글자·화주 정보는 돌려주지 않는다. 제조자는 저장하지 않고 이번 응답에만."""
+    from app.a1_history.rows.service import rejudge as rows_rejudge
+    from app.a3_judge.label_read.service import read_and_store
+
+    row = work_db.get_row(row_id)
+    if not row:
+        raise AppError("not_found", "행이 없습니다.", 404)
+    out = read_and_store(row.shipper_id, row.model)
+    if out.get("ok"):
+        rows_rejudge(row.shipper_id, [row_id])  # 라벨 경고(비고) 다시 계산
+        row = work_db.get_row(row_id) or row
+    else:  # 읽기에 실패해도 전에 저장한 결과는 그대로 보여 준다
+        from app.a3_judge.label_read.store import load
+
+        saved = load(row.shipper_id, row.model)
+        out["stored"] = saved.model_dump() if saved else None
+    return {**out, **_label_context(row)}
+
+
+def _label_context(row) -> dict:
+    """화면 비교용: 지금 재질 칸, 라벨 경고(비고), 서류 제조사."""
+    from app.a3_judge.pipeline.judge_row import TAG_LABEL
+    from app.core.schema.history import C_MAKER, C_MATERIAL
+
+    note = row.text("비고")
+    warn = next((ln for ln in note.splitlines() if TAG_LABEL in ln), "")
+    return {
+        "material_now": row.text(C_MATERIAL),
+        "label_warning": warn,
+        "maker_doc": row.text(C_MAKER),
+    }
+
+
 @router.get("/{row_id}/model-docs")
 def row_model_docs(row_id: str) -> dict:
     """그 행 모델의 자료 폴더(서류 접수/{화주}/현품사진 및 한글표시 사항/{모델명}) 파일 목록. 읽기만."""
@@ -126,6 +176,16 @@ def row_model_docs(row_id: str) -> dict:
     if not row:
         raise AppError("not_found", "행이 없습니다.", 404)
     return model_docs.find_model_docs(row.shipper_id, row.model)
+
+
+@router.get("/{row_id}/source")
+def row_source(row_id: str, source: str, ref: str = "") -> dict:
+    from app.a3_judge.source_detail.service import source_detail
+
+    row = work_db.get_row(row_id)
+    if not row:
+        raise AppError("not_found", "행이 없습니다.", 404)
+    return source_detail(row, source, ref)
 
 
 @router.get("/{row_id}")

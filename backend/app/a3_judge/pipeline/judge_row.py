@@ -218,11 +218,17 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
 
 def _label_check(row: HistoryRow, ctx: JudgeContext) -> None:
     """라벨 재질이 지금 재질 칸과 다르면 비고 한 줄(값은 안 바꿈, material/label_diff.py)."""
+    terms = label_terms_from(ctx.docs_for(row))
+    if not terms and row.model:
+        # 탭 4 [라벨 읽기]로 저장해 둔 라벨 재질(label_read/store.py, 재질 관련 값만)
+        from app.a3_judge.label_read.material_map import split_label_materials, tidy
+        from app.a3_judge.label_read.store import load
+
+        saved = load(row.shipper_id, row.model)
+        if saved and saved.material_text:
+            terms = [tidy(t) for t in split_label_materials(saved.material_text)]
     msg = label_warning(
-        material_list(row.text(C_MATERIAL)),
-        label_terms_from(ctx.docs_for(row)),
-        ctx.aliases,
-        ctx.known_materials,
+        material_list(row.text(C_MATERIAL)), terms, ctx.aliases, ctx.known_materials
     )
     row.set_note(TAG_LABEL, msg)
 
@@ -244,12 +250,31 @@ def _record_from_history(row: HistoryRow, past: HistoryRow | None, ctx: JudgeCon
     row.set_note(TAG_RECORD, None)
 
 
+MAKER_BASIS = {"HISTORY": "이력", "IMPORT_DECL": "이전 수입신고서", "MANUAL": "담당자 입력"}
+
+
+def _maker_basis(row: HistoryRow, address: str) -> str:
+    """실적 카드 '공장' 판정이 무엇을 기준으로 했는지(화면 표시용, 11/30 LSY 요청).
+    공장은 제조사 칸의 업소 코드로 맞춘다. 서류 주소가 없으면 그 코드는 이력·이전 신고에서 온 것."""
+    cell = row.cells.get(C_MAKER)
+    if cell and cell.final_value is not None:
+        return MAKER_BASIS["MANUAL"]
+    srcs = [e.source for e in (cell.evidence if cell else [])]
+    if address and not any(s in ("HISTORY", "IMPORT_DECL") for s in srcs):
+        return "서류 주소"
+    for s in srcs:
+        if s in MAKER_BASIS:
+            return MAKER_BASIS[s]
+    return "서류 주소" if address else "확인 필요"
+
+
 def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address: str) -> dict:
     detail: dict = {"candidates": [], "basis_date": ctx.today.isoformat()}
     if not ctx.records:
         _record_from_history(row, past, ctx)
         return detail
     _, code = split_maker(row.text(C_MAKER))
+    detail["factory"] = {"code": code, "basis": _maker_basis(row, address)}
     mats = material_list(row.text(C_MATERIAL))
     name_ko = row.text(C_NAME_KO)
     choice = choose_record(

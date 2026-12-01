@@ -1,9 +1,12 @@
 "use client";
 // 탭 4. 재질·실적 판단 › 신고건 묶음 (DESIGN 5장). 부품 배치와 상태 연결만 한다 — 데이터는 judge·history API에서. 담당: LSY
+// 11/30 피드백 A안: 탭 5(품목사항 엑셀) 기능을 여기에도 둔다(신고용 ZIP·검토용 전체·같은 품목끼리·구글 시트). 탭 5는 PM 확인 전까지 그대로
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 
 import { AppliedRules } from "@/components/judge/AppliedRules";
+import { GoogleSheetButton, GoogleSheetNotice, ItemExportBar } from "@/components/judge/ItemExports";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
+import { DeclarationRowsTable } from "@/components/judge/DeclarationRowsTable";
 import { JudgeDetailPanel } from "@/components/judge/JudgeDetailPanel";
 import { JUDGE_COLUMNS, JudgeEvidence } from "@/components/judge/JudgeEvidence";
 import { Badge } from "@/components/ui/Badge";
@@ -15,6 +18,7 @@ import { colors, font, space } from "@/components/ui/tokens";
 import { shippers as getShippers } from "@/lib/api/core";
 import { getHistory } from "@/lib/api/history";
 import { computeDeclarations, getDeclarations, rejudgeShipper } from "@/lib/api/judge";
+import type { GoogleSheetOut } from "@/lib/api/judge";
 import { fmtDate, shown } from "@/lib/format";
 import { T } from "@/lib/text/common";
 import { JUDGE } from "@/lib/text/judge";
@@ -23,7 +27,6 @@ import type { Declaration, HistoryRow } from "@/lib/types/history";
 import { SHIPPER_KEY, rememberShipper } from "@/lib/hooks/useShipper";
 
 const P = JUDGE.page;
-const MODEL_COLUMN = "한글 제품명(모델넘버)";
 
 // 확인할 행(시연 피드백 ④): 상태가 확인 필요·자료 추가 필요이거나 실적이 비었으면 표 맨 앞에 ⚠ + 옅은 빨강
 function attention(row: HistoryRow): string {
@@ -50,6 +53,7 @@ export default function JudgePage() {
   // 행 체크박스는 '고르기'만 한다. 품목사항은 도구 줄의 별도 버튼으로 만든다(시연 피드백 11/27)
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [active, setActive] = useState<HistoryRow | null>(null);
+  const [gOut, setGOut] = useState<GoogleSheetOut | null>(null);
 
   useEffect(() => {
     getShippers()
@@ -133,22 +137,6 @@ export default function JudgePage() {
     setOpen(next);
   };
 
-  const cell = (row: HistoryRow, column: string) => {
-    const value = String(shown(row.cells[column]) ?? "");
-    return (
-      <span style={{ display: "inline-flex", gap: space.xs, alignItems: "baseline" }}>
-        <span>{value || <span style={{ color: colors.needCheck }}>{T.noData}</span>}</span>
-        <button
-          type="button"
-          title={JUDGE.evidence.open}
-          onClick={() => setEvidence({ row, column })}
-          style={{ border: "none", background: "none", cursor: "pointer", color: colors.primary, padding: 0 }}
-        >
-          ⓘ
-        </button>
-      </span>
-    );
-  };
 
   return (
     <div>
@@ -195,13 +183,18 @@ export default function JudgePage() {
               </Button>
               <span style={{ color: colors.muted, fontSize: font.sm }}>{P.pickedCount(pickedIds.length)}</span>
             </div>
-            <ItemSheetButton
-              shipperId={shipperId}
-              selectedRowIds={pickedIds}
-              onCreated={() => setPicked(new Set())}
-              showReasons
-            />
+            <div style={{ display: "grid", gap: space.xs, justifyItems: "end" }}>
+              <ItemSheetButton
+                shipperId={shipperId}
+                selectedRowIds={pickedIds}
+                onCreated={() => setPicked(new Set())}
+                showReasons
+              />
+              {/* 탭 5 기능을 여기서도(피드백 11/30 A안) — 신고용 ZIP·검토용 전체·같은 품목끼리 */}
+              <ItemExportBar shipperId={shipperId} />
+            </div>
           </div>
+          {gOut && <GoogleSheetNotice out={gOut} />}
         <table style={{ width: "100%", borderCollapse: "collapse" }}>
           <thead>
             <tr>
@@ -255,100 +248,37 @@ export default function JudgePage() {
                       ))}
                     </td>
                     <td style={td}>
-                      <Button small onClick={() => pickGroup(d)}>
-                        {P.pickGroup}
-                      </Button>
+                      <div style={{ display: "flex", gap: space.xs, flexWrap: "wrap" }}>
+                        <Button small onClick={() => pickGroup(d)}>
+                          {P.pickGroup}
+                        </Button>
+                        <GoogleSheetButton
+                          shipperId={shipperId}
+                          declarationId={d.declaration_id}
+                          onResult={(out, e) => {
+                            setGOut(out);
+                            if (e) setError(e);
+                          }}
+                        />
+                      </div>
                     </td>
                   </tr>
                   {isOpen && (
                     <tr>
                       <td colSpan={8} style={{ padding: `${space.xs}px ${space.lg}px ${space.md}px` }}>
-                        <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                          <thead>
-                            <tr>
-                              <th style={{ ...th, width: 28 }}>
-                                <input
-                                  type="checkbox"
-                                  aria-label={P.pickGroup}
-                                  checked={d.row_ids.every((id) => picked.has(id))}
-                                  onChange={(e) => pick(d.row_ids, e.target.checked)}
-                                />
-                              </th>
-                              <th style={th}>{P.rowCols.model}</th>
-                              <th style={th}>{P.rowCols.material}</th>
-                              <th style={th}>{P.rowCols.record}</th>
-                              <th style={th}>{P.rowCols.maker}</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {d.row_ids.map((id) => {
-                              const row = byId.get(id);
-                              if (!row) {
-                                return (
-                                  <tr key={id}>
-                                    <td colSpan={5} style={{ ...td, color: colors.muted }}>
-                                      {id} · {P.rowMissing}
-                                    </td>
-                                  </tr>
-                                );
-                              }
-                              return (
-                                <tr
-                                  key={id}
-                                  style={{
-                                    color: row.status === "승인" ? colors.approved : colors.text,
-                                    background:
-                                      active?.row_id === id
-                                        ? colors.primarySoft
-                                        : attention(row)
-                                          ? colors.mismatchSoft
-                                          : "transparent",
-                                  }}
-                                >
-                                  <td style={{ ...td, whiteSpace: "nowrap" }}>
-                                    <input
-                                      type="checkbox"
-                                      aria-label={P.pickRow(String(shown(row.cells[MODEL_COLUMN]) ?? row.model))}
-                                      checked={picked.has(id)}
-                                      onChange={(e) => pick([id], e.target.checked)}
-                                    />
-                                    {attention(row) && (
-                                      <span
-                                        title={attention(row)}
-                                        aria-label={attention(row)}
-                                        style={{ color: colors.mismatch, fontWeight: 700, marginLeft: 4 }}
-                                      >
-                                        ⚠
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td style={td}>
-                                    <button
-                                      type="button"
-                                      onClick={() => setActive(active?.row_id === id ? null : row)}
-                                      title={P.openDetail}
-                                      style={{
-                                        border: "none",
-                                        background: "none",
-                                        padding: 0,
-                                        cursor: "pointer",
-                                        color: colors.primary,
-                                        fontWeight: 700,
-                                        textAlign: "left",
-                                      }}
-                                    >
-                                      {String(shown(row.cells[MODEL_COLUMN]) ?? row.model)}
-                                    </button>
-                                    {row.is_part && <Badge>{P.part}</Badge>}
-                                  </td>
-                                  <td style={td}>{cell(row, JUDGE_COLUMNS.material)}</td>
-                                  <td style={td}>{cell(row, JUDGE_COLUMNS.record)}</td>
-                                  <td style={td}>{cell(row, JUDGE_COLUMNS.maker)}</td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
+                        <DeclarationRowsTable
+                          rows={d.row_ids.map((id) => byId.get(id)).filter((r): r is HistoryRow => !!r)}
+                          picked={picked}
+                          onPick={pick}
+                          pickLabel={P.pickGroup}
+                          activeId={active?.row_id ?? null}
+                          onOpen={(row) => setActive(active?.row_id === row.row_id ? null : row)}
+                          onEdit={(row, column) => setEvidence({ row, column })}
+                          attention={attention}
+                        />
+                        {d.row_ids.some((id) => !byId.get(id)) && (
+                          <div style={{ color: colors.muted, fontSize: font.sm }}>{P.rowMissing}</div>
+                        )}
                       </td>
                     </tr>
                   )}

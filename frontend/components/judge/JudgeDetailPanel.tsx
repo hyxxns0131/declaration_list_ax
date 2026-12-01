@@ -7,8 +7,11 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { Modal } from "@/components/ui/Modal";
 import { ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
+import { LabelReadBox } from "@/components/judge/LabelReadBox";
+import { SourceDetailButton } from "@/components/judge/SourceDetailButton";
 import { getJudge, getModelDocs } from "@/lib/api/judge";
 import { fmtDate, shown } from "@/lib/format";
 import { JUDGE } from "@/lib/text/judge";
@@ -38,6 +41,7 @@ function matches(src: string, e: Evidence): boolean {
 function ModelDocsList({ rowId }: { rowId: string }) {
   const [docs, setDocs] = useState<ModelDocs | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     setDocs(null);
     setError(null);
@@ -50,7 +54,15 @@ function ModelDocsList({ rowId }: { rowId: string }) {
       {docs === null && error === null && <span style={{ color: colors.muted }}>{D.docsLoading}</span>}
       {docs && !docs.ok && <div style={{ color: colors.muted }}>{docs.reason}</div>}
       {docs?.ok && (
-        <>
+        <div style={{ display: "flex", gap: space.xs, alignItems: "center", flexWrap: "wrap", fontSize: font.sm }}>
+          <span>{D.docsCount(docs.files.length)}</span>
+          <Button small variant="ghost" onClick={() => setOpen(true)}>
+            {D.docsOpen}
+          </Button>
+        </div>
+      )}
+      {open && docs?.ok && (
+        <Modal title={D.docsTitle} onClose={() => setOpen(false)} width={560}>
           <div style={{ color: colors.muted, wordBreak: "break-all" }}>{docs.path}</div>
           <div style={{ color: colors.muted }}>{D.docsPrivate}</div>
           <ul style={list}>
@@ -61,13 +73,23 @@ function ModelDocsList({ rowId }: { rowId: string }) {
               </li>
             ))}
           </ul>
-        </>
+        </Modal>
       )}
     </div>
   );
 }
 
-function MaterialCards({ detail, rowId }: { detail: JudgeDetail; rowId: string }) {
+function MaterialCards({
+  detail,
+  rowId,
+  model,
+  onChanged,
+}: {
+  detail: JudgeDetail;
+  rowId: string;
+  model: string;
+  onChanged: () => void;
+}) {
   const ev = detail.material?.evidence ?? [];
   const order = detail.material?.order?.length ? detail.material.order : DEFAULT_ORDER;
   const used = ev.find((e) => e.source !== "RULE" && e.source !== "PHOTO" && e.source !== "LABEL")?.source;
@@ -108,12 +130,18 @@ function MaterialCards({ detail, rowId }: { detail: JudgeDetail; rowId: string }
                   {hits.map((e) => (
                     <li key={`${e.source}-${e.ref}-${e.note}`} style={item}>
                       {e.note}
+                      {src !== "PHOTO" && e.ref && (
+                        <div>
+                          <SourceDetailButton rowId={rowId} source={e.source} refId={e.ref} title={SRC[src] ?? src} />
+                        </div>
+                      )}
                     </li>
                   ))}
                 </ul>
               )}
               {src === "PHOTO" && <p style={{ margin: `${space.xs}px 0 0`, color: colors.muted }}>{D.photoNote}</p>}
               {src === "PHOTO" && <ModelDocsList rowId={rowId} />}
+              {src === "PHOTO" && <LabelReadBox rowId={rowId} model={model} onChanged={onChanged} />}
             </section>
           );
         })}
@@ -183,16 +211,38 @@ function RecordLine({ c }: { c: RecordCandidate }) {
 
 function RecordCard({ detail }: { detail: JudgeDetail }) {
   const r = detail.record;
+  // 선택된 실적을 맨 위에, 제외된 실적은 접어서 아래에(이유 확인용, 11/30 LSY 요청)
+  const all = r?.candidates ?? [];
+  const top = all.filter((c) => c.status !== "제외");
+  const others = all.filter((c) => c.status === "제외");
+  top.sort((a, b) => Number(b.status === "선택") - Number(a.status === "선택"));
   return (
     <section style={box}>
       <b>{D.recordTitle}</b>
       {r?.basis_date && <p style={{ margin: `${space.xs}px 0 0`, color: colors.muted }}>{D.basis(fmtDate(r.basis_date))}</p>}
-      {r?.candidates?.length ? (
-        <ul style={list}>
-          {r.candidates.map((c) => (
-            <RecordLine key={c.record_no} c={c} />
-          ))}
-        </ul>
+      {r?.factory && (
+        <p style={{ margin: 0, color: r.factory.basis === "서류 주소" ? colors.muted : colors.needCheck }}>
+          {D.factoryBasis(r.factory.code, r.factory.basis)}
+        </p>
+      )}
+      {all.length ? (
+        <>
+          <ul style={list}>
+            {top.map((c) => (
+              <RecordLine key={c.record_no} c={c} />
+            ))}
+          </ul>
+          {others.length > 0 && (
+            <details style={{ marginTop: space.xs }}>
+              <summary style={{ cursor: "pointer", color: colors.muted }}>{D.othersTitle(others.length)}</summary>
+              <ul style={list}>
+                {others.map((c) => (
+                  <RecordLine key={c.record_no} c={c} />
+                ))}
+              </ul>
+            </details>
+          )}
+        </>
       ) : (
         <p style={{ margin: `${space.xs}px 0 0`, color: colors.muted }}>{D.noCandidates}</p>
       )}
@@ -231,7 +281,12 @@ export function JudgeDetailPanel({ row, onClose }: { row: HistoryRow; onClose: (
       {detail === null && error === null && <Skeleton lines={4} />}
       {detail && (
         <div style={{ display: "grid", gap: space.md }}>
-          <MaterialCards detail={detail} rowId={row.row_id} />
+          <MaterialCards
+            detail={detail}
+            rowId={row.row_id}
+            model={row.model}
+            onChanged={() => getJudge(row.row_id).then(setDetail).catch(setError)}
+          />
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: space.md }}>
             <FactoryCard detail={detail} />
             <RecordCard detail={detail} />
