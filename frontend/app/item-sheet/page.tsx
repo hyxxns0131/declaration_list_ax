@@ -13,7 +13,7 @@ import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, PageHeader } from "@/components/ui/Card";
-import { EmptyState, ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
+import { EmptyState, ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { getColumns, getHistory } from "@/lib/api/history";
 import { createItemBulk, createItemGoogleSheets, downloadItemBulk, downloadItemReview, getDeclarations, getItemGroups } from "@/lib/api/judge";
@@ -140,24 +140,21 @@ export default function ItemSheetPage() {
         )}
       </Card>
 
-      {sheetNote && <div style={{ fontSize: font.sm, color: colors.muted, margin: `0 0 ${space.sm}px` }}>{sheetNote}</div>}
+      {/* 내려받은 결과는 한 줄로(12/01: 카드가 자리를 많이 차지함). 제외된 신고건이 있을 때만 이유 목록 */}
       {result && (
-        <Card title={I.done(result.included.length, result.excluded.length)}>
-          {result.excluded.length > 0 && (
-            <>
-              <div style={{ fontSize: font.sm, fontWeight: 700, marginBottom: space.xs }}>{I.excludedTitle}</div>
-              <ul style={{ margin: 0, paddingLeft: space.lg, fontSize: font.sm }}>
-                {result.excluded.map((x) => (
-                  <li key={x.declaration_id}>
-                    {P.group(x.number)}: <span style={{ color: colors.needCheck }}>{x.reasons.join(" / ")}</span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          {result.excluded.length === 0 && <Notice>{result.filename}</Notice>}
-        </Card>
+        <div style={{ fontSize: font.sm, color: colors.muted, margin: `0 0 ${space.sm}px`, display: "grid", gap: 2 }} role="status">
+          <div>
+            ✓ {I.done(result.included.length, result.excluded.length)} · {result.filename}
+            {sheetNote && ` · ${sheetNote}`}
+          </div>
+          {result.excluded.map((x) => (
+            <div key={x.declaration_id} style={{ color: colors.needCheck }}>
+              {I.excludedTitle} {P.group(x.number)}: {x.reasons.join(" / ")}
+            </div>
+          ))}
+        </div>
       )}
+      {!result && sheetNote && <div style={{ fontSize: font.sm, color: colors.muted, margin: `0 0 ${space.sm}px` }}>{sheetNote}</div>}
 
       <Card>
         {/* 버튼 줄이기(12/01): 자주 안 쓰는 '같은 품목끼리'는 접어 둔다 */}
