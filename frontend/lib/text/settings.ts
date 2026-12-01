@@ -15,7 +15,7 @@ export const SETTINGS = {
     remove: "삭제",
     removeTitle: "화주 삭제",
     removeAsk: (name: string) => `${name}를 삭제할까요? 규칙 설정이 삭제됩니다.`,
-    removeNote: "설정 파일은 백업 폴더(data/deleted_shippers)로 옮겨 두므로 필요하면 되살릴 수 있습니다. 이미 만든 검역이력 행은 지우지 않습니다.",
+    removeNote: "설정은 백업 폴더(data/deleted_shippers)에 복사해 두므로 필요하면 되살릴 수 있습니다. 이미 만든 검역이력 행은 지우지 않습니다.",
     removing: "삭제 중…",
     removed: (name: string) => `'${name}'을(를) 삭제했습니다.`,
     defaultLocked: "기본 화주는 삭제할 수 없습니다",
