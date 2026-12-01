@@ -188,7 +188,7 @@ def sections(
         _line("품명", {**per_line(first("description")), "LIST": row.val(C_NAME_EN)}),
         _line("입수(전체 개수)", {**per_line(_pcs), "LIST": row.val(C_QTY)}, by_item.get("입수")),
         _line(
-            "카톤당 수량",
+            "카톤당 수량(참고)",  # 리스트·품목사항에 쓰지 않음(입수 = 전체 개수, 수량 = 카톤 수). 할 일 아님
             per_line(lambda ls: ls[0].qty_per_carton if len(ls) == 1 else None),
         ),
         _line(

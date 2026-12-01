@@ -285,3 +285,35 @@ def parse_grid(grid: Grid) -> GridResult:
     # 머리 칸은 품목 표 밖(위·아래)에서만 찾는다
     res.head = {**_parse_head(grid[end:]), **_parse_head(grid[:hr]), **res.head}
     return res
+
+
+_CO_BOX1 = re.compile(r"goods\s+consigned\s+from", re.I)
+_CO_BOX2 = re.compile(r"(^|\s)2\s*[.,]?\s*goods\s+consigned\s+t", re.I)
+_CO_PRODUCER = re.compile(r"producer|manufacturer", re.I)
+_CO_NOISE = re.compile(r"\b(TEL|FAX|TAX\s*ID|E-?MAIL)\b.*$", re.I)
+
+
+def co_exporter(lines: list[str]) -> tuple[str, str]:
+    """원산지증명서 글자 줄 → (이름, 주소). 생산자(Producer·Manufacturer) 칸이 없는 양식(FORM AK·E 등)에서
+    1번 칸 'Goods consigned from (Exporter...)' 바로 아래 첫 줄 = 이름, 2번 칸 전까지 = 주소(전화·팩스·세금번호 뺌).
+    생산자 칸이 있는 양식이거나 1번 칸을 못 찾으면 ("", ""). 2번 칸(수하인)은 쓰지 않는다(12/01 B사)."""
+    texts = [str(x or "").strip() for x in lines]
+    if any(_CO_PRODUCER.search(t) for t in texts):
+        return "", ""
+    start = next((i for i, t in enumerate(texts) if _CO_BOX1.search(t)), None)
+    if start is None:
+        return "", ""
+    body: list[str] = []
+    for t in texts[start + 1 :]:
+        if _CO_BOX2.search(t) or re.match(r"^\s*2\s*[.,]", t):
+            break
+        if t:
+            body.append(t)
+        if len(body) >= 5:
+            break
+    if not body:
+        return "", ""
+    name = body[0]
+    addr = " ".join(_CO_NOISE.sub("", t).strip(" ,") for t in body[1:])
+    addr = re.sub(r"\s+", " ", addr).strip(" ,")
+    return name, addr
