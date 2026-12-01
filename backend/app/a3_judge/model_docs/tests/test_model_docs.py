@@ -127,3 +127,20 @@ def test_google_sheet_exported_as_excel(fake, monkeypatch):
         assert seen["f"]["mimeType"] == sheet["mimeType"]
     finally:
         TREE["m1"].remove(sheet)
+
+
+def test_new_shipper_folder_by_alias(monkeypatch):
+    """12/01: 새 화주(id S0001, 화면 이름 'C사')도 자료 드라이브 폴더를 별칭(C기업·C·C사)으로 찾는다."""
+    from types import SimpleNamespace
+
+    from app.a3_judge.model_docs import service as s
+
+    monkeypatch.setattr(
+        "app.a4_settings.engine.service.get_rules",
+        lambda sid: SimpleNamespace(display_name="C사" if sid == "S0001" else "A사(가전)"),
+    )
+    assert s.shipper_folder_names("S0001") == ["S0001기업", "S0001", "C기업", "C", "C사"]
+    assert s.shipper_folder_names("A")[:2] == ["A기업", "A"]
+    from app.a3_judge.item_sheet.google_sheet import folder_name
+
+    assert folder_name("S0001") == "C" and folder_name("A") == "A"

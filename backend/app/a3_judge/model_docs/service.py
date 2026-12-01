@@ -11,6 +11,8 @@
   서버 안에서 읽을 때(AI 재질 후보 등)만 fetch_for_server()를 쓰고, 그 결과를 화면·로그에 내지 않는다.
 """
 
+import re
+
 import httpx
 
 from app.a3_judge.history_lookup.model_key import same_model
@@ -53,8 +55,24 @@ def _child(
     return None
 
 
+def shipper_alias(shipper_id: str) -> str:
+    """화주 별칭(가명): 화면 이름 'A사(가전)'·'C사'에서 '사'와 괄호를 뺀 것. 새 화주(id S0001 등)도 드라이브 폴더를
+    별칭으로 찾게(12/01). 설정을 못 읽으면 id 그대로."""
+    try:
+        from app.a4_settings.engine.service import get_rules
+
+        name = str(get_rules(shipper_id).display_name or "")
+    except Exception:  # noqa: BLE001
+        return shipper_id
+    name = re.sub(r"\(.*?\)", "", name).strip()
+    return name[:-1] if name.endswith("사") and len(name) > 1 else (name or shipper_id)
+
+
 def shipper_folder_names(shipper_id: str) -> list[str]:
-    return [f"{shipper_id}기업", shipper_id]
+    """자료 드라이브 화주 폴더로 인정하는 이름: A기업·A 처럼 id, 새 화주는 별칭(C기업·C·C사)도."""
+    al = shipper_alias(shipper_id)
+    names = [f"{shipper_id}기업", shipper_id, f"{al}기업", al, f"{al}사"]
+    return list(dict.fromkeys(n for n in names if n))
 
 
 def find_model_docs(shipper_id: str, model: str) -> dict:

@@ -41,12 +41,22 @@ FOLDER_MIME = "application/vnd.google-apps.folder"
 _shipper_folders: dict[tuple[str, str], str] = {}
 
 
+def folder_name(shipper_id: str) -> str:
+    """결과물 화주 폴더 이름: 기존 A·B는 그대로, 새 화주(S0001 등)는 알아보기 쉬운 별칭(C 등, 가명)."""
+    if len(shipper_id) == 1:
+        return shipper_id
+    from app.a3_judge.model_docs.service import shipper_alias
+
+    return shipper_alias(shipper_id)
+
+
 def shipper_folder(root: str, shipper_id: str, h: dict[str, str]) -> str:
     """root 아래 화주 폴더(이름 = 가명 id 'A'·'B') id. 없으면 만든다. 화주 실명은 쓰지 않는다."""
     key = (root, shipper_id)
     if key in _shipper_folders:
         return _shipper_folders[key]
-    q = f"name = '{shipper_id}' and '{root}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"
+    name = folder_name(shipper_id)
+    q = f"name = '{name}' and '{root}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"
     found = _call(
         "GET",
         DRIVE_FILES,
@@ -66,7 +76,7 @@ def shipper_folder(root: str, shipper_id: str, h: dict[str, str]) -> str:
             DRIVE_FILES,
             h,
             params={"supportsAllDrives": "true", "fields": "id"},
-            json={"name": shipper_id, "mimeType": FOLDER_MIME, "parents": [root]},
+            json={"name": name, "mimeType": FOLDER_MIME, "parents": [root]},
         )["id"]
     _shipper_folders[key] = fid
     return fid
