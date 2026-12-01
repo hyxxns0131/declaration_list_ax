@@ -6,7 +6,7 @@
 - 모양: 1행 안내("프로그램이 씁니다 — 수정은 탭 5에서", 반영 시각), 2행 머리글(검역이력 26칸, 색상 화주는 재질 다음에 색상),
   3행부터 신고건 순서대로 행, 신고건 사이 빈 행 1개(기존 검역이력 시트와 같음). 값 = 확정 값(final) 우선, 없으면 프로그램 값.
 - 한 방향: 시트에서 손으로 고친 값은 다음 반영 때 덮어쓴다(안내 행에 적음).
-- 재질 칸 색(12/01, 원본 시트처럼): 재질 글자가 완전히 같으면 같은 색, 처음 나온 순서대로 6색을 돌려 씀(화면과 같은 규칙)
+- 재질 칸 색(12/01, 원본 시트처럼): 재질 글자가 완전히 같으면 같은 색, 처음 나온 순서대로 10색을 돌려 씀(화면과 같은 규칙)
 - 원본 파일·화주 실명은 쓰지 않는다(행 값은 검역이력 그대로, 화주 이름은 가명 'A사').
 - 구글 로그인·폴더 없음 → 아무것도 쓰지 않고 이유만. 실패해도 내 PC 값(로컬 DB)은 그대로다.
 """
@@ -75,8 +75,19 @@ def build_values(
     return out
 
 
-# 화면(frontend/components/judge/materialColors.ts)과 같은 6색: 연두·노랑·하늘·분홍·주황·보라
-MATERIAL_COLORS = ["#d9ead3", "#fff2cc", "#cfe2f3", "#f4cccc", "#fce5cd", "#d9d2e9"]
+# 화면(frontend/components/judge/materialColors.ts)과 같은 10색: 연두·노랑·하늘·분홍·주황·보라·청록·자주·파랑·올리브
+MATERIAL_COLORS = [
+    "#d9ead3",
+    "#fff2cc",
+    "#cfe2f3",
+    "#f4cccc",
+    "#fce5cd",
+    "#d9d2e9",
+    "#d0e0e3",
+    "#ead1dc",
+    "#c9daf8",
+    "#e6e6c2",
+]
 
 
 def material_colors(values: list[list[str]], col: int) -> list[tuple[int, str]]:

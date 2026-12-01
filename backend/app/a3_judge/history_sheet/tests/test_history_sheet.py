@@ -21,7 +21,7 @@ def test_build_values_blank_row_between_declarations_and_final_first():
 
 
 def test_material_colors_same_text_same_color():
-    """12/01: 재질 글자가 완전히 같으면 같은 색, 다르면 다른 색(처음 나온 순서, 6색 반복), 빈 행은 색 없음."""
+    """12/01: 재질 글자가 완전히 같으면 같은 색, 다르면 다른 색(처음 나온 순서, 10색 반복), 빈 행은 색 없음."""
     from app.a3_judge.history_sheet.service import MATERIAL_COLORS, material_colors
 
     vals = [["안내"], ["재질"], ["가, 나"], ["가, 나"], [], ["가, 나, 다"], ["가, 나"]]
