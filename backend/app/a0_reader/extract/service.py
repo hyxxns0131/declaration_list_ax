@@ -17,6 +17,7 @@ from app.a0_reader.extract.ai_read import grid_text, read_with_ai
 from app.a0_reader.extract.excel import Grid, read_excel, read_excel_sheets
 from app.a0_reader.extract.grid_parse import (
     GridResult,
+    co_exporter,
     date_only,
     parse_grid,
     to_date_text,
@@ -91,11 +92,16 @@ def _mark_sources(doc: ParsedDocument, source: str) -> None:
 def _fill_from_ai(doc: ParsedDocument, ai: object, source: str) -> list[str]:
     """비어 있는 칸만 AI 값으로 채운다(규칙 값은 덮지 않음). 채운 칸 이름 목록."""
     filled: list[str] = []
-    for k, v in ai.model_dump(exclude={"lines"}).items():  # type: ignore[attr-defined]
+    for k, v in ai.model_dump(exclude={"lines", "manufacturer_basis"}).items():  # type: ignore[attr-defined]
         if v not in (None, "") and not getattr(doc, k):
             setattr(doc, k, v)
             doc.sources[k] = source
             filled.append(k)
+    if getattr(ai, "manufacturer_basis", "") == "exporter" and "manufacturer_name" in filled:
+        # 생산자 칸이 없는 C/O 양식: 1번 칸 수출자를 제조사로 읽었다는 표시(화면 출처 글자)
+        for k in ("manufacturer_name", "manufacturer_address"):
+            if k in filled:
+                doc.sources[k] = f"{source}·{CO_EXPORTER_NOTE}"
     if merge_lines(doc, ai.lines, source):  # type: ignore[attr-defined]
         filled.append("lines")
     doc.doc_date = to_date_text(doc.doc_date)
@@ -306,6 +312,19 @@ def _extract_grid(
             doc.bl_no = got
             doc.sources["bl_no"] = "ocr"
             doc.warnings.append(OCR_BL_WARNING)
+    if doc_type == "CO" and not doc.manufacturer_name and ext == ".pdf":
+        # AI로 못 채운 C/O: 생산자 칸이 없는 양식이면 1번 칸 수출자를 PC 안 글자·OCR에서 읽는다(밖으로 안 보냄, 12/01)
+        name, addr = co_exporter(
+            text.splitlines() if text.strip() else (ocr or ocr_text_lines(path))
+        )
+        if name:
+            doc.manufacturer_name = name
+            doc.sources["manufacturer_name"] = (
+                f"ocr·{CO_EXPORTER_NOTE}" if not text.strip() else f"pdf·{CO_EXPORTER_NOTE}"
+            )
+            if addr and not doc.manufacturer_address:
+                doc.manufacturer_address = addr
+                doc.sources["manufacturer_address"] = doc.sources["manufacturer_name"]
     if doc.doc_date:
         # 날짜 칸에 주소 등 다른 글이 섞여 오면 날짜만(YYYY-MM-DD). 날짜가 없으면 비워 '확인 필요'로(12/01)
         got_date, guessed = date_only(doc.doc_date)
@@ -331,6 +350,7 @@ def _extract_grid(
 
 # 그 서류에 원래 잘 안 적히는 칸 — 비어도 '못 읽음'으로 알리지 않는다(AI 보충은 계속 시도). 인보이스·패킹리스트에는
 # B/L 번호가 없는 경우가 많다(12/01: 3종 모두 '일부 확인 필요'로 뜨던 문제)
+CO_EXPORTER_NOTE = "C/O 수출자 칸(생산자 칸 없는 양식)"
 NOT_EXPECTED = {("CI", "bl_no"), ("PL", "bl_no")}
 _BL_IN_NAME = re.compile(r"(?<![A-Z0-9])([A-Z]{3,5}\d{6,10})(?=[A-Z]{0,3}(?:[^A-Z0-9]|$))")
 
