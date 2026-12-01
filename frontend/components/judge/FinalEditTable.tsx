@@ -9,6 +9,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 
+import { onHistorySync, scheduleHistorySync } from "@/components/judge/historySync";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import { materialColorMap } from "@/components/judge/materialColors";
 import { RowFilter, emptyFilter, passes } from "@/components/judge/RowFilter";
@@ -17,7 +18,6 @@ import { toTsv } from "@/components/judge/useSheetGrid";
 import { ErrorLine } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { patchCell } from "@/lib/api/history";
-import { syncHistorySheet } from "@/lib/api/judge";
 import type { HistorySheetOut } from "@/lib/api/judge";
 import { fmtCell, shown } from "@/lib/format";
 import { JUDGE } from "@/lib/text/judge";
@@ -28,7 +28,6 @@ const COMPUTED = new Set(["가격(USD)", "USD 환율", "CI 통화 환율"]);
 const NUM = new Set(["입수", "카톤 수", "순중량", "가격(수출국)"]);
 const CHECK = new Set(["need_check", "mismatch", "need_input"]);
 const MATERIAL_COL = "재질 (재질 코드명으로 작성, 가나다 순으로 기재)";
-const SYNC_DELAY_MS = 3000; // 고친 뒤 이만큼 조용하면 시트에 한 번에 반영
 
 const th = {
   textAlign: "left",
@@ -187,7 +186,6 @@ export function FinalEditTable({
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [sync, setSync] = useState<{ state: "idle" | "waiting" | "busy"; out: HistorySheetOut | null }>({ state: "idle", out: null });
-  const timer = useRef<number | null>(null);
   const tableRef = useRef<HTMLTableElement | null>(null);
   const keyMove = useRef(false);
 
@@ -264,25 +262,14 @@ export function FinalEditTable({
     [columns],
   );
 
-  const runSync = useCallback(async () => {
-    setSync((s) => ({ ...s, state: "busy" }));
-    try {
-      setSync({ state: "idle", out: await syncHistorySheet(shipperId) });
-    } catch (e) {
-      setSync({ state: "idle", out: { ok: false, reason: String((e as Error)?.message ?? e) } });
-    }
-  }, [shipperId]);
-
-  const schedule = useCallback(() => {
-    if (timer.current) window.clearTimeout(timer.current);
-    setSync((s) => ({ ...s, state: "waiting" }));
-    timer.current = window.setTimeout(() => void runSync(), SYNC_DELAY_MS);
-  }, [runSync]);
+  // 시트 반영은 공용 예약(historySync): 탭을 옮겨도 예약이 취소되지 않고, 탭 4에서 고른 값도 같은 방식으로 반영(12/01)
+  const schedule = useCallback(() => scheduleHistorySync(shipperId), [shipperId]);
   useEffect(
-    () => () => {
-      if (timer.current) window.clearTimeout(timer.current);
-    },
-    [],
+    () =>
+      onHistorySync((sid, s) => {
+        if (sid === shipperId) setSync((old) => ({ state: s.state, out: s.out ?? (s.state === "idle" ? null : old.out) }));
+      }),
+    [shipperId],
   );
 
   const editRef = useRef(editing);

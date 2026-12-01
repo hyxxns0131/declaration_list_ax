@@ -14,6 +14,7 @@
 import json
 from datetime import datetime
 
+from app.a3_judge.item_sheet.alias_mask import alias_values
 from app.a3_judge.item_sheet.google_sheet import (
     DRIVE_FILES,
     SHEET_MIME,
@@ -215,7 +216,9 @@ def sync(shipper_id: str) -> dict:
     rows = work_db.list_rows(shipper_id)
     order = [d.row_ids for d in work_db_more.list_declarations(shipper_id)]
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
-    values = build_values(shipper_id, rows, order, now)
+    values = alias_values(
+        build_values(shipper_id, rows, order, now)
+    )  # 화주명은 별칭(A사·B사)으로만
     folder = shipper_folder(
         folder, shipper_id, h
     )  # 화주 폴더(A·B) 안, 품목사항 시트와 같은 곳(12/01)

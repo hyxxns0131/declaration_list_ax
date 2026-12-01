@@ -17,6 +17,7 @@ from datetime import date
 
 import httpx
 
+from app.a3_judge.item_sheet.alias_mask import alias_values
 from app.a3_judge.item_sheet.build import HEADERS, build_item_sheet
 from app.a3_judge.item_sheet.bulk import _declarations, _problems
 from app.a4_settings.engine.service import get_rules
@@ -123,7 +124,8 @@ def create_item_sheet(shipper_id: str, declaration_id: str) -> dict:
     if not h:
         return {"ok": False, "reason": "구글 로그인 필요(token.json 없음 또는 만료)."}
     title = sheet_title(shipper_id, number)
-    values = [[name for name, _ in HEADERS], *build_item_sheet(rows).rows]
+    # 화주명은 별칭(A사·B사)으로만(공유용 시트, 12/01). 유니패스용 신고 엑셀은 원래 값 그대로
+    values = alias_values([[name for name, _ in HEADERS], *build_item_sheet(rows).rows])
     folder = shipper_folder(folder, shipper_id, h)
     sid, url = _reuse(declaration_id, folder, title, h)
     if sid:
@@ -146,7 +148,48 @@ def create_item_sheet(shipper_id: str, declaration_id: str) -> dict:
         params={"valueInputOption": "RAW"},
         json={"range": "A1", "majorDimension": "ROWS", "values": values},
     )
+    try:
+        mark_stale(shipper_id, h)
+    except AppError:
+        pass
     return {"ok": True, "title": title, "url": url, "rows": len(values) - 1}
+
+
+STALE_PREFIX = "(전) "
+
+
+def mark_stale(shipper_id: str, h: dict[str, str]) -> int:
+    """신고건이 합쳐지거나 나뉘어 더는 없는 신고건의 품목사항 시트 이름 앞에 '(전) '을 붙인다(12/01 LSY).
+    지우지 않는다. 한 번 붙인 시트는 다시 건드리지 않는다. 붙인 개수를 돌려준다."""
+    live = {d.declaration_id for _n, d, _r in _declarations(shipper_id)}
+    data = _load_cache()
+    n = 0
+    for did, hit in data.items():
+        if not did.startswith(f"{shipper_id}-") or did in live or hit.get("stale"):
+            continue
+        try:
+            got = _call(
+                "GET",
+                f"{DRIVE_FILES}/{hit['id']}",
+                h,
+                params={"supportsAllDrives": "true", "fields": "name,trashed"},
+            )
+            if not got.get("trashed") and not str(got.get("name", "")).startswith(STALE_PREFIX):
+                _call(
+                    "PATCH",
+                    f"{DRIVE_FILES}/{hit['id']}",
+                    h,
+                    params={"supportsAllDrives": "true", "fields": "id"},
+                    json={"name": STALE_PREFIX + str(got.get("name", ""))},
+                )
+                n += 1
+        except AppError:
+            pass  # 지워졌거나 권한이 바뀜 — 표시만 못 할 뿐
+        hit["stale"] = True
+    p = _cache_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return n
 
 
 def create_item_sheets(shipper_id: str, declaration_ids: list[str]) -> dict:
@@ -161,6 +204,12 @@ def create_item_sheets(shipper_id: str, declaration_ids: list[str]) -> dict:
             made += 1
         else:
             failed.append({"declaration_id": did, "reason": out.get("reason", "")})
+    h = google_auth.headers()
+    if h and made:
+        try:
+            mark_stale(shipper_id, h)  # 없어진 신고건 시트에 '(전)'
+        except AppError:
+            pass
     return {"ok": not failed, "made": made, "failed": failed}
 
 

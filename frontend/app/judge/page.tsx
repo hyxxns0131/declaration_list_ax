@@ -8,6 +8,7 @@ import { DeclarationRowsTable } from "@/components/judge/DeclarationRowsTable";
 import { JudgeDetailPanel } from "@/components/judge/JudgeDetailPanel";
 import { RowFilter, emptyFilter, needsCheck, passes } from "@/components/judge/RowFilter";
 import type { RowFilterState } from "@/components/judge/RowFilter";
+import { scheduleHistorySync } from "@/components/judge/historySync";
 import { materialColorMap } from "@/components/judge/materialColors";
 import { useSheetGrid } from "@/components/judge/useSheetGrid";
 import { JUDGE_COLUMNS, JudgeEvidence } from "@/components/judge/JudgeEvidence";
@@ -100,6 +101,9 @@ export default function JudgePage() {
     setBusy(true);
     rejudgeShipper(shipperId)
       .catch(() => undefined) // 실패해도 저장된 결과는 보여 준다
+      .then((r) => {
+        if (r?.rejudged) scheduleHistorySync(shipperId); // 다시 판단으로 바뀐 값도 시트에
+      })
       .finally(() => {
         setBusy(false);
         void load();
@@ -260,7 +264,15 @@ export default function JudgePage() {
       {active && <JudgeDetailPanel row={active} onClose={() => setActive(null)} />}
 
       {evidence && (
-        <JudgeEvidence row={evidence.row} column={evidence.column} onClose={() => setEvidence(null)} onChanged={load} />
+        <JudgeEvidence
+          row={evidence.row}
+          column={evidence.column}
+          onClose={() => setEvidence(null)}
+          onChanged={() => {
+            void load();
+            scheduleHistorySync(shipperId); // 고른 값도 몇 초 뒤 드라이브 검역이력 시트에(12/01)
+          }}
+        />
       )}
     </div>
   );
