@@ -106,7 +106,7 @@ export function RowFilter({
   const set = (patch: Partial<RowFilterState>) => onChange({ ...value, ...patch });
   const filtered = visible < total || !!(value.from || value.to || value.v1.trim() || value.v2.trim());
   const colSelect = (id: string, v: string, key: "f1" | "f2") => (
-    <select id={id} aria-label={R.field} value={v} onChange={(e) => set({ [key]: e.target.value })} style={box}>
+    <select id={id} aria-label={R.field} value={v} onChange={(e) => set({ [key]: e.target.value })} style={{ ...box, flex: "0 1 130px", minWidth: 90, maxWidth: 150 }}>
       <option value={ANY}>{R.anyCol}</option>
       {columns.map((c) => (
         <option key={c} value={c}>
@@ -118,30 +118,31 @@ export function RowFilter({
   return (
     <div
       role="search"
-      style={{ display: "flex", gap: space.xs, alignItems: "center", flexWrap: "wrap", fontSize: font.sm, marginBottom: space.xs }}
+      // 한 줄 유지(12/01: 사이드바를 열면 아래로 잘려 내려감) — 글자 칸이 줄어들고, 그래도 좁으면 가로 스크롤
+      style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "nowrap", overflowX: "auto", fontSize: font.sm, marginBottom: space.xs, paddingBottom: 2 }}
     >
-      <select id="rf-status" aria-label={R.status} value={value.status} onChange={(e) => set({ status: e.target.value as RowStatus })} style={box}>
+      <select id="rf-status" title={R.statusHint} aria-label={R.status} value={value.status} onChange={(e) => set({ status: e.target.value as RowStatus })} style={{ ...box, flex: "0 0 auto" }}>
         <option value="active">{R.statusActive}</option>
         <option value="check">{R.statusCheck}</option>
         <option value="all">{R.statusAll}</option>
       </select>
-      <select id="rf-datecol" aria-label={R.dateCol} value={value.dateCol} onChange={(e) => set({ dateCol: e.target.value })} style={box}>
+      <select id="rf-datecol" aria-label={R.dateCol} value={value.dateCol} onChange={(e) => set({ dateCol: e.target.value })} style={{ ...box, flex: "0 0 auto" }}>
         {DATE_COLS.map((c) => (
           <option key={c} value={c}>
             {c}
           </option>
         ))}
       </select>
-      <input id="rf-from" type="date" aria-label={R.from} value={value.from} onChange={(e) => set({ from: e.target.value })} style={box} />
+      <input id="rf-from" type="date" aria-label={R.from} value={value.from} onChange={(e) => set({ from: e.target.value })} style={{ ...box, flex: "0 1 128px", minWidth: 100 }} />
       <span style={{ color: colors.muted }}>~</span>
-      <input id="rf-to" type="date" aria-label={R.to} value={value.to} onChange={(e) => set({ to: e.target.value })} style={box} />
+      <input id="rf-to" type="date" aria-label={R.to} value={value.to} onChange={(e) => set({ to: e.target.value })} style={{ ...box, flex: "0 1 128px", minWidth: 100 }} />
       {colSelect("rf-f1", value.f1, "f1")}
-      <input id="rf-v1" type="search" aria-label={R.value} placeholder={R.value} value={value.v1} onChange={(e) => set({ v1: e.target.value })} style={{ ...box, minWidth: 140 }} />
-      <span style={{ fontWeight: 700, color: colors.muted }}>AND</span>
+      <input id="rf-v1" type="search" aria-label={R.value} placeholder={R.value} value={value.v1} onChange={(e) => set({ v1: e.target.value })} style={{ ...box, flex: "1 1 110px", minWidth: 64 }} />
+      <span style={{ fontWeight: 700, color: colors.muted, flex: "0 0 auto" }}>AND</span>
       {colSelect("rf-f2", value.f2, "f2")}
-      <input id="rf-v2" type="search" aria-label={R.value} placeholder={R.value} value={value.v2} onChange={(e) => set({ v2: e.target.value })} style={{ ...box, minWidth: 140 }} />
+      <input id="rf-v2" type="search" aria-label={R.value} placeholder={R.value} value={value.v2} onChange={(e) => set({ v2: e.target.value })} style={{ ...box, flex: "1 1 110px", minWidth: 64 }} />
       {/* 검색 버튼 없이 바로 걸러진다(12/01) — 걸러졌으면 개수를 파랗게, [초기화]로 한 번에 비우기 */}
-      <span style={{ marginLeft: "auto", display: "inline-flex", gap: space.sm, alignItems: "center" }}>
+      <span style={{ marginLeft: "auto", display: "inline-flex", gap: space.sm, alignItems: "center", flex: "0 0 auto", whiteSpace: "nowrap" }}>
         {filtered && (
           <button
             type="button"

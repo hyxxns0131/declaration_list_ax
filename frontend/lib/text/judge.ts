@@ -112,7 +112,7 @@ export const JUDGE = {
   },
   // 사이드바 › 판단 근거 (DESIGN 5-2)
   evidencePage: {
-    moved: "판단 근거는 신고건 묶음 화면으로 옮겼습니다. 이동 중…",
+    moved: "이 자리는 품목사항 내려받기로 바뀌었습니다. 이동 중…",
     title: "판단 근거",
     sub: "행마다 재질·실적·제조사 값과 근거를 봅니다. ⓘ를 누르면 후보와 근거(서류·이력·규칙)가 열립니다.",
     onlyCheck: "확인 필요만 보기",
@@ -133,7 +133,8 @@ export const JUDGE = {
   },
   rowFilter: {
     status: "상태",
-    statusActive: "진행 중(승인 제외)",
+    statusActive: "진행 중",
+    statusHint: "진행 중 = 승인된 행은 빼고 보기",
     statusCheck: "확인할 것만",
     statusAll: "전체(승인 포함)",
     dateCol: "날짜 기준",
@@ -142,7 +143,7 @@ export const JUDGE = {
     field: "찾을 칸",
     anyCol: "모든 칸",
     value: "찾을 글자",
-    count: (shown: number, total: number, unit: string) => `${total}${unit} 중 ${shown}${unit} 보는 중`,
+    count: (shown: number, total: number, unit: string) => `${shown} / ${total}${unit}`,
     reset: "초기화",
     none: "조건에 맞는 것이 없습니다. 상태·날짜·찾을 글자를 바꿔 보세요.",
   },
