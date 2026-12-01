@@ -140,9 +140,8 @@ export function DeclarationRowsTable({
           })}
         </tbody>
       </table>
-      <div style={{ fontSize: font.sm, color: colors.muted, marginTop: space.xs }}>
-        {grid.copied ? P.gridCopied : P.gridHint}
-      </div>
+      {/* 사용법 안내는 탭 4 아래에 한 번만(12/01). 여기서는 복사했을 때만 알림 */}
+      {grid.copied && <div style={{ fontSize: font.sm, color: colors.muted, marginTop: space.xs }}>{P.gridCopied}</div>}
     </div>
   );
 }

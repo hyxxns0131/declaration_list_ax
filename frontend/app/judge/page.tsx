@@ -248,7 +248,7 @@ export default function JudgePage() {
         </table>
         </div>
         <div style={{ fontSize: font.sm, color: colors.muted, marginTop: space.xs }}>
-          {sumGrid.copied ? P.gridCopied : P.sumGridHint}
+          {sumGrid.copied ? P.gridCopied : P.gridHint}
         </div>
         </Card>
       )}
