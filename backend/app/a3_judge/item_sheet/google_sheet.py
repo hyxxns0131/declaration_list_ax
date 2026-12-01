@@ -5,6 +5,7 @@
 - 12/01: 엑셀을 받을 때 자동으로 부른다(팀원·회사가 드라이브에서 품목사항 확인). 파일이 쌓이지 않게 **같은 신고건은
   같은 시트를 덮어쓴다**(신고건 id → 시트 id를 DATA_DIR/item_sheets.json에 기억, 이름은 오늘 날짜로 바꿈).
   지워졌으면 새로 만든다.
+- 12/01: 화주별 폴더(A·B, 가명)에 넣는다 — ITEM_SHEET_FOLDER_ID/{화주}/. 폴더가 없으면 만든다(검역이력 시트도 같은 폴더).
 - 만들 폴더: .env의 ITEM_SHEET_FOLDER_ID, 없으면 DRIVE_WRITE_FOLDER_ID(쓰기용 연습 드라이브, 11/30 읽기/쓰기 분리).
   폴더 ID는 공개 저장소라 .env에만.
 - 로그인·토큰은 core/storage/google_auth의 공개 함수만 쓴다. core/storage/sheets.py(공통, KHS)는 고치지 않는다.
@@ -34,6 +35,41 @@ def folder_id() -> str:
     기존 공유 드라이브는 읽기 전용이라 여기에 쓰지 않는다."""
     s = get_settings()
     return (s.item_sheet_folder_id or s.drive_write_folder_id or "").strip()
+
+
+FOLDER_MIME = "application/vnd.google-apps.folder"
+_shipper_folders: dict[tuple[str, str], str] = {}
+
+
+def shipper_folder(root: str, shipper_id: str, h: dict[str, str]) -> str:
+    """root 아래 화주 폴더(이름 = 가명 id 'A'·'B') id. 없으면 만든다. 화주 실명은 쓰지 않는다."""
+    key = (root, shipper_id)
+    if key in _shipper_folders:
+        return _shipper_folders[key]
+    q = f"name = '{shipper_id}' and '{root}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"
+    found = _call(
+        "GET",
+        DRIVE_FILES,
+        h,
+        params={
+            "q": q,
+            "fields": "files(id)",
+            "supportsAllDrives": "true",
+            "includeItemsFromAllDrives": "true",
+        },
+    ).get("files", [])
+    if found:
+        fid = found[0]["id"]
+    else:
+        fid = _call(
+            "POST",
+            DRIVE_FILES,
+            h,
+            params={"supportsAllDrives": "true", "fields": "id"},
+            json={"name": shipper_id, "mimeType": FOLDER_MIME, "parents": [root]},
+        )["id"]
+    _shipper_folders[key] = fid
+    return fid
 
 
 def sheet_title(shipper_id: str, number: int, on: date | None = None) -> str:
@@ -78,6 +114,7 @@ def create_item_sheet(shipper_id: str, declaration_id: str) -> dict:
         return {"ok": False, "reason": "구글 로그인 필요(token.json 없음 또는 만료)."}
     title = sheet_title(shipper_id, number)
     values = [[name for name, _ in HEADERS], *build_item_sheet(rows).rows]
+    folder = shipper_folder(folder, shipper_id, h)
     sid, url = _reuse(declaration_id, folder, title, h)
     if sid:
         _call("POST", f"{SHEETS_API}/{sid}/values/A1:ZZ:clear", h, json={})

@@ -19,6 +19,7 @@ from app.a3_judge.item_sheet.google_sheet import (
     SHEETS_API,
     _call,
     folder_id,
+    shipper_folder,
 )
 from app.a4_settings.engine.service import get_rules
 from app.core.config import get_settings
@@ -154,6 +155,9 @@ def sync(shipper_id: str) -> dict:
     order = [d.row_ids for d in work_db_more.list_declarations(shipper_id)]
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
     values = build_values(shipper_id, rows, order, now)
+    folder = shipper_folder(
+        folder, shipper_id, h
+    )  # 화주 폴더(A·B) 안, 품목사항 시트와 같은 곳(12/01)
     sid, url = _find_or_create(shipper_id, folder, h)
     _call("POST", f"{SHEETS_API}/{sid}/values/A1:ZZ:clear", h, json={})
     # 글자 그대로(RAW): 화물관리번호 앞자리 0 보존, 수식 실행 안 함
