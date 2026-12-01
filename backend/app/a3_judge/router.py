@@ -13,6 +13,7 @@ POST /judge/item-sheet/bulk           전체 / 고른 신고건 / 고른 묶음 
 GET  /judge/item-sheet/bulk/{file_id} ZIP 다운로드
 POST /judge/item-sheet/google?shipper_id=&declaration_id=  신고건 1건 → 공유 폴더에 구글 시트 새로 만들기 — 11/28
 GET  /judge/{row_id}/label · POST /judge/{row_id}/label/read  라벨 읽기(재질 관련 값만 저장, 11/30)
+POST /judge/history-sheet/sync?shipper_id=  검역이력 → 결과물 드라이브 구글 시트(화주별 1개, 한 방향, 12/01)
 GET  /judge/{row_id}/source?source=&ref=  재질 근거 카드 [자세히]: 근거 1건 원래 값(읽기만, 11/30)
 GET  /judge/{row_id}/model-docs       모델 자료(현품사진·라벨 엑셀·수입신고서.json) 목록 — 가린 이름·종류만, 원본 내려받기 없음(11/30)
 """
@@ -54,6 +55,17 @@ def item_sheet_google(shipper_id: str, declaration_id: str) -> dict:
     from app.a3_judge.item_sheet.google_sheet import create_item_sheet
 
     return create_item_sheet(shipper_id, declaration_id)
+
+
+@router.post("/history-sheet/sync")
+def history_sheet_sync(shipper_id: str) -> dict:
+    """탭 5 최종 수정 뒤 버튼 없이 부른다(화면이 몇 초 모아서). 실패해도 로컬 값은 그대로, 이유만 돌려준다."""
+    from app.a3_judge.history_sheet.service import sync
+
+    try:
+        return sync(shipper_id)
+    except AppError as e:
+        return {"ok": False, "reason": e.message}
 
 
 @router.post("/rejudge")

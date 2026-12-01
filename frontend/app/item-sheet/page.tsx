@@ -5,20 +5,23 @@
 // - [검토용 전체 엑셀]: 시트 1장, 신고건 사이 빈 행, 막힌 건도 이유와 함께(신고용 아님, 시연 피드백 11/27)
 // - 신고건마다 [구글 시트로]: 공유 폴더에 새 구글 시트(품목사항_A사_신고건1_날짜, 11/28)
 // - [같은 품목끼리 내려받기]: 재질·제조업소·품목·실적번호로 묶어 고른 묶음만 ZIP. 신고건을 합치지는 않는다
+// - 12/01 팀 결정: 맨 위에 '최종 확인·수정' 표(검역이력 행 전체, 칸에서 바로 고침) → 결과물 드라이브 시트 자동 반영
 import { useCallback, useEffect, useState } from "react";
 
+import { FinalEditTable } from "@/components/judge/FinalEditTable";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, PageHeader } from "@/components/ui/Card";
 import { EmptyState, ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
+import { getColumns, getHistory } from "@/lib/api/history";
 import { createItemBulk, createItemGoogleSheet, downloadItemBulk, downloadItemReview, getDeclarations, getItemGroups } from "@/lib/api/judge";
 import { fmtDate } from "@/lib/format";
 import { useShipper } from "@/lib/hooks/useShipper";
 import { T } from "@/lib/text/common";
 import { JUDGE } from "@/lib/text/judge";
-import type { Declaration } from "@/lib/types/history";
+import type { Declaration, HistoryRow } from "@/lib/types/history";
 import type { GoogleSheetOut } from "@/lib/api/judge";
 import type { ItemBulkOut, ItemGroup, ItemGroupBasis } from "@/lib/types/judge";
 
@@ -37,11 +40,22 @@ export default function ItemSheetPage() {
   const [error, setError] = useState<unknown>(null);
   const [gBusy, setGBusy] = useState<string | null>(null);
   const [gOut, setGOut] = useState<GoogleSheetOut | null>(null);
+  const [rows, setRows] = useState<HistoryRow[] | null>(null);
+  const [cols, setCols] = useState<string[]>([]);
 
   const load = useCallback(() => {
     if (!shipperId) return;
     setError(null);
     getDeclarations(shipperId).then(setDecls).catch(setError);
+    getHistory(shipperId).then(setRows).catch(setError);
+    getColumns(shipperId)
+      .then((c) => {
+        const show = c.columns.filter((x) => !c.hidden.includes(x));
+        const i = show.findIndex((x) => x.startsWith("재질 ("));
+        if (c.show_color && i >= 0) show.splice(i + 1, 0, c.color_column);
+        setCols(show);
+      })
+      .catch(setError);
   }, [shipperId]);
 
   useEffect(() => {
@@ -123,6 +137,16 @@ export default function ItemSheetPage() {
         }
       />
       {(shipperError ?? error) !== null && <ErrorLine error={shipperError ?? error} onRetry={load} />}
+      <Card title={JUDGE.finalEdit.title}>
+        <p style={{ margin: `0 0 ${space.sm}px`, fontSize: font.sm, color: colors.muted }}>{JUDGE.finalEdit.sub}</p>
+        {rows === null || decls === null ? (
+          <Skeleton lines={3} />
+        ) : rows.length === 0 ? (
+          <EmptyState text={P.empty} />
+        ) : (
+          <FinalEditTable shipperId={shipperId} rows={rows} decls={decls} columns={cols} />
+        )}
+      </Card>
 
       {gOut && (
         <Notice tone={gOut.ok ? "info" : "warn"}>

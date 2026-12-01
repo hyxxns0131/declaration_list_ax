@@ -140,5 +140,5 @@ export function useSheetGrid(values: string[][], onEdit?: (pos: Pos) => void) {
     },
   });
 
-  return { ref, onKeyDown, cellProps, selected, copied };
+  return { ref, onKeyDown, cellProps, selected, copied, cur };
 }

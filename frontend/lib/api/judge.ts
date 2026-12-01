@@ -170,3 +170,8 @@ export const getSourceDetail = (rowId: string, source: string, ref: string) =>
   api<SourceDetail>(
     `/judge/${encodeURIComponent(rowId)}/source${qs({ source, ref })}`,
   );
+
+/** 검역이력 → 결과물 드라이브 구글 시트(화주별 1개, 한 방향). 탭 5 최종 수정 뒤 버튼 없이 부른다(12/01). */
+export type HistorySheetOut = { ok: boolean; reason?: string; title?: string; url?: string; rows?: number; at?: string };
+export const syncHistorySheet = (shipperId: string) =>
+  api<HistorySheetOut>(`/judge/history-sheet/sync${qs({ shipper_id: shipperId })}`, { method: "POST" });
