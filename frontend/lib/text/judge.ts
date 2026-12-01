@@ -31,7 +31,8 @@ export const JUDGE = {
     gridHint: "표(요약표·펼친 행 표) 칸을 클릭한 뒤 방향키·Tab·Enter로 이동, Shift로 범위, Ctrl+C로 복사(엑셀에 붙여 넣기). F2 또는 [근거]로 근거 보고 후보 고르기(직접 고치기는 탭 5)",
     gridCopied: "복사했습니다 — 엑셀에 붙여 넣으세요",
     autoJudging: "열 때 자동으로 다시 판단하는 중…",
-    tab4Hint: "[근거]로 근거를 보고 후보를 고릅니다. 직접 고치기는 5. 품목사항 엑셀의 최종 확인에서. 빨간 ⚠ = 확인할 것, 왼쪽 파란 줄 = 지금 상세를 연 제품.",
+    viewing: "보는 중",
+    tab4Hint: "[근거]로 근거를 보고 후보를 고릅니다. 직접 고치기는 5. 품목사항 엑셀의 최종 확인에서. 빨간 ⚠ = 확인할 것, 파란 테두리·보는 중 = 지금 아래에 상세를 연 제품.",
     sumGridLabel: "신고건 요약표 — 칸을 고르고 방향키·Tab·Enter로 이동, Ctrl+C로 복사",
     sumGridHint: "요약표도 칸을 클릭한 뒤 방향키·Tab·Enter로 이동, Shift로 범위, Ctrl+C로 복사(엑셀에 붙여 넣기)",
   },
@@ -117,6 +118,16 @@ export const JUDGE = {
     empty: "보여 줄 행이 없습니다",
   },
   // 사이드바 › 품목사항 엑셀 (DESIGN 5-1)
+  aiTerm: {
+    unknown: "못 맞춤",
+    ask: "AI 후보",
+    asking: "묻는 중…",
+    forget: "기억 지우기",
+    forgot: "기억을 지웠습니다",
+    fail: "AI 후보를 받지 못했습니다 — 직접 확인",
+    pickHint: "누르면 이 짝을 기억합니다(다음 라벨부터 '전에 고른 값' 후보로만, 재질 칸은 안 바뀜)",
+    remembered: (code: string) => `'${code}'(으)로 기억했습니다. 재질 칸은 바뀌지 않습니다 — 확정은 [근거]·탭 5에서.`,
+  },
   rowFilter: {
     status: "상태",
     statusActive: "진행 중(승인 제외)",

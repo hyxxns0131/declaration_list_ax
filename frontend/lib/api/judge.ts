@@ -193,3 +193,23 @@ export const createItemGoogleSheets = (shipperId: string, declarationIds: string
     method: "POST",
     body: JSON.stringify({ shipper_id: shipperId, declaration_ids: declarationIds }),
   });
+
+/** 라벨에서 못 맞춘 표기 → 후보(전에 고른 값, useAi면 AI 후보). 재질 칸은 안 바꿈(12/01) */
+export type TermSuggest = {
+  term: string;
+  remembered: string;
+  candidates: { code_name: string; reason: string; how: string }[];
+  note: string;
+};
+export const suggestLabelTerm = (shipperId: string, term: string, useAi = false) =>
+  api<TermSuggest>(`/judge/label-term/suggest`, {
+    method: "POST",
+    body: JSON.stringify({ shipper_id: shipperId, term, use_ai: useAi }),
+  });
+export const rememberLabelTerm = (shipperId: string, term: string, codeName: string) =>
+  api<{ ok: boolean }>(`/judge/label-memory`, {
+    method: "POST",
+    body: JSON.stringify({ shipper_id: shipperId, term, code_name: codeName }),
+  });
+export const forgetLabelTerm = (shipperId: string, term: string) =>
+  api<{ ok: boolean }>(`/judge/label-memory${qs({ shipper_id: shipperId, term })}`, { method: "DELETE" });

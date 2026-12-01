@@ -9,6 +9,7 @@ import { Modal } from "@/components/ui/Modal";
 import { ErrorLine } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { linkText } from "@/components/judge/SourceDetailButton";
+import { UnknownTermPicker } from "@/components/judge/UnknownTermPicker";
 import { getLabel, readLabel } from "@/lib/api/judge";
 import type { LabelView } from "@/lib/api/judge";
 import { JUDGE } from "@/lib/text/judge";
@@ -16,7 +17,7 @@ import { JUDGE } from "@/lib/text/judge";
 const L = JUDGE.detail.label;
 const muted = { color: colors.muted } as const;
 
-function LabelDetail({ view, model }: { view: LabelView; model: string }) {
+function LabelDetail({ view, model, shipperId }: { view: LabelView; model: string; shipperId: string }) {
   const s = view.stored;
   return (
     <div style={{ display: "grid", gap: space.sm, fontSize: font.md, lineHeight: 1.6 }}>
@@ -45,7 +46,7 @@ function LabelDetail({ view, model }: { view: LabelView; model: string }) {
                     <td style={{ padding: 4 }}>{t.raw}</td>
                     <td style={{ padding: 4 }}>→</td>
                     <td style={{ padding: 4 }}>
-                      {t.code_name ? <Badge tone="ok">{t.code_name}</Badge> : <Badge tone="needCheck">? {L.unknown}</Badge>}
+                      {t.code_name ? <Badge tone="ok">{t.code_name}</Badge> : <UnknownTermPicker shipperId={shipperId} term={t.raw} />}
                     </td>
                     <td style={{ padding: 4, ...muted }}>{t.how}</td>
                   </tr>
@@ -85,7 +86,17 @@ function LabelDetail({ view, model }: { view: LabelView; model: string }) {
   );
 }
 
-export function LabelReadBox({ rowId, model, onChanged }: { rowId: string; model: string; onChanged?: () => void }) {
+export function LabelReadBox({
+  rowId,
+  model,
+  shipperId,
+  onChanged,
+}: {
+  rowId: string;
+  model: string;
+  shipperId: string;
+  onChanged?: () => void;
+}) {
   const [view, setView] = useState<LabelView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -141,7 +152,7 @@ export function LabelReadBox({ rowId, model, onChanged }: { rowId: string; model
       </div>
       {open && view && (
         <Modal title={`${L.title} · ${model}`} onClose={() => setOpen(false)} width={560}>
-          <LabelDetail view={view} model={model} />
+          <LabelDetail view={view} model={model} shipperId={shipperId} />
         </Modal>
       )}
     </div>

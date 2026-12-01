@@ -82,11 +82,13 @@ function MaterialCards({
   detail,
   rowId,
   model,
+  shipperId,
   onChanged,
 }: {
   detail: JudgeDetail;
   rowId: string;
   model: string;
+  shipperId: string;
   onChanged: () => void;
 }) {
   const ev = detail.material?.evidence ?? [];
@@ -141,7 +143,7 @@ function MaterialCards({
               )}
               {src === "PHOTO" && <p style={{ margin: `${space.xs}px 0 0`, color: colors.muted }}>{D.photoNote}</p>}
               {src === "PHOTO" && <ModelDocsList rowId={rowId} />}
-              {src === "PHOTO" && <LabelReadBox rowId={rowId} model={model} onChanged={onChanged} />}
+              {src === "PHOTO" && <LabelReadBox rowId={rowId} model={model} shipperId={shipperId} onChanged={onChanged} />}
             </section>
           );
         })}
@@ -285,6 +287,7 @@ export function JudgeDetailPanel({ row, onClose }: { row: HistoryRow; onClose: (
             detail={detail}
             rowId={row.row_id}
             model={row.model}
+            shipperId={row.shipper_id}
             onChanged={() => getJudge(row.row_id).then(setDetail).catch(setError)}
           />
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: space.md }}>
