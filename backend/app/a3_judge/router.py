@@ -23,7 +23,6 @@ from fastapi import APIRouter
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from app.a3_judge.grouping.service import recompute
 from app.a3_judge.item_sheet import bulk as item_bulk
 from app.a3_judge.item_sheet import service as item_sheet
 from app.a3_judge.model_docs import service as model_docs
@@ -68,7 +67,10 @@ def rejudge(shipper_id: str) -> dict:
 
 @router.post("/declarations")
 def declarations(shipper_id: str) -> list[Declaration]:
-    return recompute(shipper_id)
+    # 자동 묶기 + 담당자가 정한 신고건(KHS ③)을 함께 — 자동만 부르면 수동 조정이 화면에서 사라졌다(12/01)
+    from app.a1_history.groups.service import recompute as with_manual
+
+    return with_manual(shipper_id)
 
 
 @router.get("/declarations")

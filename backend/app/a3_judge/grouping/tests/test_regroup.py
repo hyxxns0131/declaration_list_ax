@@ -61,3 +61,17 @@ def test_row_getting_material_keeps_its_number():
     rows[1].set_ai(C_MATERIAL, "유리제")
     after = keep_ids(before, group_rows(rows, S), "T")
     assert _ids(after) == {"T-D001": ["a"], "T-D002": ["b"]}
+
+
+def test_reserved_manual_ids_not_given_to_auto_groups():
+    """12/01: 담당자가 a·b를 새 신고건 T-D003으로 나눔(KHS ③). 자동 묶음은 남은 c만 묶고,
+    사람 번호 T-D003을 가져가지 않는다(가져가면 c가 어느 신고건에도 없게 됐다)."""
+    rows = [row("a"), row("b"), row("c")]
+    before = keep_ids([], group_rows(rows, S), "T")  # D001(a,b,c)
+    before[0] = before[0].model_copy(update={"row_ids": ["c"]})
+    manual = before[0].model_copy(update={"declaration_id": "T-D003", "row_ids": ["a", "b"]})
+    after = keep_ids([*before, manual], group_rows([rows[2]], S), "T", {"T-D003"})
+    assert _ids(after) == {"T-D001": ["c"]}
+    # 새 묶음 번호도 사람 번호 뒤로
+    fresh = keep_ids([], group_rows([row("x", mat="유리제")], S), "T", {"T-D003"})
+    assert _ids(fresh) == {"T-D004": ["x"]}

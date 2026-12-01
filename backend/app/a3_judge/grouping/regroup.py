@@ -6,6 +6,7 @@
   재질이 없던 행이 재질을 얻어 키가 바뀌어도(혼자 있던 신고건) 번호를 이어받는다.
 - 새 행이 기존 묶음 키와 같으면 그 신고건에 들어간다(번호 유지, 기존 place_added와 같은 효과).
 - 짝이 없는 새 묶음은 지금까지 쓴 가장 큰 번호 다음 번호(비었던 번호를 다시 쓰지 않음 → 지난 번호와 헷갈리지 않게).
+- reserved: 담당자가 정한 신고건 번호(KHS ③ 옮기기·나누기·합치기, group_override). 자동 묶음에 주지 않고 새 번호도 그 뒤로(12/01).
 """
 
 import re
@@ -22,9 +23,13 @@ def _num(declaration_id: str) -> int:
 
 
 def keep_ids(
-    previous: list[Declaration], new: list[Declaration], shipper_id: str
+    previous: list[Declaration],
+    new: list[Declaration],
+    shipper_id: str,
+    reserved: set[str] | frozenset[str] = frozenset(),
 ) -> list[Declaration]:
     """new의 번호를 previous에 맞춘다. new 순서(화주 정렬)는 그대로."""
+    previous = [p for p in previous if p.declaration_id not in reserved]
     pairs: list[tuple[bool, int, int, int]] = []  # (같은 키, 겹친 행 수, new 위치, previous 위치)
     for ni, n in enumerate(new):
         rows = set(n.row_ids)
@@ -39,7 +44,9 @@ def keep_ids(
             continue
         taken_new[ni] = previous[pi].declaration_id
         taken_prev.add(pi)
-    next_no = max([_num(d.declaration_id) for d in previous] + [0]) + 1
+    next_no = (
+        max([_num(d.declaration_id) for d in previous] + [_num(r) for r in reserved] + [0]) + 1
+    )
     out: list[Declaration] = []
     for ni, n in enumerate(new):
         if ni in taken_new:
