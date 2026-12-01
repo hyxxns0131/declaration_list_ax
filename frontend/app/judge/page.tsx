@@ -4,8 +4,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 
 import { AppliedRules } from "@/components/judge/AppliedRules";
-import { GoogleSheetButton, GoogleSheetNotice, ItemExportBar } from "@/components/judge/ItemExports";
-import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import { DeclarationRowsTable } from "@/components/judge/DeclarationRowsTable";
 import { JudgeDetailPanel } from "@/components/judge/JudgeDetailPanel";
 import { useSheetGrid } from "@/components/judge/useSheetGrid";
@@ -14,12 +12,11 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, PageHeader } from "@/components/ui/Card";
 import { ShipperSelect } from "@/components/ui/ShipperSelect";
-import { EmptyState, ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
+import { EmptyState, ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { shippers as getShippers } from "@/lib/api/core";
 import { getHistory } from "@/lib/api/history";
-import { computeDeclarations, getDeclarations, rejudgeShipper } from "@/lib/api/judge";
-import type { GoogleSheetOut } from "@/lib/api/judge";
+import { getDeclarations, rejudgeShipper } from "@/lib/api/judge";
 import { fmtDate, shown } from "@/lib/format";
 import { T } from "@/lib/text/common";
 import { JUDGE } from "@/lib/text/judge";
@@ -49,12 +46,8 @@ export default function JudgePage() {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
   const [evidence, setEvidence] = useState<{ row: HistoryRow; column: string } | null>(null);
-  // 행 체크박스는 '고르기'만 한다. 품목사항은 도구 줄의 별도 버튼으로 만든다(시연 피드백 11/27)
-  const [picked, setPicked] = useState<Set<string>>(new Set());
   const [active, setActive] = useState<HistoryRow | null>(null);
-  const [gOut, setGOut] = useState<GoogleSheetOut | null>(null);
 
   useEffect(() => {
     getShippers()
@@ -81,11 +74,17 @@ export default function JudgePage() {
   useEffect(() => {
     setDecls(null);
     setOpen(new Set());
-    setPicked(new Set());
     setActive(null);
-    setMessage("");
-    load();
-    if (shipperId) rememberShipper(shipperId);
+    if (!shipperId) return;
+    rememberShipper(shipperId);
+    // 버튼 줄이기(12/01): [다시 판단]·[신고건 다시 계산]을 없애고 탭을 열 때 자동으로(확정 값·승인 행·수동 신고건은 그대로)
+    setBusy(true);
+    rejudgeShipper(shipperId)
+      .catch(() => undefined) // 실패해도 저장된 결과는 보여 준다
+      .finally(() => {
+        setBusy(false);
+        void load();
+      });
   }, [shipperId, load]);
 
   const byId = useMemo(() => new Map(rows.map((r) => [r.row_id, r])), [rows]);
@@ -110,47 +109,6 @@ export default function JudgePage() {
     },
   });
 
-  const recompute = async () => {
-    setBusy(true);
-    setMessage("");
-    try {
-      const d = await computeDeclarations(shipperId);
-      setMessage(P.recomputed(d.length));
-      await load();
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const rejudge = async () => {
-    setBusy(true);
-    setMessage("");
-    try {
-      const r = await rejudgeShipper(shipperId);
-      setMessage(P.rejudged(r.rejudged));
-      await load();
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const allRowIds = useMemo(() => (decls ?? []).flatMap((d) => d.row_ids), [decls]);
-  // 화면(표) 순서를 지켜서 넘긴다 — 첫 행이 대표품목
-  const pickedIds = useMemo(() => allRowIds.filter((id) => picked.has(id)), [allRowIds, picked]);
-  const pick = (ids: string[], on: boolean) => {
-    const next = new Set(picked);
-    ids.forEach((id) => (on ? next.add(id) : next.delete(id)));
-    setPicked(next);
-  };
-  const pickGroup = (d: Declaration) => {
-    setPicked(new Set(d.row_ids));
-    setOpen(new Set([...open, d.declaration_id]));
-  };
-
   const toggle = (id: string) => {
     const next = new Set(open);
     if (next.has(id)) next.delete(id);
@@ -167,17 +125,11 @@ export default function JudgePage() {
         actions={
           <>
             <ShipperSelect shippers={shippers} value={shipperId} onChange={setShipperId} />
-            <Button variant="ghost" onClick={rejudge} disabled={!shipperId || busy} title={P.rejudgeTitle}>
-              {P.rejudge}
-            </Button>
-            <Button onClick={recompute} disabled={!shipperId || busy}>
-              ⟳ {busy ? P.recomputing : P.recompute}
-            </Button>
+            {busy && <span style={{ fontSize: font.sm, color: colors.muted }}>{P.autoJudging}</span>}
           </>
         }
       />
       {shipperId && <AppliedRules shipperId={shipperId} />}
-      {message && <Notice>{message}</Notice>}
       {error !== null && <ErrorLine error={error} onRetry={load} />}
       {!shipperId && <EmptyState text={T.pickShipper} />}
       {shipperId && decls === null && error === null && <Skeleton lines={4} />}
@@ -185,37 +137,6 @@ export default function JudgePage() {
 
       {decls && decls.length > 0 && (
         <Card>
-          <div
-            style={{
-              display: "flex",
-              gap: space.sm,
-              alignItems: "flex-start",
-              justifyContent: "space-between",
-              flexWrap: "wrap",
-              marginBottom: space.sm,
-            }}
-          >
-            <div style={{ display: "flex", gap: space.xs, alignItems: "center", flexWrap: "wrap" }}>
-              <Button small onClick={() => setPicked(new Set(allRowIds))}>
-                {P.selectAll}
-              </Button>
-              <Button small variant="ghost" onClick={() => setPicked(new Set())} disabled={!picked.size}>
-                {P.clearAll}
-              </Button>
-              <span style={{ color: colors.muted, fontSize: font.sm }}>{P.pickedCount(pickedIds.length)}</span>
-            </div>
-            <div style={{ display: "grid", gap: space.xs, justifyItems: "end" }}>
-              <ItemSheetButton
-                shipperId={shipperId}
-                selectedRowIds={pickedIds}
-                onCreated={() => setPicked(new Set())}
-                showReasons
-              />
-              {/* 탭 5 기능을 여기서도(피드백 11/30 A안) — 신고용 ZIP·검토용 전체·같은 품목끼리 */}
-              <ItemExportBar shipperId={shipperId} />
-            </div>
-          </div>
-          {gOut && <GoogleSheetNotice out={gOut} />}
         <table
           ref={sumGrid.ref}
           onKeyDown={sumGrid.onKeyDown}
@@ -231,7 +152,6 @@ export default function JudgePage() {
               <th style={th}>{P.cols.records}</th>
               <th style={th}>{P.cols.rows}</th>
               <th style={th}>{P.cols.warnings}</th>
-              <th style={th} />
             </tr>
           </thead>
           <tbody>
@@ -273,30 +193,12 @@ export default function JudgePage() {
                         </Badge>
                       ))}
                     </td>
-                    <td style={td}>
-                      <div style={{ display: "flex", gap: space.xs, flexWrap: "wrap" }}>
-                        <Button small onClick={() => pickGroup(d)}>
-                          {P.pickGroup}
-                        </Button>
-                        <GoogleSheetButton
-                          shipperId={shipperId}
-                          declarationId={d.declaration_id}
-                          onResult={(out, e) => {
-                            setGOut(out);
-                            if (e) setError(e);
-                          }}
-                        />
-                      </div>
-                    </td>
                   </tr>
                   {isOpen && (
                     <tr>
-                      <td colSpan={8} style={{ padding: `${space.xs}px ${space.lg}px ${space.md}px` }}>
+                      <td colSpan={7} style={{ padding: `${space.xs}px ${space.lg}px ${space.md}px` }}>
                         <DeclarationRowsTable
                           rows={d.row_ids.map((id) => byId.get(id)).filter((r): r is HistoryRow => !!r)}
-                          picked={picked}
-                          onPick={pick}
-                          pickLabel={P.pickGroup}
                           activeId={active?.row_id ?? null}
                           onOpen={(row) => setActive(active?.row_id === row.row_id ? null : row)}
                           onEdit={(row, column) => setEvidence({ row, column })}

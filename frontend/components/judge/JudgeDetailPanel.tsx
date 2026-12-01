@@ -11,7 +11,7 @@ import { Modal } from "@/components/ui/Modal";
 import { ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { LabelReadBox } from "@/components/judge/LabelReadBox";
-import { SourceDetailButton } from "@/components/judge/SourceDetailButton";
+import { SourceDetailButton, linkText } from "@/components/judge/SourceDetailButton";
 import { getJudge, getModelDocs } from "@/lib/api/judge";
 import { fmtDate, shown } from "@/lib/format";
 import { JUDGE } from "@/lib/text/judge";
@@ -55,10 +55,9 @@ function ModelDocsList({ rowId }: { rowId: string }) {
       {docs && !docs.ok && <div style={{ color: colors.muted }}>{docs.reason}</div>}
       {docs?.ok && (
         <div style={{ display: "flex", gap: space.xs, alignItems: "center", flexWrap: "wrap", fontSize: font.sm }}>
-          <span>{D.docsCount(docs.files.length)}</span>
-          <Button small variant="ghost" onClick={() => setOpen(true)}>
-            {D.docsOpen}
-          </Button>
+          <button type="button" onClick={() => setOpen(true)} style={linkText} title={D.docsOpen}>
+            {D.docsCount(docs.files.length)}
+          </button>
         </div>
       )}
       {open && docs?.ok && (
@@ -129,11 +128,12 @@ function MaterialCards({
                 <ul style={list}>
                   {hits.map((e) => (
                     <li key={`${e.source}-${e.ref}-${e.note}`} style={item}>
-                      {e.note}
-                      {src !== "PHOTO" && e.ref && (
-                        <div>
-                          <SourceDetailButton rowId={rowId} source={e.source} refId={e.ref} title={SRC[src] ?? src} />
-                        </div>
+                      {src !== "PHOTO" && e.ref ? (
+                        <SourceDetailButton rowId={rowId} source={e.source} refId={e.ref} title={SRC[src] ?? src}>
+                          {e.note}
+                        </SourceDetailButton>
+                      ) : (
+                        e.note
                       )}
                     </li>
                   ))}

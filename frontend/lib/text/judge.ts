@@ -28,6 +28,7 @@ export const JUDGE = {
     gridLabel: "신고건 행 표 — 칸을 고르고 방향키·Tab·Enter로 이동, Ctrl+C로 복사",
     gridHint: "칸을 클릭한 뒤 방향키·Tab·Enter로 이동, Shift로 범위, Ctrl+C로 복사(엑셀에 붙여 넣기). F2 또는 [근거·수정]으로 근거 보고 후보 고르기(직접 고치기는 탭 5)",
     gridCopied: "복사했습니다 — 엑셀에 붙여 넣으세요",
+    autoJudging: "열 때 자동으로 다시 판단하는 중…",
     sumGridLabel: "신고건 요약표 — 칸을 고르고 방향키·Tab·Enter로 이동, Ctrl+C로 복사",
     sumGridHint: "요약표도 칸을 클릭한 뒤 방향키·Tab·Enter로 이동, Shift로 범위, Ctrl+C로 복사(엑셀에 붙여 넣기)",
   },
@@ -62,6 +63,7 @@ export const JUDGE = {
     docsTitle: "모델 자료(드라이브)",
     docsCount: (n: number) => `파일 ${n}개`,
     docsOpen: "목록 보기",
+    sourceOpen: "눌러서 원래 값 보기",
     sourceViewOnly: "보기만 합니다. 재질 칸은 바뀌지 않습니다.",
     label: {
       title: "라벨 읽기",

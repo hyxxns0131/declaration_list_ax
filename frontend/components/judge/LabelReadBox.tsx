@@ -1,5 +1,5 @@
 "use client";
-// 재질 카드 ④ 안: [라벨 읽기] — 카드에는 한 줄 요약, 자세한 건 모달(11/30: 카드가 길어져 읽기 불편).
+// 재질 카드 ④ 안: [라벨 읽기] — 카드에는 한 줄 요약(누르면 모달, 12/01 [자세히] 버튼 대신), 자세한 건 모달(11/30).
 // 재질 관련 값만 저장·표시. 제조자는 읽은 그때만(저장 안 함), 수출자와 다를 수 있음. 재질 칸은 안 바꿈. 담당: LSY
 import { useEffect, useState } from "react";
 
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { ErrorLine } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
+import { linkText } from "@/components/judge/SourceDetailButton";
 import { getLabel, readLabel } from "@/lib/api/judge";
 import type { LabelView } from "@/lib/api/judge";
 import { JUDGE } from "@/lib/text/judge";
@@ -118,22 +119,22 @@ export function LabelReadBox({ rowId, model, onChanged }: { rowId: string; model
       <b>{L.title}</b>
       {error !== null && <ErrorLine error={error} />}
       <div style={{ fontSize: font.sm }}>
-        {!s && <span style={muted}>{L.notYet}</span>}
+        {!s && view?.ok !== false && <span style={muted}>{L.notYet}</span>}
+        {!s && view?.ok === false && (
+          <button type="button" onClick={() => setOpen(true)} style={linkText}>
+            {view.reason}
+          </button>
+        )}
         {s && (
-          <span>
+          <button type="button" onClick={() => setOpen(true)} style={linkText} title={L.detail}>
             <span style={{ color: s.model_confirmed ? colors.ok : colors.mismatch }}>{s.model_confirmed ? "✓" : "✗"}</span>{" "}
             {s.code_names.join(", ") || "-"}
             {s.unknown.length > 0 && <span style={{ color: colors.needCheck }}> · ? {s.unknown.length}</span>}
             {view?.label_warning && <span style={{ color: colors.mismatch }}> · ⚠ {L.differ}</span>}
-          </span>
+          </button>
         )}
       </div>
       <div style={{ display: "flex", gap: space.xs, flexWrap: "wrap" }}>
-        {view && (s || view.ok === false) && (
-          <Button small variant="ghost" onClick={() => setOpen(true)}>
-            {L.detail}
-          </Button>
-        )}
         <Button small onClick={read} disabled={busy}>
           {busy ? L.reading : s ? L.reread : L.read}
         </Button>

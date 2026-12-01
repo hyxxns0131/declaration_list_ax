@@ -3,7 +3,7 @@
 // - 신고건마다 [품목사항 만들기] (예전과 같음)
 // - [신고용: 신고건별 ZIP]: 검사를 통과한 모든 신고건 → ZIP(신고건마다 xlsx + 검토용 전체 + 제외됨.txt)
 // - [검토용 전체 엑셀]: 시트 1장, 신고건 사이 빈 행, 막힌 건도 이유와 함께(신고용 아님, 시연 피드백 11/27)
-// - 신고건마다 [구글 시트로]: 공유 폴더에 새 구글 시트(품목사항_A사_신고건1_날짜, 11/28)
+// - (12/01 버튼 줄이기) 신고건마다 [구글 시트로]는 뺌 — 검역이력 시트가 자동 반영되고 유니패스에는 엑셀을 올림
 // - [같은 품목끼리 내려받기]: 재질·제조업소·품목·실적번호로 묶어 고른 묶음만 ZIP. 신고건을 합치지는 않는다
 // - 12/01 팀 결정: 맨 위에 '최종 확인·수정' 표(검역이력 행 전체, 칸에서 바로 고침) → 결과물 드라이브 시트 자동 반영
 import { useCallback, useEffect, useState } from "react";
@@ -16,13 +16,12 @@ import { Card, PageHeader } from "@/components/ui/Card";
 import { EmptyState, ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { getColumns, getHistory } from "@/lib/api/history";
-import { createItemBulk, createItemGoogleSheet, downloadItemBulk, downloadItemReview, getDeclarations, getItemGroups } from "@/lib/api/judge";
+import { createItemBulk, downloadItemBulk, downloadItemReview, getDeclarations, getItemGroups } from "@/lib/api/judge";
 import { fmtDate } from "@/lib/format";
 import { useShipper } from "@/lib/hooks/useShipper";
 import { T } from "@/lib/text/common";
 import { JUDGE } from "@/lib/text/judge";
 import type { Declaration, HistoryRow } from "@/lib/types/history";
-import type { GoogleSheetOut } from "@/lib/api/judge";
 import type { ItemBulkOut, ItemGroup, ItemGroupBasis } from "@/lib/types/judge";
 
 const P = JUDGE.page;
@@ -38,8 +37,6 @@ export default function ItemSheetPage() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ItemBulkOut | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [gBusy, setGBusy] = useState<string | null>(null);
-  const [gOut, setGOut] = useState<GoogleSheetOut | null>(null);
   const [rows, setRows] = useState<HistoryRow[] | null>(null);
   const [cols, setCols] = useState<string[]>([]);
 
@@ -97,19 +94,6 @@ export default function ItemSheetPage() {
     }
   };
 
-  const toGoogle = async (declarationId: string) => {
-    setGBusy(declarationId);
-    setGOut(null);
-    setError(null);
-    try {
-      setGOut(await createItemGoogleSheet(shipperId, declarationId));
-    } catch (e) {
-      setError(e);
-    } finally {
-      setGBusy(null);
-    }
-  };
-
   const toggle = (key: string, on: boolean) => {
     const next = new Set(picked);
     if (on) next.add(key);
@@ -148,17 +132,6 @@ export default function ItemSheetPage() {
         )}
       </Card>
 
-      {gOut && (
-        <Notice tone={gOut.ok ? "info" : "warn"}>
-          {gOut.ok ? I.googleDone(gOut.title ?? "") : I.googleFail(gOut.reason ?? "")}{" "}
-          {gOut.ok && gOut.url && (
-            <a href={gOut.url} target="_blank" rel="noreferrer">
-              {I.googleOpen}
-            </a>
-          )}
-        </Notice>
-      )}
-
       {result && (
         <Card title={I.done(result.included.length, result.excluded.length)}>
           {result.excluded.length > 0 && (
@@ -177,8 +150,11 @@ export default function ItemSheetPage() {
         </Card>
       )}
 
-      <Card title={I.byGroup}>
-        <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap", marginBottom: space.sm }}>
+      <Card>
+        {/* 버튼 줄이기(12/01): 자주 안 쓰는 '같은 품목끼리'는 접어 둔다 */}
+        <details>
+        <summary style={{ cursor: "pointer", fontWeight: 700 }}>{I.byGroup}</summary>
+        <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap", margin: `${space.sm}px 0` }}>
           <span style={{ fontSize: font.sm }}>{I.basis}</span>
           {BASES.map((b) => (
             <Badge key={b} tone={b === basis ? "info" : "neutral"} active={b === basis} onClick={() => setBasis(b)}>
@@ -222,6 +198,7 @@ export default function ItemSheetPage() {
           </div>
         )}
         <p style={{ margin: `${space.sm}px 0 0`, fontSize: font.sm, color: colors.muted }}>{I.groupNote}</p>
+        </details>
       </Card>
 
       <Card title={I.one}>
@@ -259,17 +236,7 @@ export default function ItemSheetPage() {
                     {d.warnings.length > 0 ? <Badge tone="needCheck" title={d.warnings.join("\n")}>? {d.warnings.length}</Badge> : "-"}
                   </td>
                   <td>
-                    <div style={{ display: "flex", gap: space.xs, flexWrap: "wrap" }}>
-                      <ItemSheetButton shipperId={shipperId} selectedRowIds={d.row_ids} onCreated={() => undefined} />
-                      <Button
-                        small
-                        disabled={!shipperId || gBusy !== null}
-                        onClick={() => toGoogle(d.declaration_id)}
-                        title={I.googleHint}
-                      >
-                        {gBusy === d.declaration_id ? I.googleMaking : I.google}
-                      </Button>
-                    </div>
+                    <ItemSheetButton shipperId={shipperId} selectedRowIds={d.row_ids} onCreated={() => undefined} />
                   </td>
                 </tr>
               ))}

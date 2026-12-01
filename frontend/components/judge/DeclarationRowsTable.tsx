@@ -1,6 +1,6 @@
 "use client";
 // 신고건 1개 안의 행 표(탭 4). 엑셀처럼 칸 고르기·Tab/Enter/방향키 이동·Ctrl+C 복사(피드백 11/30, useSheetGrid).
-// 값 수정은 칸의 [근거·수정](또는 F2) → JudgeEvidence. 행 고르기 체크박스와 제품명(상세 패널)은 그대로. 담당: LSY
+// 칸의 [근거·수정](또는 F2) → JudgeEvidence(후보 고르기만). 제품명 → 상세 패널. 행 고르기 체크박스는 버튼 줄이기로 뺌(12/01). 담당: LSY
 import { Badge } from "@/components/ui/Badge";
 import { colors, font, space } from "@/components/ui/tokens";
 import { JUDGE_COLUMNS } from "@/components/judge/JudgeEvidence";
@@ -26,18 +26,12 @@ function text(row: HistoryRow, column: string): string {
 
 export function DeclarationRowsTable({
   rows,
-  picked,
-  onPick,
-  pickLabel,
   activeId,
   onOpen,
   onEdit,
   attention,
 }: {
   rows: HistoryRow[];
-  picked: Set<string>;
-  onPick: (ids: string[], on: boolean) => void;
-  pickLabel: string;
   activeId: string | null;
   onOpen: (row: HistoryRow) => void;
   onEdit: (row: HistoryRow, column: string) => void;
@@ -47,7 +41,6 @@ export function DeclarationRowsTable({
   const grid = useSheetGrid(values, ({ r, c }) => {
     if (EDITABLE.has(COLS[c]) && rows[r]) onEdit(rows[r], COLS[c]);
   });
-  const ids = rows.map((r) => r.row_id);
 
   return (
     <div>
@@ -59,14 +52,7 @@ export function DeclarationRowsTable({
       >
         <thead>
           <tr>
-            <th style={{ ...th, width: 28 }}>
-              <input
-                type="checkbox"
-                aria-label={pickLabel}
-                checked={ids.length > 0 && ids.every((id) => picked.has(id))}
-                onChange={(e) => onPick(ids, e.target.checked)}
-              />
-            </th>
+            <th style={{ ...th, width: 28 }} />
             <th style={th}>{P.rowCols.model}</th>
             <th style={th}>{P.rowCols.material}</th>
             <th style={th}>{P.rowCols.record}</th>
@@ -85,12 +71,6 @@ export function DeclarationRowsTable({
                 }}
               >
                 <td style={{ ...td, whiteSpace: "nowrap" }}>
-                  <input
-                    type="checkbox"
-                    aria-label={P.pickRow(text(row, MODEL_COLUMN))}
-                    checked={picked.has(row.row_id)}
-                    onChange={(e) => onPick([row.row_id], e.target.checked)}
-                  />
                   {why && (
                     <span title={why} aria-label={why} style={{ color: colors.mismatch, fontWeight: 700, marginLeft: 4 }}>
                       ⚠
