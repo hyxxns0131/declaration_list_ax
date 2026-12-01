@@ -104,6 +104,7 @@ export function RowFilter({
   unit: string;
 }) {
   const set = (patch: Partial<RowFilterState>) => onChange({ ...value, ...patch });
+  const filtered = visible < total || !!(value.from || value.to || value.v1.trim() || value.v2.trim());
   const colSelect = (id: string, v: string, key: "f1" | "f2") => (
     <select id={id} aria-label={R.field} value={v} onChange={(e) => set({ [key]: e.target.value })} style={box}>
       <option value={ANY}>{R.anyCol}</option>
@@ -139,7 +140,19 @@ export function RowFilter({
       <span style={{ fontWeight: 700, color: colors.muted }}>AND</span>
       {colSelect("rf-f2", value.f2, "f2")}
       <input id="rf-v2" type="search" aria-label={R.value} placeholder={R.value} value={value.v2} onChange={(e) => set({ v2: e.target.value })} style={{ ...box, minWidth: 140 }} />
-      <span style={{ color: colors.muted, marginLeft: "auto" }}>{R.count(visible, total, unit)}</span>
+      {/* 검색 버튼 없이 바로 걸러진다(12/01) — 걸러졌으면 개수를 파랗게, [초기화]로 한 번에 비우기 */}
+      <span style={{ marginLeft: "auto", display: "inline-flex", gap: space.sm, alignItems: "center" }}>
+        {filtered && (
+          <button
+            type="button"
+            onClick={() => onChange({ ...emptyFilter(value.status), status: value.status })}
+            style={{ background: "none", border: "none", padding: 0, cursor: "pointer", color: colors.primary, font: "inherit", textDecoration: "underline" }}
+          >
+            {R.reset}
+          </button>
+        )}
+        <span style={{ color: filtered ? colors.primary : colors.muted, fontWeight: filtered ? 700 : 400 }}>{R.count(visible, total, unit)}</span>
+      </span>
     </div>
   );
 }

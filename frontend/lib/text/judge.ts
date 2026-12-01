@@ -122,10 +122,12 @@ export const JUDGE = {
     unknown: "못 맞춤",
     ask: "AI 후보",
     asking: "묻는 중…",
-    forget: "기억 지우기",
+    forget: "지우기",
+    save: "저장하기",
+    saved: "기억됨 ✓",
     forgot: "기억을 지웠습니다",
     fail: "AI 후보를 받지 못했습니다 — 직접 확인",
-    pickHint: "누르면 이 짝을 기억합니다(다음 라벨부터 '전에 고른 값' 후보로만, 재질 칸은 안 바뀜)",
+    pickHint: "눌러서 고른 뒤 [저장하기]를 누르면 기억합니다(다음 라벨부터 '전에 고른 값' 후보로만, 재질 칸은 안 바뀜)",
     remembered: (code: string) => `'${code}'(으)로 기억했습니다. 재질 칸은 바뀌지 않습니다 — 확정은 [근거]·탭 5에서.`,
   },
   rowFilter: {
@@ -140,6 +142,7 @@ export const JUDGE = {
     anyCol: "모든 칸",
     value: "찾을 글자",
     count: (shown: number, total: number, unit: string) => `${total}${unit} 중 ${shown}${unit} 보는 중`,
+    reset: "초기화",
     none: "조건에 맞는 것이 없습니다. 상태·날짜·찾을 글자를 바꿔 보세요.",
   },
 
