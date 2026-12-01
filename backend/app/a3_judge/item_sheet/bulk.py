@@ -18,6 +18,7 @@ from io import BytesIO
 from openpyxl import Workbook
 
 from app.a3_judge.history_lookup.model_key import product_base
+from app.a3_judge.item_sheet.alias_mask import alias_pairs, alias_text
 from app.a3_judge.item_sheet.build import HEADERS, build_item_sheet
 from app.a3_judge.item_sheet.validate import check_one_declaration
 from app.a3_judge.item_sheet.writer import write_xlsx
@@ -118,6 +119,7 @@ def review_workbook(
     ws.title = "검토용_전체"
     ws.append([REVIEW_NOTICE])
     ws.append([*REVIEW_HEAD, *(h for h, _ in HEADERS)])
+    pairs = alias_pairs()
     for i, (no, _d, rows) in enumerate(items):
         if i:
             ws.append([])  # 신고건 경계 = 빈 행 1개
@@ -125,7 +127,15 @@ def review_workbook(
         ok = "Y" if not reasons else "N"
         why = " / ".join(reasons)
         for values in build_item_sheet(rows).rows if rows else []:
-            ws.append([f"신고건{no:02d}", ok, why, *values])
+            # 검토용은 공유·확인용이라 화주명을 별칭(A사·B사)으로(12/01). 신고용 파일은 원래 값
+            ws.append(
+                [
+                    f"신고건{no:02d}",
+                    ok,
+                    why,
+                    *(alias_text(v, pairs) if isinstance(v, str) else v for v in values),
+                ]
+            )
         if not rows:
             ws.append([f"신고건{no:02d}", ok, why])
     if not items:

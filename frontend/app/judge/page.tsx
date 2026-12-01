@@ -8,6 +8,7 @@ import { DeclarationRowsTable } from "@/components/judge/DeclarationRowsTable";
 import { JudgeDetailPanel } from "@/components/judge/JudgeDetailPanel";
 import { RowFilter, emptyFilter, needsCheck, passes } from "@/components/judge/RowFilter";
 import type { RowFilterState } from "@/components/judge/RowFilter";
+import { scheduleHistorySync } from "@/components/judge/historySync";
 import { materialColorMap } from "@/components/judge/materialColors";
 import { useSheetGrid } from "@/components/judge/useSheetGrid";
 import { JUDGE_COLUMNS, JudgeEvidence } from "@/components/judge/JudgeEvidence";
@@ -98,8 +99,11 @@ export default function JudgePage() {
     rememberShipper(shipperId);
     // 버튼 줄이기(12/01): [다시 판단]·[신고건 다시 계산]을 없애고 탭을 열 때 자동으로(확정 값·승인 행·수동 신고건은 그대로)
     setBusy(true);
-    rejudgeShipper(shipperId)
+    rejudgeShipper(shipperId, true)
       .catch(() => undefined) // 실패해도 저장된 결과는 보여 준다
+      .then((r) => {
+        if (r?.rejudged) scheduleHistorySync(shipperId); // 다시 판단으로 바뀐 값도 시트에
+      })
       .finally(() => {
         setBusy(false);
         void load();
@@ -135,7 +139,7 @@ export default function JudgePage() {
     style: {
       ...td,
       outline: "none",
-      boxShadow: sumGrid.selected(r, c) ? `inset 0 0 0 2px ${colors.primary}` : "none",
+      boxShadow: "none", // 탭 4는 엑셀식 선택 표시 없음(12/01: 파란 테두리는 탭 5만)
       cursor: "cell",
     },
   });
@@ -222,8 +226,8 @@ export default function JudgePage() {
                     <td {...cell(i, 5)}>{d.row_ids.length}</td>
                     <td {...cell(i, 6)}>
                       {d.warnings.map((w) => (
-                        <Badge key={w} tone="needCheck" title={w}>
-                          ? {w}
+                        <Badge key={w} tone="mismatch" title={w}>
+                          ⚠ {w.replace(/^\?\s*/, "")}
                         </Badge>
                       ))}
                     </td>
@@ -252,7 +256,7 @@ export default function JudgePage() {
         </table>
         </div>
         <div style={{ fontSize: font.sm, color: colors.muted, marginTop: space.xs }}>
-          {sumGrid.copied ? P.gridCopied : P.gridHint}
+          {sumGrid.copied ? P.gridCopied : P.tab4Hint}
         </div>
         </Card>
       )}
@@ -260,7 +264,15 @@ export default function JudgePage() {
       {active && <JudgeDetailPanel row={active} onClose={() => setActive(null)} />}
 
       {evidence && (
-        <JudgeEvidence row={evidence.row} column={evidence.column} onClose={() => setEvidence(null)} onChanged={load} />
+        <JudgeEvidence
+          row={evidence.row}
+          column={evidence.column}
+          onClose={() => setEvidence(null)}
+          onChanged={() => {
+            void load();
+            scheduleHistorySync(shipperId); // 고른 값도 몇 초 뒤 드라이브 검역이력 시트에(12/01)
+          }}
+        />
       )}
     </div>
   );

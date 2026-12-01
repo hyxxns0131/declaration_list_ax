@@ -7,8 +7,9 @@
 // - 행이 많을 때(화주당 100~400행): 거르기(찾기·확인할 것만·승인 행), 머리글·왼쪽 두 칸 고정, 줄마다 따로 그림
 //   (칸을 옮길 때 바뀐 줄만 다시 그린다 — 400행에서 방향키가 느리던 것, 12/01). 담당: LSY
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent, MouseEvent } from "react";
+import type { ClipboardEvent, KeyboardEvent, MouseEvent } from "react";
 
+import { onHistorySync, scheduleHistorySync } from "@/components/judge/historySync";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import { materialColorMap } from "@/components/judge/materialColors";
 import { RowFilter, emptyFilter, passes } from "@/components/judge/RowFilter";
@@ -17,7 +18,6 @@ import { toTsv } from "@/components/judge/useSheetGrid";
 import { ErrorLine } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { patchCell } from "@/lib/api/history";
-import { syncHistorySheet } from "@/lib/api/judge";
 import type { HistorySheetOut } from "@/lib/api/judge";
 import { fmtCell, shown } from "@/lib/format";
 import { JUDGE } from "@/lib/text/judge";
@@ -28,7 +28,6 @@ const COMPUTED = new Set(["가격(USD)", "USD 환율", "CI 통화 환율"]);
 const NUM = new Set(["입수", "카톤 수", "순중량", "가격(수출국)"]);
 const CHECK = new Set(["need_check", "mismatch", "need_input"]);
 const MATERIAL_COL = "재질 (재질 코드명으로 작성, 가나다 순으로 기재)";
-const SYNC_DELAY_MS = 3000; // 고친 뒤 이만큼 조용하면 시트에 한 번에 반영
 
 const th = {
   textAlign: "left",
@@ -187,7 +186,6 @@ export function FinalEditTable({
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [sync, setSync] = useState<{ state: "idle" | "waiting" | "busy"; out: HistorySheetOut | null }>({ state: "idle", out: null });
-  const timer = useRef<number | null>(null);
   const tableRef = useRef<HTMLTableElement | null>(null);
   const keyMove = useRef(false);
 
@@ -264,25 +262,14 @@ export function FinalEditTable({
     [columns],
   );
 
-  const runSync = useCallback(async () => {
-    setSync((s) => ({ ...s, state: "busy" }));
-    try {
-      setSync({ state: "idle", out: await syncHistorySheet(shipperId) });
-    } catch (e) {
-      setSync({ state: "idle", out: { ok: false, reason: String((e as Error)?.message ?? e) } });
-    }
-  }, [shipperId]);
-
-  const schedule = useCallback(() => {
-    if (timer.current) window.clearTimeout(timer.current);
-    setSync((s) => ({ ...s, state: "waiting" }));
-    timer.current = window.setTimeout(() => void runSync(), SYNC_DELAY_MS);
-  }, [runSync]);
+  // 시트 반영은 공용 예약(historySync): 탭을 옮겨도 예약이 취소되지 않고, 탭 4에서 고른 값도 같은 방식으로 반영(12/01)
+  const schedule = useCallback(() => scheduleHistorySync(shipperId), [shipperId]);
   useEffect(
-    () => () => {
-      if (timer.current) window.clearTimeout(timer.current);
-    },
-    [],
+    () =>
+      onHistorySync((sid, s) => {
+        if (sid === shipperId) setSync((old) => ({ state: s.state, out: s.out ?? (s.state === "idle" ? null : old.out) }));
+      }),
+    [shipperId],
   );
 
   const editRef = useRef(editing);
@@ -330,6 +317,50 @@ export function FinalEditTable({
     keyMove.current = true;
     setCur(next);
     if (!extend) setAnchor(next);
+  };
+
+  // 엑셀에서 복사한 칸(탭·줄바꿈)을 고른 칸부터 붙여 넣기(12/01). 고칠 수 없는 칸(승인 행·계산 칸)은 건너뜀
+  const [pasteNote, setPasteNote] = useState("");
+  const onPaste = async (e: ClipboardEvent<HTMLTableElement>) => {
+    if (!cur || editing) return;
+    const text = e.clipboardData.getData("text/plain");
+    if (!text) return;
+    e.preventDefault();
+    const grid = text.replace(/\r/g, "").replace(/\n$/, "").split("\n").map((line) => line.split("\t"));
+    const jobs: { row: HistoryRow; column: string; value: string }[] = [];
+    let skipped = 0;
+    grid.forEach((vals, dr) => {
+      const line = lines[cur.r + dr];
+      vals.forEach((v, dc) => {
+        const c = cur.c + dc;
+        if (!line || c >= nCols) return;
+        if (!editable(line.row, columns, c)) {
+          skipped += 1;
+          return;
+        }
+        const column = columns[c - 1];
+        if (String(shown(line.row.cells[column]) ?? "").trim() !== v.trim()) jobs.push({ row: line.row, column, value: v });
+      });
+    });
+    if (!jobs.length) {
+      setPasteNote(F.pasted(0, skipped));
+      return;
+    }
+    setError(null);
+    setPasteNote(F.pasting(jobs.length));
+    let done = 0;
+    try {
+      for (const j of jobs) {
+        const body = j.value.trim() === "" && j.row.cells[j.column]?.final_value != null ? { column: j.column, clear: true } : { column: j.column, value: toValue(j.column, j.value) };
+        const updated = await patchCell(j.row.row_id, body);
+        setData((d) => d.map((x) => (x.row_id === updated.row_id ? updated : x)));
+        done += 1;
+      }
+    } catch (err) {
+      setError(err);
+    }
+    setPasteNote(F.pasted(done, skipped));
+    if (done) schedule();
   };
 
   const copy = async () => {
@@ -400,6 +431,7 @@ export function FinalEditTable({
     if (sync.state === "waiting") return { text: F.waiting, color: colors.muted };
     if (sync.state === "busy") return { text: F.syncing, color: colors.muted };
     if (!sync.out) return { text: F.notYet, color: colors.muted };
+    if (sync.out.ok && sync.out.unchanged) return { text: F.unchanged(sync.out.title ?? ""), color: colors.muted };
     if (sync.out.ok) return { text: F.synced(sync.out.title ?? "", sync.out.at ?? ""), color: colors.ok };
     return { text: F.syncFail(sync.out.reason ?? ""), color: colors.needCheck };
   })();
@@ -418,7 +450,7 @@ export function FinalEditTable({
       <RowFilter value={filter} onChange={setFilter} columns={columns} shown={nRows} total={all.length} unit="행" />
       {nRows === 0 && <div style={{ fontSize: font.sm, color: colors.muted }}>{JUDGE.rowFilter.none}</div>}
       <div style={{ overflow: "auto", maxHeight: "70vh" }}>
-        <table ref={tableRef} onKeyDown={onKeyDown} style={{ borderCollapse: "collapse", minWidth: "100%" }} aria-label={F.label}>
+        <table ref={tableRef} onKeyDown={onKeyDown} onPaste={(e) => void onPaste(e)} style={{ borderCollapse: "collapse", minWidth: "100%" }} aria-label={F.label}>
           <thead>
             <tr>
               <th style={{ ...th, ...stickyCol(0, colors.bg), zIndex: 3 }}>{F.groupCol}</th>
@@ -460,7 +492,7 @@ export function FinalEditTable({
           </tbody>
         </table>
       </div>
-      <div style={{ fontSize: font.sm, color: colors.muted }}>{copied ? JUDGE.page.gridCopied : F.hint}</div>
+      <div style={{ fontSize: font.sm, color: colors.muted }}>{copied ? JUDGE.page.gridCopied : pasteNote || F.hint}</div>
     </div>
   );
 }

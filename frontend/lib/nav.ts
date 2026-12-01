@@ -70,7 +70,8 @@ export const TABS: readonly Tab[] = [
     owner: "LSY",
     side: [
       { href: "/judge/", label: T.side.judge.groups, icon: "▦" },
-      { href: "/judge/evidence/", label: T.side.judge.evidence, icon: "ⓘ" },
+      // 12/01 LSY: '판단 근거' 자리에 품목사항 내려받기(탭 5와 같은 화면) — 탭 5를 없앨 수 있게. PM 확인 부탁
+      { href: "/judge/item-sheet/", label: T.side.itemSheet.all, icon: "⇩" },
     ],
   },
   {

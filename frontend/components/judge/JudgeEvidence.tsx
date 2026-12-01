@@ -42,7 +42,7 @@ function options(kind: Kind, d: JudgeDetail, row: HistoryRow): Option[] {
     return (d.maker?.candidates ?? []).map((c) => ({
       value: `${name || c.name || ""} (${c.code})`.trim(),
       label: `${c.code}: ${c.address}`,
-      note: typeof c.score === "number" ? JUDGE.evidence.score(c.score) : c.status,
+      note: typeof c.score === "number" ? JUDGE.evidence.score(c.score, d.maker?.rule?.min_score) : c.status,
     }));
   }
   return (d.record?.candidates ?? []).map((c) => ({
@@ -131,6 +131,12 @@ export function JudgeEvidence({
       {kind === "maker" && detail?.maker && (
         <div style={{ fontSize: font.sm, color: colors.muted }}>
           <div>{JUDGE.evidence.docAddress(detail.maker.address)}</div>
+          {detail.maker.rule && (
+            <div style={{ margin: "4px 0", padding: "6px 8px", background: colors.bgSubtle, borderRadius: 6, color: colors.text }}>
+              <div>{JUDGE.evidence.makerRule(detail.maker.rule.min_score, detail.maker.rule.min_gap)}</div>
+              <div>{JUDGE.evidence.makerPast(detail.maker.rule.prefer_past)}</div>
+            </div>
+          )}
           {detail.maker.notes.map((n) => (
             <div key={n}>· {n}</div>
           ))}

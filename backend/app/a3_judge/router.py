@@ -15,6 +15,7 @@ POST /judge/item-sheet/google?shipper_id=&declaration_id=  신고건 1건 → �
 POST /judge/item-sheet/google-bulk     신고용 ZIP의 신고건들 → 구글 시트(덮어씀)
 GET  /judge/{row_id}/label · POST /judge/{row_id}/label/read  라벨 읽기(재질 관련 값만 저장, 11/30)
 POST /judge/history-sheet/sync?shipper_id=  검역이력 → 결과물 드라이브 구글 시트(화주별 1개, 한 방향, 12/01)
+GET  /judge/label-memory?shipper_id= · POST /judge/label-term/suggest · POST /judge/label-memory · DELETE /judge/label-memory  라벨 못 맞춘 표기: 전에 고른 값·AI 후보(누를 때만)·기억(추천만, 12/01)
 GET  /judge/{row_id}/source?source=&ref=  재질 근거 카드 [자세히]: 근거 1건 원래 값(읽기만, 11/30)
 GET  /judge/{row_id}/model-docs       모델 자료(현품사진·라벨 엑셀·수입신고서.json) 목록 — 가린 이름·종류만, 원본 내려받기 없음(11/30)
 """
@@ -87,12 +88,18 @@ def history_sheet_sync(shipper_id: str) -> dict:
 
 
 @router.post("/rejudge")
-def rejudge(shipper_id: str) -> dict:
+def rejudge(shipper_id: str, only_if_changed: bool = False) -> dict:
     """기업 설정(재질 근거 순서 등)을 바꾼 뒤 재질·제조사·실적 다시 판단 + 신고건 다시 묶기. 확정 값·승인 행 유지.
     설정 저장(기능 4)이 판단을 다시 부르지 않아서 탭 4에서 누른다(11/28)."""
     from app.a1_history.rows.service import rejudge as rows_rejudge
+    from app.a3_judge.pipeline import freshness
 
-    return {"rejudged": rows_rejudge(shipper_id)}
+    # 탭 4를 열 때: 행·등록·설정·라벨·날짜가 지난 판단 뒤와 같으면 건너뜀(12/01, 400행 약 2초 → 바로)
+    if only_if_changed and freshness.unchanged(shipper_id):
+        return {"rejudged": 0, "skipped": True}
+    n = rows_rejudge(shipper_id)
+    freshness.remember(shipper_id)
+    return {"rejudged": n}
 
 
 @router.post("/declarations")
@@ -208,6 +215,53 @@ def row_model_docs(row_id: str) -> dict:
     if not row:
         raise AppError("not_found", "행이 없습니다.", 404)
     return model_docs.find_model_docs(row.shipper_id, row.model)
+
+
+class TermIn(BaseModel):
+    shipper_id: str
+    term: str
+    use_ai: bool = False
+
+
+class MemoryIn(BaseModel):
+    shipper_id: str
+    term: str
+    code_name: str = ""
+
+
+@router.post("/label-term/suggest")
+def label_term_suggest(body: TermIn) -> dict:
+    """못 맞춘 라벨 표기 하나 → 후보(전에 고른 값, use_ai면 AI 후보). 재질 칸은 안 바꿈."""
+    from app.a3_judge.ai_material.candidates import suggest
+
+    return suggest(body.shipper_id, body.term.strip()[:60], body.use_ai)
+
+
+@router.get("/label-memory")
+def label_memory(shipper_id: str) -> list[dict]:
+    from app.a3_judge.ai_material.learn import memory_list
+
+    return memory_list(shipper_id)
+
+
+@router.post("/label-memory")
+def label_memory_save(body: MemoryIn) -> dict:
+    """담당자가 고른 짝을 기억(다음에 '전에 고른 값' 후보로만). 공식 코드명만 받는다."""
+    from app.a3_judge.ai_material.learn import remember
+    from app.a3_judge.material.codes import load_known_names
+
+    known = load_known_names()
+    if known and body.code_name not in known:
+        raise AppError("invalid_input", "공식 재질 코드명만 기억할 수 있습니다.")
+    remember(body.shipper_id, body.term, body.code_name)
+    return {"ok": True}
+
+
+@router.delete("/label-memory")
+def label_memory_forget(shipper_id: str, term: str) -> dict:
+    from app.a3_judge.ai_material.learn import forget
+
+    return {"ok": forget(shipper_id, term)}
 
 
 @router.get("/{row_id}/source")

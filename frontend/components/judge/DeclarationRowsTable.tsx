@@ -81,7 +81,10 @@ export function DeclarationRowsTable({
                 key={row.row_id}
                 style={{
                   color: row.status === "승인" ? colors.approved : colors.text,
-                  background: activeId === row.row_id ? colors.primarySoft : why ? colors.mismatchSoft : "transparent",
+                  // 문제 행은 늘 같은 빨강 배경, 상세를 연 행은 왼쪽 파란 줄만(12/01: 선택 파랑이 문제 빨강을 덮어 색이 섞여 보임)
+                  background: why ? colors.mismatchSoft : "transparent",
+                  // 상세를 연 제품: 굵은 왼쪽 줄 + 파란 테두리 + '보는 중'(12/01: 무엇을 눌렀는지 더 잘 보이게)
+                  boxShadow: activeId === row.row_id ? `inset 6px 0 0 ${colors.primary}, inset 0 0 0 2px ${colors.primary}` : undefined,
                 }}
               >
                 <td style={{ ...td, whiteSpace: "nowrap" }}>
@@ -93,7 +96,6 @@ export function DeclarationRowsTable({
                 </td>
                 {COLS.map((column, c) => {
                   const value = values[r][c];
-                  const sel = grid.selected(r, c);
                   return (
                     <td
                       key={column}
@@ -101,7 +103,7 @@ export function DeclarationRowsTable({
                       style={{
                         ...td,
                         outline: "none",
-                        boxShadow: sel ? `inset 0 0 0 2px ${colors.primary}` : "none",
+                        boxShadow: "none", // 탭 4는 선택 테두리 없음(12/01)
                         cursor: "cell",
                       }}
                     >
@@ -124,6 +126,11 @@ export function DeclarationRowsTable({
                             {value}
                           </button>
                           {row.is_part && <Badge>{P.part}</Badge>}
+                          {activeId === row.row_id && (
+                            <Badge tone="info">
+                              {P.viewing}
+                            </Badge>
+                          )}
                         </>
                       ) : column === COLOR_COLUMN ? (
                         <span>{value || "-"}</span>

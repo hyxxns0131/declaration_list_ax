@@ -29,3 +29,27 @@ def test_material_colors_same_text_same_color():
     assert got[2] == got[3] == got[6] == MATERIAL_COLORS[0]
     assert got[5] == MATERIAL_COLORS[1]
     assert 4 not in got
+
+
+def test_sync_skips_when_unchanged(tmp_path, monkeypatch):
+    """12/01: 값이 그대로면 시트에 다시 쓰지 않는다(처음 한 번은 씀)."""
+    from app.a3_judge.history_sheet import service as s
+
+    monkeypatch.setattr(s, "folder_id", lambda: "F")
+    monkeypatch.setattr(s, "shipper_folder", lambda root, sid, h: "FA")
+    monkeypatch.setattr(s.google_auth, "headers", lambda: {"Authorization": "x"})
+    monkeypatch.setattr(s, "_cache_path", lambda: tmp_path / "history_sheets.json")
+    monkeypatch.setattr(s, "_find_or_create", lambda sid, folder, h: ("S1", "u"))
+    s._remember("A", "FA", "S1", "u")
+    monkeypatch.setattr(s.work_db, "list_rows", lambda sid: [_row("a", "BL1")])
+    monkeypatch.setattr(s.work_db_more, "list_declarations", lambda sid: [])
+    monkeypatch.setattr(s, "alias_values", lambda v: v)
+    writes = []
+    monkeypatch.setattr(
+        s,
+        "_call",
+        lambda m, u, h, **k: writes.append(m) or {"sheets": [{"properties": {"sheetId": 0}}]},
+    )
+    assert not s.sync("A").get("unchanged") and "PUT" in writes
+    writes.clear()
+    assert s.sync("A").get("unchanged") and "PUT" not in writes

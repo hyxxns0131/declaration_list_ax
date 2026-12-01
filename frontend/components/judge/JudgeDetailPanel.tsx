@@ -82,11 +82,13 @@ function MaterialCards({
   detail,
   rowId,
   model,
+  shipperId,
   onChanged,
 }: {
   detail: JudgeDetail;
   rowId: string;
   model: string;
+  shipperId: string;
   onChanged: () => void;
 }) {
   const ev = detail.material?.evidence ?? [];
@@ -141,7 +143,7 @@ function MaterialCards({
               )}
               {src === "PHOTO" && <p style={{ margin: `${space.xs}px 0 0`, color: colors.muted }}>{D.photoNote}</p>}
               {src === "PHOTO" && <ModelDocsList rowId={rowId} />}
-              {src === "PHOTO" && <LabelReadBox rowId={rowId} model={model} onChanged={onChanged} />}
+              {src === "PHOTO" && <LabelReadBox rowId={rowId} model={model} shipperId={shipperId} onChanged={onChanged} />}
             </section>
           );
         })}
@@ -161,6 +163,11 @@ function FactoryCard({ detail }: { detail: JudgeDetail }) {
     <section style={box}>
       <b>{D.factoryTitle}</b>
       <p style={{ margin: `${space.xs}px 0 0`, color: colors.muted }}>{JUDGE.evidence.docAddress(m?.address ?? "")}</p>
+      {m?.rule && (
+        <p style={{ margin: `${space.xs}px 0 0`, color: colors.muted, fontSize: font.sm }}>
+          {JUDGE.evidence.makerRule(m.rule.min_score, m.rule.min_gap)} {JUDGE.evidence.makerPast(m.rule.prefer_past)}
+        </p>
+      )}
       {m?.candidates?.length ? (
         <ul style={list}>
           {m.candidates.map((c) => (
@@ -168,7 +175,7 @@ function FactoryCard({ detail }: { detail: JudgeDetail }) {
               <b>{c.code}</b>{" "}
               {c.status && <Badge tone={c.status === "선택" ? "ok" : c.status === "제외" ? "neutral" : "info"}>{c.status}</Badge>}
               <div style={{ color: colors.muted }}>{c.address}</div>
-              {typeof c.score === "number" && <div>{JUDGE.evidence.score(c.score)}</div>}
+              {typeof c.score === "number" && <div>{JUDGE.evidence.score(c.score, m?.rule?.min_score)}</div>}
             </li>
           ))}
         </ul>
@@ -285,6 +292,7 @@ export function JudgeDetailPanel({ row, onClose }: { row: HistoryRow; onClose: (
             detail={detail}
             rowId={row.row_id}
             model={row.model}
+            shipperId={row.shipper_id}
             onChanged={() => getJudge(row.row_id).then(setDetail).catch(setError)}
           />
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: space.md }}>

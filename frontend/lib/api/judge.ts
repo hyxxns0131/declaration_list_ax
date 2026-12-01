@@ -20,9 +20,10 @@ export const computeDeclarations = (shipperId: string) =>
   });
 
 /** 기업 설정을 바꾼 뒤 재질·제조사·실적 다시 판단(확정 값 유지) */
-export const rejudgeShipper = (shipperId: string) =>
-  api<{ rejudged: number }>(
-    `/judge/rejudge?shipper_id=${encodeURIComponent(shipperId)}`,
+/** 다시 판단. onlyIfChanged면 행·등록·설정·라벨·날짜가 그대로일 때 건너뜀(탭 4를 열 때, 12/01) */
+export const rejudgeShipper = (shipperId: string, onlyIfChanged = false) =>
+  api<{ rejudged: number; skipped?: boolean }>(
+    `/judge/rejudge${qs({ shipper_id: shipperId, only_if_changed: onlyIfChanged ? "true" : null })}`,
     { method: "POST" },
   );
 
@@ -172,7 +173,16 @@ export const getSourceDetail = (rowId: string, source: string, ref: string) =>
   );
 
 /** 검역이력 → 결과물 드라이브 구글 시트(화주별 1개, 한 방향). 탭 5 최종 수정 뒤 버튼 없이 부른다(12/01). */
-export type HistorySheetOut = { ok: boolean; reason?: string; title?: string; url?: string; rows?: number; at?: string };
+export type HistorySheetOut = {
+  ok: boolean;
+  reason?: string;
+  title?: string;
+  url?: string;
+  rows?: number;
+  at?: string;
+  /** 값이 그대로라 시트에 다시 쓰지 않음(12/01) */
+  unchanged?: boolean;
+};
 export const syncHistorySheet = (shipperId: string) =>
   api<HistorySheetOut>(`/judge/history-sheet/sync${qs({ shipper_id: shipperId })}`, { method: "POST" });
 
@@ -183,3 +193,23 @@ export const createItemGoogleSheets = (shipperId: string, declarationIds: string
     method: "POST",
     body: JSON.stringify({ shipper_id: shipperId, declaration_ids: declarationIds }),
   });
+
+/** 라벨에서 못 맞춘 표기 → 후보(전에 고른 값, useAi면 AI 후보). 재질 칸은 안 바꿈(12/01) */
+export type TermSuggest = {
+  term: string;
+  remembered: string;
+  candidates: { code_name: string; reason: string; how: string }[];
+  note: string;
+};
+export const suggestLabelTerm = (shipperId: string, term: string, useAi = false) =>
+  api<TermSuggest>(`/judge/label-term/suggest`, {
+    method: "POST",
+    body: JSON.stringify({ shipper_id: shipperId, term, use_ai: useAi }),
+  });
+export const rememberLabelTerm = (shipperId: string, term: string, codeName: string) =>
+  api<{ ok: boolean }>(`/judge/label-memory`, {
+    method: "POST",
+    body: JSON.stringify({ shipper_id: shipperId, term, code_name: codeName }),
+  });
+export const forgetLabelTerm = (shipperId: string, term: string) =>
+  api<{ ok: boolean }>(`/judge/label-memory${qs({ shipper_id: shipperId, term })}`, { method: "DELETE" });

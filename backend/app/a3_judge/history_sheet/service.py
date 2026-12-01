@@ -11,9 +11,11 @@
 - 구글 로그인·폴더 없음 → 아무것도 쓰지 않고 이유만. 실패해도 내 PC 값(로컬 DB)은 그대로다.
 """
 
+import hashlib
 import json
 from datetime import datetime
 
+from app.a3_judge.item_sheet.alias_mask import alias_values
 from app.a3_judge.item_sheet.google_sheet import (
     DRIVE_FILES,
     SHEET_MIME,
@@ -159,6 +161,26 @@ def _remember(shipper_id: str, folder: str, sid: str, url: str) -> None:
     p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _last_digest(shipper_id: str, sid: str) -> str:
+    try:
+        hit = json.loads(_cache_path().read_text(encoding="utf-8")).get(shipper_id) or {}
+    except (OSError, ValueError):
+        return ""
+    return hit.get("digest", "") if hit.get("id") == sid else ""
+
+
+def _save_digest(shipper_id: str, sid: str, digest: str) -> None:
+    p = _cache_path()
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    hit = data.setdefault(shipper_id, {})
+    if hit.get("id") == sid:
+        hit["digest"] = digest
+        p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def _find_or_create(shipper_id: str, folder: str, h: dict[str, str]) -> tuple[str, str]:
     sid = _cached(shipper_id, folder)
     if sid:
@@ -215,11 +237,24 @@ def sync(shipper_id: str) -> dict:
     rows = work_db.list_rows(shipper_id)
     order = [d.row_ids for d in work_db_more.list_declarations(shipper_id)]
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
-    values = build_values(shipper_id, rows, order, now)
+    values = alias_values(
+        build_values(shipper_id, rows, order, now)
+    )  # 화주명은 별칭(A사·B사)으로만
     folder = shipper_folder(
         folder, shipper_id, h
     )  # 화주 폴더(A·B) 안, 품목사항 시트와 같은 곳(12/01)
     sid, url = _find_or_create(shipper_id, folder, h)
+    # 바뀐 게 있을 때만 쓴다(처음 한 번은 씀, 12/01): 안내 행(시각)을 뺀 값으로 비교
+    digest = hashlib.sha256(json.dumps(values[1:], ensure_ascii=False).encode("utf-8")).hexdigest()
+    if _last_digest(shipper_id, sid) == digest:
+        return {
+            "ok": True,
+            "title": sheet_title(shipper_id),
+            "url": url,
+            "rows": len(rows),
+            "at": now,
+            "unchanged": True,
+        }
     _call("POST", f"{SHEETS_API}/{sid}/values/A1:ZZ:clear", h, json={})
     # 글자 그대로(RAW): 화물관리번호 앞자리 0 보존, 수식 실행 안 함
     _call(
@@ -229,6 +264,7 @@ def sync(shipper_id: str) -> dict:
         params={"valueInputOption": "RAW"},
         json={"range": "A1", "majorDimension": "ROWS", "values": values},
     )
+    _save_digest(shipper_id, sid, digest)
     try:  # 색은 보기용이라 실패해도 값 반영은 성공으로 둔다
         _paint_materials(sid, values, values[1].index(C_MATERIAL), h)
     except Exception:  # noqa: BLE001
