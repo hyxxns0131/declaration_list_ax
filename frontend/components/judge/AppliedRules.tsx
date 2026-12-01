@@ -138,8 +138,9 @@ export function AppliedRules({ shipperId }: { shipperId: string }) {
                     title={rule.description}
                     style={{
                       display: "flex",
+                      flexDirection: rule.type === "order" ? "column" : "row", // 순서 규칙은 이름 아래에 한 줄로(12/01, 잘림 방지)
                       justifyContent: "space-between",
-                      gap: space.sm,
+                      gap: rule.type === "order" ? 2 : space.sm,
                       padding: "2px 0",
                       borderTop: `1px solid ${colors.border}`,
                       fontSize: font.sm,
@@ -149,13 +150,22 @@ export function AppliedRules({ shipperId }: { shipperId: string }) {
                     <span
                       style={{
                         flex: "0 1 auto",
-                        maxWidth: "55%",
-                        textAlign: "right",
+                        maxWidth: rule.type === "order" ? "100%" : "55%",
+                        textAlign: rule.type === "order" ? "left" : "right",
                         fontWeight: changed.includes(rule.key) ? 700 : 400,
                         color: changed.includes(rule.key) ? colors.primary : colors.muted,
                       }}
                     >
-                      {show(rule, values[rule.key])}
+                      {rule.type === "order"
+                        ? show(rule, values[rule.key])
+                            .split(" → ")
+                            .map((s, i) => (
+                              <span key={s} style={{ whiteSpace: "nowrap" }}>
+                                {i > 0 && " → "}
+                                {s}
+                              </span>
+                            ))
+                        : show(rule, values[rule.key])}
                     </span>
                   </div>
                 ))}

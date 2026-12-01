@@ -139,7 +139,7 @@ export default function JudgePage() {
     style: {
       ...td,
       outline: "none",
-      boxShadow: sumGrid.selected(r, c) ? `inset 0 0 0 2px ${colors.primary}` : "none",
+      boxShadow: "none", // 탭 4는 엑셀식 선택 표시 없음(12/01: 파란 테두리는 탭 5만)
       cursor: "cell",
     },
   });
@@ -226,8 +226,8 @@ export default function JudgePage() {
                     <td {...cell(i, 5)}>{d.row_ids.length}</td>
                     <td {...cell(i, 6)}>
                       {d.warnings.map((w) => (
-                        <Badge key={w} tone="needCheck" title={w}>
-                          ? {w}
+                        <Badge key={w} tone="mismatch" title={w}>
+                          ⚠ {w.replace(/^\?\s*/, "")}
                         </Badge>
                       ))}
                     </td>
@@ -256,7 +256,7 @@ export default function JudgePage() {
         </table>
         </div>
         <div style={{ fontSize: font.sm, color: colors.muted, marginTop: space.xs }}>
-          {sumGrid.copied ? P.gridCopied : P.gridHint}
+          {sumGrid.copied ? P.gridCopied : P.tab4Hint}
         </div>
         </Card>
       )}
