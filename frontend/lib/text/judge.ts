@@ -221,7 +221,15 @@ export const JUDGE = {
     expired: "만료",
     notFit: "공장·재질·품명이 맞지 않음",
     factoryNotes: "제조사 판단",
-    score: (s: number) => `주소 유사도 ${s.toFixed(2)}`,
+    // 주소 일치 정도를 말로(12/01: 숫자만 떠서 알기 어려움). min = 같은 공장으로 볼 최소 일치
+    score: (s: number, min = 0.45) =>
+      `${s >= 0.9 ? "주소 같음" : s >= min ? "주소 비슷함" : "주소 다름"} (${Math.round(s * 100)}%)`,
+    makerRule: (min: number, gap: number) =>
+      `고르는 기준: 서류(원산지증명서) 주소와 식약처 등록 주소가 ${Math.round(min * 100)}% 이상 같고, 2등보다 ${Math.round(gap * 100)}%p 이상 높으면 그 공장으로 자동 선택. 아니면 확인 필요.`,
+    makerPast: (on: boolean) =>
+      on
+        ? "이 화주 규칙: '서류 주소와 달라도 과거 신고 코드 우선' 켬 → 예전에 신고한 공장 코드를 먼저 씁니다(주소가 달라도)."
+        : "이 화주 규칙: '과거 신고 코드 우선' 끔 → 서류 주소로 고릅니다.",
     docAddress: (a: string) => `서류 주소: ${a || "없음"}`,
     open: "판단 근거 보기",
   },

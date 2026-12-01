@@ -31,7 +31,13 @@ export interface JudgeDetail {
   is_part: boolean;
   locked?: boolean;
   material?: { candidates: string[]; evidence: Evidence[]; order?: string[] };
-  maker?: { candidates: FactoryCandidate[]; notes: string[]; address: string };
+  maker?: {
+    candidates: FactoryCandidate[];
+    notes: string[];
+    address: string;
+    /** 고르는 기준(12/01): 주소 일치 최소값·2등과의 차이, 이 화주의 '과거 신고 코드 우선' */
+    rule?: { min_score: number; min_gap: number; prefer_past: boolean };
+  };
   record?: { candidates: RecordCandidate[]; basis_date?: string; factory?: { code: string; basis: string } };
   past_row_id?: string | null;
 }

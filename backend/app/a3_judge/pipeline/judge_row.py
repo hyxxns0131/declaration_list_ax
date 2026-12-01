@@ -175,6 +175,12 @@ def _maker(
     )
     detail["candidates"] = choice.candidates
     detail["notes"] = choice.notes
+    # 화면에 '어떤 기준으로 골랐나'를 보여 주기 위한 값(12/01: 유사도 숫자만 떠서 실무자가 알기 어려움)
+    detail["rule"] = {
+        "min_score": ctx.addr_min_score,
+        "min_gap": ctx.addr_min_gap,
+        "prefer_past": bool(prefer_past),
+    }
     note = " / ".join(choice.notes)
     source_note = "식약처 등록 공장" if src == "mfds" else "가상 공장 목록(samples)"
     rule_ev = Evidence(source="RULE", ref="factory.choose", note=f"{source_note}: {note}")
