@@ -164,6 +164,7 @@ export const JUDGE = {
     one: "신고건별 만들기",
   },
   itemSheet: {
+    compact: "⇩ 엑셀",
     title: "품목사항 만들기",
     declaration: (vessel: string, factory: string, material: string) =>
       `신고건: 모선 ${vessel || "-"} · 제조업소 ${factory || "-"} · 재질 ${material || "-"}`,

@@ -85,7 +85,7 @@ export function ItemSheetButton({
     <>
       <span title={title} style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: space.xs }}>
         <Button
-          variant={compact ? "ghost" : "primary"}
+          variant="primary"
           small={compact}
           disabled={disabled}
           aria-label={compact ? `${HOME.buttons.itemSheet} (${selectedRowIds.length})` : undefined}
@@ -96,7 +96,7 @@ export function ItemSheetButton({
             setError(null);
           }}
         >
-          {compact ? "⇩" : HOME.buttons.itemSheet}
+          {compact ? T.compact : HOME.buttons.itemSheet}
           {!compact && selectedRowIds.length ? ` (${selectedRowIds.length})` : ""}
         </Button>
         {showReasons && check && !check.ok && (

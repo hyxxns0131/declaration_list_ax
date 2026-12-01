@@ -40,9 +40,9 @@ const th = {
   zIndex: 2,
 } as const;
 // 왼쪽 고정 칸: 신고건·B/L (가로로 넘겨도 어느 행인지 보이게)
-const STICKY_LEFT = [0, 112];
+const STICKY_LEFT = [0, 150];
 const stickyCol = (c: number, bg: string) =>
-  c < STICKY_LEFT.length ? ({ position: "sticky", left: STICKY_LEFT[c], background: bg, zIndex: 1, minWidth: c === 0 ? 112 : 120 } as const) : {};
+  c < STICKY_LEFT.length ? ({ position: "sticky", left: STICKY_LEFT[c], background: bg, zIndex: 1, minWidth: c === 0 ? 150 : 120 } as const) : {};
 const tdBase = {
   padding: "4px 8px",
   borderBottom: `1px solid ${colors.border}`,
