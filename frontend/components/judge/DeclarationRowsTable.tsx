@@ -14,7 +14,9 @@ const P = JUDGE.page;
 export const MODEL_COLUMN = "한글 제품명(모델넘버)";
 // 표 칸(체크박스 칸 제외) — 순서 = 복사 순서
 // 위 신고건 요약표(제조업소 · 재질 · 실적)와 같은 흐름으로(12/01 A안)
-const COLS = [MODEL_COLUMN, JUDGE_COLUMNS.maker, JUDGE_COLUMNS.material, JUDGE_COLUMNS.record];
+export const COLOR_COLUMN = "색상";
+// 색상 칸은 늘 보임(12/01, B사 시트 모양). 값만 보여 주고 [근거]는 없음
+const COLS = [MODEL_COLUMN, JUDGE_COLUMNS.maker, JUDGE_COLUMNS.material, COLOR_COLUMN, JUDGE_COLUMNS.record];
 const EDITABLE = new Set<string>([JUDGE_COLUMNS.material, JUDGE_COLUMNS.record, JUDGE_COLUMNS.maker]);
 
 const th = { textAlign: "left", padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.sm } as const;
@@ -67,6 +69,7 @@ export function DeclarationRowsTable({
             <th style={th}>{P.rowCols.model}</th>
             <th style={th}>{P.rowCols.maker}</th>
             <th style={th}>{P.rowCols.material}</th>
+            <th style={th}>{P.rowCols.color}</th>
             <th style={th}>{P.rowCols.record}</th>
           </tr>
         </thead>
@@ -122,6 +125,8 @@ export function DeclarationRowsTable({
                           </button>
                           {row.is_part && <Badge>{P.part}</Badge>}
                         </>
+                      ) : column === COLOR_COLUMN ? (
+                        <span>{value || "-"}</span>
                       ) : (
                         <span style={{ display: "inline-flex", gap: space.xs, alignItems: "baseline", flexWrap: "wrap" }}>
                           <span

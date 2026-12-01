@@ -13,7 +13,8 @@ export const JUDGE = {
     empty: "신고건이 없습니다. 탭 3(검역 리스트)에서 서류를 올리면 묶음이 만들어집니다.",
     group: (i: number) => `신고건 ${i}`,
     cols: { vessel: "모선", factory: "제조업소", material: "재질", records: "실적", rows: "행 수", warnings: "경고" },
-    rowCols: { model: "제품(모델)", material: "재질", record: "실적접수번호", maker: "제조사" },
+    rowCols: {
+      color: "색상", model: "제품(모델)", material: "재질", record: "실적접수번호", maker: "제조사" },
     rowMissing: "행 정보를 불러오지 못했습니다",
     part: "부분품",
     selectAll: "전체 선택",

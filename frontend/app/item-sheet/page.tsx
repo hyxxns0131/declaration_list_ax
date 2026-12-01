@@ -49,7 +49,8 @@ export default function ItemSheetPage() {
       .then((c) => {
         const show = c.columns.filter((x) => !c.hidden.includes(x));
         const i = show.findIndex((x) => x.startsWith("재질 ("));
-        if (c.show_color && i >= 0) show.splice(i + 1, 0, c.color_column);
+        // 색상 칸은 화주와 상관없이 늘 보여 준다(B사 검역이력 시트 모양, 12/01). 값이 없으면 빈 칸
+        if (i >= 0 && !show.includes(c.color_column)) show.splice(i + 1, 0, c.color_column);
         setCols(show);
       })
       .catch(setError);
