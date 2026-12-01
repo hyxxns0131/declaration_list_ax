@@ -20,6 +20,7 @@ GET  /judge/{row_id}/source?source=&ref=  재질 근거 카드 [자세히]: 근�
 GET  /judge/{row_id}/model-docs       모델 자료(현품사진·라벨 엑셀·수입신고서.json) 목록 — 가린 이름·종류만, 원본 내려받기 없음(11/30)
 """
 
+import logging
 from urllib.parse import quote
 
 from fastapi import APIRouter
@@ -36,6 +37,7 @@ from app.core.storage import work_db, work_db_more
 
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 router = APIRouter(prefix="/judge", tags=["judge"])
+log = logging.getLogger(__name__)
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 ZIP = "application/zip"
 
@@ -168,11 +170,18 @@ def row_label(row_id: str) -> dict:
     row = work_db.get_row(row_id)
     if not row:
         raise AppError("not_found", "행이 없습니다.", 404)
-    saved = load(row.shipper_id, row.model)
-    return {
-        "stored": _with_memory(row.shipper_id, saved.model_dump()) if saved else None,
-        **_label_context(row),
-    }
+    try:
+        saved = load(row.shipper_id, row.model)
+        stored = _with_memory(row.shipper_id, saved.model_dump()) if saved else None
+    except Exception as e:  # noqa: BLE001 — 빨간 '연결 안 됨' 대신 이유를 보여 준다(12/01)
+        log.exception("label load failed")
+        return {
+            "ok": False,
+            "reason": f"저장된 라벨 결과를 읽지 못했습니다({type(e).__name__})",
+            "stored": None,
+            **_label_context(row),
+        }
+    return {"stored": stored, **_label_context(row)}
 
 
 def _with_memory(shipper_id: str, stored: dict) -> dict:
@@ -196,7 +205,16 @@ def row_label_read(row_id: str) -> dict:
     row = work_db.get_row(row_id)
     if not row:
         raise AppError("not_found", "행이 없습니다.", 404)
-    out = read_and_store(row.shipper_id, row.model)
+    try:
+        out = read_and_store(row.shipper_id, row.model)
+    except Exception as e:  # noqa: BLE001
+        # 읽다가 오류가 나면 화면에 '서버에 연결할 수 없습니다'(빨간 상자)만 떠서 원인을 모름(12/01 다른 PC) →
+        # 오류 종류를 이유로 돌려준다(값·경로·화주 정보는 넣지 않음). 자세한 건 서버 창 로그
+        log.exception("label read failed")
+        out = {
+            "ok": False,
+            "reason": f"라벨을 읽다가 오류가 났습니다({type(e).__name__}) — 서버 창의 오류 내용을 확인하세요",
+        }
     if out.get("ok"):
         rows_rejudge(row.shipper_id, [row_id])  # 라벨 경고(비고) 다시 계산
         row = work_db.get_row(row_id) or row
