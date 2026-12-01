@@ -17,7 +17,18 @@ import { JUDGE } from "@/lib/text/judge";
 const L = JUDGE.detail.label;
 const muted = { color: colors.muted } as const;
 
-function LabelDetail({ view, model, shipperId }: { view: LabelView; model: string; shipperId: string }) {
+function LabelDetail({
+  view,
+  model,
+  shipperId,
+  onSaved,
+}: {
+  view: LabelView;
+  model: string;
+  shipperId: string;
+  onSaved: () => void;
+}) {
+  const [editing, setEditing] = useState("");
   const s = view.stored;
   return (
     <div style={{ display: "grid", gap: space.sm, fontSize: font.md, lineHeight: 1.6 }}>
@@ -46,7 +57,16 @@ function LabelDetail({ view, model, shipperId }: { view: LabelView; model: strin
                     <td style={{ padding: 4 }}>{t.raw}</td>
                     <td style={{ padding: 4 }}>→</td>
                     <td style={{ padding: 4 }}>
-                      {t.code_name ? <Badge tone="ok">{t.code_name}</Badge> : <UnknownTermPicker shipperId={shipperId} term={t.raw} />}
+                      {t.code_name && editing !== t.raw ? (
+                        <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                          <Badge tone="ok">{t.code_name}</Badge>
+                          <button type="button" onClick={() => setEditing(t.raw)} style={linkText} title={L.changeHint}>
+                            {L.change}
+                          </button>
+                        </span>
+                      ) : (
+                        <UnknownTermPicker shipperId={shipperId} term={t.raw} matched={t.code_name ?? ""} onSaved={onSaved} />
+                      )}
                     </td>
                     <td style={{ padding: 4, ...muted }}>{t.how}</td>
                   </tr>
@@ -77,7 +97,6 @@ function LabelDetail({ view, model, shipperId }: { view: LabelView; model: strin
           )}
           <div style={{ ...muted, fontSize: font.sm }}>
             {s.source && L.source(s.source)} · {L.readAt(s.read_at.replace("T", " "))}
-            {typeof view.dropped === "number" && view.dropped > 0 && ` · ${L.dropped(view.dropped)}`}
           </div>
         </>
       )}
@@ -152,7 +171,7 @@ export function LabelReadBox({
       </div>
       {open && view && (
         <Modal title={`${L.title} · ${model}`} onClose={() => setOpen(false)} width={560}>
-          <LabelDetail view={view} model={model} shipperId={shipperId} />
+          <LabelDetail view={view} model={model} shipperId={shipperId} onSaved={() => getLabel(rowId).then(setView).catch(setError)} />
         </Modal>
       )}
     </div>

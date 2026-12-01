@@ -95,11 +95,16 @@ def map_label_materials(
 
 def _map_term(term: str, known: set[str], al: dict[str, str]) -> MappedTerm:
     name, how = _one(term, known, al)
-    if not name and not how:
+    if not name:
+        # 통째로 못 맞추거나 후보가 여럿이어도 세부로 다시 본다(12/01 실제 라벨: '금속제(스테인레스 스틸)'이
+        # 스테인레스·스테인레스합금제 등 여러 후보에 걸려 세부를 안 보던 것)
         _base, detail = split_code_name(term)
         if detail:  # '금속제(스테인레스 스틸)' → 세부 '스테인레스 스틸'로 다시
-            name, how = _one(tidy(detail), known, al)
-            how = f"세부({detail})로 맞춤" if name else how
+            d_name, d_how = _one(tidy(detail), known, al)
+            if d_name:
+                name, how = d_name, f"세부({detail})로 맞춤"
+            elif not how:
+                how = d_how
     return MappedTerm(raw=term, code_name=name, how=how or "못 맞춤")
 
 

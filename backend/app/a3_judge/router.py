@@ -169,7 +169,21 @@ def row_label(row_id: str) -> dict:
     if not row:
         raise AppError("not_found", "행이 없습니다.", 404)
     saved = load(row.shipper_id, row.model)
-    return {"stored": saved.model_dump() if saved else None, **_label_context(row)}
+    return {
+        "stored": _with_memory(row.shipper_id, saved.model_dump()) if saved else None,
+        **_label_context(row),
+    }
+
+
+def _with_memory(shipper_id: str, stored: dict) -> dict:
+    """못 맞춘 표기에 담당자가 저장해 둔 값을 채워 보여 준다(12/01)."""
+    from app.a3_judge.ai_material.learn import apply_memory
+
+    terms = apply_memory(shipper_id, stored.get("terms") or [])
+    stored = {**stored, "terms": terms}
+    stored["code_names"] = sorted({t["code_name"] for t in terms if t.get("code_name")})
+    stored["unknown"] = [t.get("raw", "") for t in terms if not t.get("code_name")]
+    return stored
 
 
 @router.post("/{row_id}/label/read")
@@ -191,6 +205,8 @@ def row_label_read(row_id: str) -> dict:
 
         saved = load(row.shipper_id, row.model)
         out["stored"] = saved.model_dump() if saved else None
+    if out.get("stored"):
+        out["stored"] = _with_memory(row.shipper_id, out["stored"])
     return {**out, **_label_context(row)}
 
 
@@ -235,6 +251,14 @@ def label_term_suggest(body: TermIn) -> dict:
     from app.a3_judge.ai_material.candidates import suggest
 
     return suggest(body.shipper_id, body.term.strip()[:60], body.use_ai)
+
+
+@router.get("/material-names")
+def material_names() -> list[str]:
+    """공식 재질 코드명 목록(라벨 표기를 담당자가 직접 고를 때, 가나다 순)."""
+    from app.a3_judge.material.codes import load_known_names
+
+    return sorted(load_known_names())
 
 
 @router.get("/label-memory")

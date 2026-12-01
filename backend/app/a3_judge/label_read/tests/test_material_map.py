@@ -58,3 +58,12 @@ def test_ocr_missing_comma_splits_words():
     assert m.terms[0].code_name == "고무제"
     # 재질처럼 안 보이는 말은 나누지 않는다
     assert [t.raw for t in map_label_materials("신소재 엑스", known).terms] == ["신소재 엑스"]
+
+
+def test_detail_tried_even_when_whole_has_many_candidates():
+    """12/01 실제 라벨: 통째로는 후보가 여럿(스테인레스·스테인레스합금제·철합금제)이어도 세부 '스테인레스 스틸'로 맞춘다."""
+    from app.a3_judge.label_read.material_map import map_label_materials
+
+    known = {"스테인레스", "스테인레스합금제", "철합금제", "금속제(불소수지도장)"}
+    t = map_label_materials("금속제(스테인레스 스틸)", known).terms[0]
+    assert t.code_name == "스테인레스", t

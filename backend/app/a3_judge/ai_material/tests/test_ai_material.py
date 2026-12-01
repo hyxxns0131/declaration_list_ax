@@ -42,3 +42,20 @@ def test_ai_off_returns_note(tmp_path, monkeypatch):
     monkeypatch.setattr(candidates.llm, "call_structured", lambda *a, **k: None)
     out = candidates.suggest("A", "트라이탄", use_ai=True)
     assert out["candidates"] == [] and "AI 후보를 받지 못함" in out["note"]
+
+
+def test_apply_memory_overrides_and_fills(tmp_path, monkeypatch):
+    """12/01: 담당자가 저장한 값은 못 맞춘 표기를 채우고, 프로그램이 맞춘 값보다 먼저 보인다."""
+    monkeypatch.setattr(learn, "_path", lambda sid: tmp_path / f"{sid}.json")
+    learn.remember("A", "트라이탄", "폴리에스터")
+    learn.remember("A", "금속제(스테인레스 스틸)", "스테인레스")
+    out = learn.apply_memory(
+        "A",
+        [
+            {"raw": "트라이탄", "code_name": "", "how": "못 맞춤"},
+            {"raw": "금속제(스테인레스 스틸)", "code_name": "철합금제", "how": "표기 차이"},
+            {"raw": "폴리프로필렌", "code_name": "폴리프로필렌", "how": "코드명 그대로"},
+        ],
+    )
+    assert [t["code_name"] for t in out] == ["폴리에스터", "스테인레스", "폴리프로필렌"]
+    assert out[0]["how"] == out[1]["how"] == "전에 고른 값(담당자)"

@@ -233,7 +233,12 @@ def _label_check(row: HistoryRow, ctx: JudgeContext) -> None:
         saved = load(row.shipper_id, row.model)
         if saved and saved.terms:
             # 라벨 읽기에서 맞춘 코드명을 쓴다(모달 표와 비고 경고가 같은 말을 하게, 12/01 시험에서 발견)
-            terms = [str(t.get("code_name") or t.get("raw") or "") for t in saved.terms]
+            from app.a3_judge.ai_material.learn import apply_memory
+
+            mem_terms = apply_memory(
+                row.shipper_id, saved.terms
+            )  # 담당자가 저장해 둔 값도 반영(12/01)
+            terms = [str(t.get("code_name") or t.get("raw") or "") for t in mem_terms]
             terms = [t for t in terms if t]
         elif saved and saved.material_text:
             terms = [tidy(t) for t in split_label_materials(saved.material_text)]
