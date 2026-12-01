@@ -8,6 +8,7 @@ import { GoogleSheetButton, GoogleSheetNotice, ItemExportBar } from "@/component
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import { DeclarationRowsTable } from "@/components/judge/DeclarationRowsTable";
 import { JudgeDetailPanel } from "@/components/judge/JudgeDetailPanel";
+import { useSheetGrid } from "@/components/judge/useSheetGrid";
 import { JUDGE_COLUMNS, JudgeEvidence } from "@/components/judge/JudgeEvidence";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -88,6 +89,26 @@ export default function JudgePage() {
   }, [shipperId, load]);
 
   const byId = useMemo(() => new Map(rows.map((r) => [r.row_id, r])), [rows]);
+  // 신고건 요약표도 엑셀처럼(칸 고르기·이동·Ctrl+C 복사). 펼친 행 표는 따로 동작(12/01)
+  const sumValues = (decls ?? []).map((d, i) => [
+    P.group(i + 1),
+    d.key.vessel_key.replace(/^모선명:/, "") + (d.arrival_date ? ` (반입 ${fmtDate(d.arrival_date)})` : ""),
+    d.key.factory_code,
+    [d.key.material, d.key.color].filter(Boolean).join(" "),
+    d.record_nos.join(", "),
+    String(d.row_ids.length),
+    d.warnings.join(" / "),
+  ]);
+  const sumGrid = useSheetGrid(sumValues);
+  const cell = (r: number, c: number) => ({
+    ...sumGrid.cellProps(r, c),
+    style: {
+      ...td,
+      outline: "none",
+      boxShadow: sumGrid.selected(r, c) ? `inset 0 0 0 2px ${colors.primary}` : "none",
+      cursor: "cell",
+    },
+  });
 
   const recompute = async () => {
     setBusy(true);
@@ -195,7 +216,12 @@ export default function JudgePage() {
             </div>
           </div>
           {gOut && <GoogleSheetNotice out={gOut} />}
-        <table style={{ width: "100%", borderCollapse: "collapse" }}>
+        <table
+          ref={sumGrid.ref}
+          onKeyDown={sumGrid.onKeyDown}
+          style={{ width: "100%", borderCollapse: "collapse" }}
+          aria-label={P.sumGridLabel}
+        >
           <thead>
             <tr>
               <th style={th} />
@@ -218,7 +244,7 @@ export default function JudgePage() {
               return (
                 <Fragment key={d.declaration_id}>
                   <tr style={{ background: colors.bgSubtle }}>
-                    <td style={td}>
+                    <td {...cell(i, 0)}>
                       <Button small variant="ghost" onClick={() => toggle(d.declaration_id)}>
                         {isOpen ? "▾" : "▸"} {P.group(i + 1)}
                       </Button>
@@ -228,19 +254,19 @@ export default function JudgePage() {
                         </span>
                       )}
                     </td>
-                    <td style={td}>
+                    <td {...cell(i, 1)}>
                       {d.key.vessel_key.replace(/^모선명:/, "") || "-"}
                       {d.arrival_date && (
                         <div style={{ color: colors.muted, fontSize: font.sm }}>반입 {fmtDate(d.arrival_date)}</div>
                       )}
                     </td>
-                    <td style={td}>{d.key.factory_code || "-"}</td>
-                    <td style={td}>
+                    <td {...cell(i, 2)}>{d.key.factory_code || "-"}</td>
+                    <td {...cell(i, 3)}>
                       {d.key.material || "-"} {d.key.color && <Badge>{d.key.color}</Badge>}
                     </td>
-                    <td style={td}>{d.record_nos.join(", ") || <span style={{ color: colors.needCheck }}>{T.noData}</span>}</td>
-                    <td style={td}>{d.row_ids.length}</td>
-                    <td style={td}>
+                    <td {...cell(i, 4)}>{d.record_nos.join(", ") || <span style={{ color: colors.needCheck }}>{T.noData}</span>}</td>
+                    <td {...cell(i, 5)}>{d.row_ids.length}</td>
+                    <td {...cell(i, 6)}>
                       {d.warnings.map((w) => (
                         <Badge key={w} tone="needCheck" title={w}>
                           ? {w}
@@ -287,6 +313,9 @@ export default function JudgePage() {
             })}
           </tbody>
         </table>
+        <div style={{ fontSize: font.sm, color: colors.muted, marginTop: space.xs }}>
+          {sumGrid.copied ? P.gridCopied : P.sumGridHint}
+        </div>
         </Card>
       )}
 

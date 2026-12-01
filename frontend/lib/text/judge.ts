@@ -28,6 +28,8 @@ export const JUDGE = {
     gridLabel: "신고건 행 표 — 칸을 고르고 방향키·Tab·Enter로 이동, Ctrl+C로 복사",
     gridHint: "칸을 클릭한 뒤 방향키·Tab·Enter로 이동, Shift로 범위, Ctrl+C로 복사(엑셀에 붙여 넣기). F2 또는 [근거·수정]으로 값 고치기",
     gridCopied: "복사했습니다 — 엑셀에 붙여 넣으세요",
+    sumGridLabel: "신고건 요약표 — 칸을 고르고 방향키·Tab·Enter로 이동, Ctrl+C로 복사",
+    sumGridHint: "요약표도 칸을 클릭한 뒤 방향키·Tab·Enter로 이동, Shift로 범위, Ctrl+C로 복사(엑셀에 붙여 넣기)",
   },
   // 현재 적용 중인 규칙(읽기 전용) — 바꾸기는 탭 1 기업 설정(은진 파트) (시연 피드백 ③)
   rules: {
