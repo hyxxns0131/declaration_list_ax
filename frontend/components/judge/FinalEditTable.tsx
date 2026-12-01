@@ -79,7 +79,7 @@ type RowProps = {
   editC: number;
   editText: string;
   onEditText: (t: string) => void;
-  onSave: () => void;
+  onSave: (moveDown?: boolean) => void;
   onCancel: () => void;
   onDown: (r: number, c: number, shift: boolean) => void;
   onStart: (r: number, c: number) => void;
@@ -128,12 +128,12 @@ const Row = memo(function Row({ line, r, columns, selFrom, selTo, curC, firstRow
                   e.stopPropagation(); // 표의 이동 키와 섞이지 않게
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    onSave();
+                    onSave(true); // 엑셀처럼 저장하고 아래 칸으로
                   } else if (e.key === "Escape") {
                     onCancel();
                   }
                 }}
-                onBlur={onSave}
+                onBlur={() => onSave()}
                 style={{ width: "100%", minWidth: 120, font: "inherit", padding: 2 }}
               />
             ) : c === 0 && !line.newGroup ? (
@@ -267,11 +267,20 @@ export function FinalEditTable({
   useEffect(() => {
     editRef.current = editing;
   }, [editing]);
-  const onSave = useCallback(async () => {
+  const onSave = useCallback(async (moveDown?: boolean) => {
     const ed = editRef.current;
     if (!ed) return;
     editRef.current = null; // Enter 뒤 blur로 두 번 저장하지 않게
     setEditing(null);
+    if (moveDown) {
+      const next = { r: Math.min(linesRef.current.length - 1, ed.r + 1), c: ed.c };
+      keyMove.current = true;
+      setCur(next);
+      setAnchor(next);
+    } else {
+      keyMove.current = true; // 저장 뒤 표로 초점을 돌려 방향키가 바로 먹게
+      setCur({ r: ed.r, c: ed.c });
+    }
     const line = linesRef.current[ed.r];
     if (!line) return;
     const column = columns[ed.c - 1];
