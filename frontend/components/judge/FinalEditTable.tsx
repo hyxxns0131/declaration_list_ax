@@ -11,7 +11,7 @@ import type { KeyboardEvent, MouseEvent } from "react";
 
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import { materialColorMap } from "@/components/judge/materialColors";
-import { RowFilter, passes } from "@/components/judge/RowFilter";
+import { RowFilter, emptyFilter, passes } from "@/components/judge/RowFilter";
 import type { RowFilterState } from "@/components/judge/RowFilter";
 import { toTsv } from "@/components/judge/useSheetGrid";
 import { ErrorLine } from "@/components/ui/StateBox";
@@ -180,7 +180,7 @@ export function FinalEditTable({
 }) {
   const [data, setData] = useState<HistoryRow[]>(rows);
   // 기본은 승인 안 된 행 전체(최종 확인은 전부 봐야 해서 '확인할 것만'은 끔)
-  const [filter, setFilter] = useState<RowFilterState>({ q: "", onlyCheck: false, showApproved: false });
+  const [filter, setFilter] = useState<RowFilterState>(emptyFilter("active"));
   const [cur, setCur] = useState<Pos | null>(null);
   const [anchor, setAnchor] = useState<Pos | null>(null);
   const [editing, setEditing] = useState<{ r: number; c: number; text: string } | null>(null);
@@ -227,7 +227,6 @@ export function FinalEditTable({
       return { ...l, vals, matColor, newGroup: i === 0 || shownRows[i - 1].group !== l.group };
     });
   }, [all, filter, columns, matColors]);
-  const approvedCount = useMemo(() => all.filter((l) => locked(l.row)).length, [all]);
   const nRows = lines.length;
   const nCols = columns.length + 1;
 
@@ -416,7 +415,7 @@ export function FinalEditTable({
         )}
       </div>
       {error !== null && <ErrorLine error={error} />}
-      <RowFilter value={filter} onChange={setFilter} shown={nRows} total={all.length} unit="행" approved={approvedCount} />
+      <RowFilter value={filter} onChange={setFilter} columns={columns} shown={nRows} total={all.length} unit="행" />
       {nRows === 0 && <div style={{ fontSize: font.sm, color: colors.muted }}>{JUDGE.rowFilter.none}</div>}
       <div style={{ overflow: "auto", maxHeight: "70vh" }}>
         <table ref={tableRef} onKeyDown={onKeyDown} style={{ borderCollapse: "collapse", minWidth: "100%" }} aria-label={F.label}>

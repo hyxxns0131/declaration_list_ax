@@ -6,7 +6,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { AppliedRules } from "@/components/judge/AppliedRules";
 import { DeclarationRowsTable } from "@/components/judge/DeclarationRowsTable";
 import { JudgeDetailPanel } from "@/components/judge/JudgeDetailPanel";
-import { RowFilter, needsCheck, passes } from "@/components/judge/RowFilter";
+import { RowFilter, emptyFilter, needsCheck, passes } from "@/components/judge/RowFilter";
 import type { RowFilterState } from "@/components/judge/RowFilter";
 import { materialColorMap } from "@/components/judge/materialColors";
 import { useSheetGrid } from "@/components/judge/useSheetGrid";
@@ -62,7 +62,7 @@ export default function JudgePage() {
   const [evidence, setEvidence] = useState<{ row: HistoryRow; column: string } | null>(null);
   const [active, setActive] = useState<HistoryRow | null>(null);
   // 행이 많을 때(화주당 100~400행) 기본은 '확인할 것만'·승인 안 된 것만(12/01)
-  const [filter, setFilter] = useState<RowFilterState>({ q: "", onlyCheck: true, showApproved: false });
+  const [filter, setFilter] = useState<RowFilterState>(emptyFilter("check"));
 
   useEffect(() => {
     getShippers()
@@ -110,14 +110,14 @@ export default function JudgePage() {
   // 신고건 요약표도 엑셀처럼(칸 고르기·이동·Ctrl+C 복사). 펼친 행 표는 따로 동작(12/01)
   const keyText = (d: Declaration) => [d.key.vessel_key, d.key.factory_code, d.key.material, d.key.color, ...d.record_nos].join(" ");
   const all = (decls ?? []).map((d, i) => ({ d, n: i + 1 }));
-  const approvedCount = all.filter(({ d }) => d.row_ids.every((id) => byId.get(id)?.status === "승인")).length;
+  const filterCols = useMemo(() => Object.keys(rows[0]?.cells ?? {}).filter((c) => c !== "비고"), [rows]);
+  // 신고건은 그 안의 행 하나라도 거르기를 통과하면 보인다. '확인할 것만'은 신고건 경고(반입일 없음 등)도 포함
   const vis = all.filter(({ d }) => {
     const rs = d.row_ids.map((id) => byId.get(id)).filter((r): r is HistoryRow => !!r);
-    if (!filter.showApproved && rs.length > 0 && rs.every((r) => r.status === "승인")) return false;
-    if (filter.onlyCheck && !(d.warnings.length > 0 || rs.some((r) => needsCheck(r) || !!attention(r)))) return false;
-    const q = { ...filter, onlyCheck: false, showApproved: true };
-    return !filter.q.trim() || rs.some((r) => passes(r, q, keyText(d)));
+    const check = (r: HistoryRow) => needsCheck(r) || !!attention(r) || d.warnings.length > 0;
+    return rs.some((r) => passes(r, filter, keyText(d), check));
   });
+
   const sumValues = vis.map(({ d, n }) => [
     P.group(n),
     d.key.vessel_key.replace(/^모선명:/, "") + (d.arrival_date ? ` (반입 ${fmtDate(d.arrival_date)})` : ""),
@@ -168,7 +168,7 @@ export default function JudgePage() {
 
       {decls && decls.length > 0 && (
         <Card>
-        <RowFilter value={filter} onChange={setFilter} shown={vis.length} total={all.length} unit="건" approved={approvedCount} />
+        <RowFilter value={filter} onChange={setFilter} columns={filterCols} shown={vis.length} total={all.length} unit="건" />
         {vis.length === 0 && <EmptyState text={JUDGE.rowFilter.none} />}
         <div style={{ maxHeight: "70vh", overflow: "auto" }}>
         <table

@@ -116,12 +116,20 @@ export const JUDGE = {
   },
   // 사이드바 › 품목사항 엑셀 (DESIGN 5-1)
   rowFilter: {
-    placeholder: "찾기: B/L·모델·제조사·재질",
-    onlyCheck: "확인할 것만",
-    showApproved: (n: number) => `승인된 행도 보기(${n})`,
+    status: "상태",
+    statusActive: "진행 중(승인 제외)",
+    statusCheck: "확인할 것만",
+    statusAll: "전체(승인 포함)",
+    dateCol: "날짜 기준",
+    from: "시작일",
+    to: "끝일",
+    field: "찾을 칸",
+    anyCol: "모든 칸",
+    value: "찾을 글자",
     count: (shown: number, total: number, unit: string) => `${total}${unit} 중 ${shown}${unit} 보는 중`,
-    none: "조건에 맞는 것이 없습니다. 찾기 글자나 체크를 바꿔 보세요.",
+    none: "조건에 맞는 것이 없습니다. 상태·날짜·찾을 글자를 바꿔 보세요.",
   },
+
   finalEdit: {
     title: "최종 확인",
     sub: "검역이력 행 전체입니다. 칸을 두 번 클릭하거나 고르고 바로 입력해 고친 뒤 Enter(저장하고 아래 칸으로). 고친 값은 담당자 확정 값으로 저장되고, 몇 초 뒤 결과물 드라이브의 검역이력 시트에 자동 반영됩니다.",
