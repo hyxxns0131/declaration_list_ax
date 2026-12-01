@@ -88,6 +88,7 @@ export function ItemSheetButton({
         <Button
           variant="primary"
           small={compact}
+          style={compact ? { padding: "3px 6px", lineHeight: 1 } : undefined}
           disabled={disabled}
           aria-label={compact ? `${HOME.buttons.itemSheet} (${selectedRowIds.length})` : undefined}
           title={compact ? `${HOME.buttons.itemSheet} (${selectedRowIds.length}행)` : undefined}
