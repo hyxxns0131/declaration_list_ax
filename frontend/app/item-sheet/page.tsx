@@ -198,7 +198,7 @@ export default function ItemSheetPage() {
 
       <Card title={JUDGE.finalEdit.title}>
         <p style={{ margin: `0 0 ${space.sm}px`, fontSize: font.sm, color: colors.muted }}>{JUDGE.finalEdit.sub}</p>
-        {rows === null || decls === null ? (
+        {rows === null || decls === null || cols.length === 0 ? (
           <Skeleton lines={3} />
         ) : rows.length === 0 ? (
           <EmptyState text={P.empty} />

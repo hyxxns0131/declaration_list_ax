@@ -211,15 +211,17 @@ export function FinalEditTable({
     return out;
   }, [data, decls]);
 
-  const cache = useRef(new WeakMap<HistoryRow, string[]>());
+  // 칸 글자 기억: 칸 목록이 바뀌면 새로(행이 칸 목록보다 먼저 와서 첫 칸만 보이던 문제, 12/01)
+  const cache = useRef(new WeakMap<HistoryRow, { cols: string[]; vals: string[] }>());
   const matColors = useMemo(() => materialColorMap(all.map((l) => String(shown(l.row.cells[MATERIAL_COL]) ?? ""))), [all]);
   const lines: Line[] = useMemo(() => {
     const shownRows = all.filter((l) => passes(l.row, filter, l.group));
     return shownRows.map((l, i) => {
-      let vals = cache.current.get(l.row);
+      const hit = cache.current.get(l.row);
+      let vals = hit && hit.cols === columns ? hit.vals : undefined;
       if (!vals) {
         vals = [l.group, ...columns.map((c) => fmtCell(c, shown(l.row.cells[c])))];
-        cache.current.set(l.row, vals);
+        cache.current.set(l.row, { cols: columns, vals });
       }
       const matColor = matColors.get(String(shown(l.row.cells[MATERIAL_COL]) ?? "").trim());
       return { ...l, vals, matColor, newGroup: i === 0 || shownRows[i - 1].group !== l.group };
