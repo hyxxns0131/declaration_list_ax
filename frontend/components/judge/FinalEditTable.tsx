@@ -7,7 +7,7 @@
 // - 행이 많을 때(화주당 100~400행): 거르기(찾기·확인할 것만·승인 행), 머리글·왼쪽 두 칸 고정, 줄마다 따로 그림
 //   (칸을 옮길 때 바뀐 줄만 다시 그린다 — 400행에서 방향키가 느리던 것, 12/01). 담당: LSY
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent, MouseEvent } from "react";
+import type { ClipboardEvent, KeyboardEvent, MouseEvent } from "react";
 
 import { onHistorySync, scheduleHistorySync } from "@/components/judge/historySync";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
@@ -319,6 +319,50 @@ export function FinalEditTable({
     if (!extend) setAnchor(next);
   };
 
+  // 엑셀에서 복사한 칸(탭·줄바꿈)을 고른 칸부터 붙여 넣기(12/01). 고칠 수 없는 칸(승인 행·계산 칸)은 건너뜀
+  const [pasteNote, setPasteNote] = useState("");
+  const onPaste = async (e: ClipboardEvent<HTMLTableElement>) => {
+    if (!cur || editing) return;
+    const text = e.clipboardData.getData("text/plain");
+    if (!text) return;
+    e.preventDefault();
+    const grid = text.replace(/\r/g, "").replace(/\n$/, "").split("\n").map((line) => line.split("\t"));
+    const jobs: { row: HistoryRow; column: string; value: string }[] = [];
+    let skipped = 0;
+    grid.forEach((vals, dr) => {
+      const line = lines[cur.r + dr];
+      vals.forEach((v, dc) => {
+        const c = cur.c + dc;
+        if (!line || c >= nCols) return;
+        if (!editable(line.row, columns, c)) {
+          skipped += 1;
+          return;
+        }
+        const column = columns[c - 1];
+        if (String(shown(line.row.cells[column]) ?? "").trim() !== v.trim()) jobs.push({ row: line.row, column, value: v });
+      });
+    });
+    if (!jobs.length) {
+      setPasteNote(F.pasted(0, skipped));
+      return;
+    }
+    setError(null);
+    setPasteNote(F.pasting(jobs.length));
+    let done = 0;
+    try {
+      for (const j of jobs) {
+        const body = j.value.trim() === "" && j.row.cells[j.column]?.final_value != null ? { column: j.column, clear: true } : { column: j.column, value: toValue(j.column, j.value) };
+        const updated = await patchCell(j.row.row_id, body);
+        setData((d) => d.map((x) => (x.row_id === updated.row_id ? updated : x)));
+        done += 1;
+      }
+    } catch (err) {
+      setError(err);
+    }
+    setPasteNote(F.pasted(done, skipped));
+    if (done) schedule();
+  };
+
   const copy = async () => {
     if (!range) return;
     const text = toTsv(lines.slice(range.r1, range.r2 + 1).map((l) => l.vals.slice(range.c1, range.c2 + 1)));
@@ -387,6 +431,7 @@ export function FinalEditTable({
     if (sync.state === "waiting") return { text: F.waiting, color: colors.muted };
     if (sync.state === "busy") return { text: F.syncing, color: colors.muted };
     if (!sync.out) return { text: F.notYet, color: colors.muted };
+    if (sync.out.ok && sync.out.unchanged) return { text: F.unchanged(sync.out.title ?? ""), color: colors.muted };
     if (sync.out.ok) return { text: F.synced(sync.out.title ?? "", sync.out.at ?? ""), color: colors.ok };
     return { text: F.syncFail(sync.out.reason ?? ""), color: colors.needCheck };
   })();
@@ -405,7 +450,7 @@ export function FinalEditTable({
       <RowFilter value={filter} onChange={setFilter} columns={columns} shown={nRows} total={all.length} unit="행" />
       {nRows === 0 && <div style={{ fontSize: font.sm, color: colors.muted }}>{JUDGE.rowFilter.none}</div>}
       <div style={{ overflow: "auto", maxHeight: "70vh" }}>
-        <table ref={tableRef} onKeyDown={onKeyDown} style={{ borderCollapse: "collapse", minWidth: "100%" }} aria-label={F.label}>
+        <table ref={tableRef} onKeyDown={onKeyDown} onPaste={(e) => void onPaste(e)} style={{ borderCollapse: "collapse", minWidth: "100%" }} aria-label={F.label}>
           <thead>
             <tr>
               <th style={{ ...th, ...stickyCol(0, colors.bg), zIndex: 3 }}>{F.groupCol}</th>
@@ -447,7 +492,7 @@ export function FinalEditTable({
           </tbody>
         </table>
       </div>
-      <div style={{ fontSize: font.sm, color: colors.muted }}>{copied ? JUDGE.page.gridCopied : F.hint}</div>
+      <div style={{ fontSize: font.sm, color: colors.muted }}>{copied ? JUDGE.page.gridCopied : pasteNote || F.hint}</div>
     </div>
   );
 }
