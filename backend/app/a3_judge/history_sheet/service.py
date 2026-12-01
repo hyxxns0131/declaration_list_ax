@@ -6,6 +6,7 @@
 - 모양: 1행 안내("프로그램이 씁니다 — 수정은 탭 5에서", 반영 시각), 2행 머리글(검역이력 26칸, 색상 화주는 재질 다음에 색상),
   3행부터 신고건 순서대로 행, 신고건 사이 빈 행 1개(기존 검역이력 시트와 같음). 값 = 확정 값(final) 우선, 없으면 프로그램 값.
 - 한 방향: 시트에서 손으로 고친 값은 다음 반영 때 덮어쓴다(안내 행에 적음).
+- 재질 칸 색(12/01, 원본 시트처럼): 재질 글자가 완전히 같으면 같은 색, 처음 나온 순서대로 6색을 돌려 씀(화면과 같은 규칙)
 - 원본 파일·화주 실명은 쓰지 않는다(행 값은 검역이력 그대로, 화주 이름은 가명 'A사').
 - 구글 로그인·폴더 없음 → 아무것도 쓰지 않고 이유만. 실패해도 내 PC 값(로컬 DB)은 그대로다.
 """
@@ -72,6 +73,55 @@ def build_values(
             out.append([])
         out += [[_text(r, c) for c in cols] for r in rest]
     return out
+
+
+# 화면(frontend/components/judge/materialColors.ts)과 같은 6색: 연두·노랑·하늘·분홍·주황·보라
+MATERIAL_COLORS = ["#d9ead3", "#fff2cc", "#cfe2f3", "#f4cccc", "#fce5cd", "#d9d2e9"]
+
+
+def material_colors(values: list[list[str]], col: int) -> list[tuple[int, str]]:
+    """시트 값(머리글 2줄 포함)에서 재질 칸 색: [(행 번호(0부터), 색)]. 빈 행·빈 재질은 색 없음."""
+    order: dict[str, str] = {}
+    out: list[tuple[int, str]] = []
+    for i, row in enumerate(values[2:], start=2):
+        v = row[col].strip() if len(row) > col else ""
+        if not v:
+            continue
+        if v not in order:
+            order[v] = MATERIAL_COLORS[len(order) % len(MATERIAL_COLORS)]
+        out.append((i, order[v]))
+    return out
+
+
+def _rgb(hex_color: str) -> dict:
+    h = hex_color.lstrip("#")
+    return {k: int(h[i : i + 2], 16) / 255 for k, i in (("red", 0), ("green", 2), ("blue", 4))}
+
+
+def _paint_materials(sid: str, values: list[list[str]], col: int, h: dict[str, str]) -> None:
+    meta = _call("GET", f"{SHEETS_API}/{sid}", h, params={"fields": "sheets.properties.sheetId"})
+    gid = meta["sheets"][0]["properties"]["sheetId"]
+    whole = {"sheetId": gid, "startRowIndex": 2, "startColumnIndex": col, "endColumnIndex": col + 1}
+    reqs: list[dict] = [  # 지난 반영의 색을 먼저 지운다(행이 줄거나 재질이 바뀌어도 남지 않게)
+        {
+            "repeatCell": {
+                "range": whole,
+                "cell": {"userEnteredFormat": {}},
+                "fields": "userEnteredFormat.backgroundColor",
+            }
+        }
+    ]
+    for row, color in material_colors(values, col):
+        reqs.append(
+            {
+                "repeatCell": {
+                    "range": {**whole, "startRowIndex": row, "endRowIndex": row + 1},
+                    "cell": {"userEnteredFormat": {"backgroundColor": _rgb(color)}},
+                    "fields": "userEnteredFormat.backgroundColor",
+                }
+            }
+        )
+    _call("POST", f"{SHEETS_API}/{sid}:batchUpdate", h, json={"requests": reqs})
 
 
 def _cache_path():
@@ -168,4 +218,8 @@ def sync(shipper_id: str) -> dict:
         params={"valueInputOption": "RAW"},
         json={"range": "A1", "majorDimension": "ROWS", "values": values},
     )
+    try:  # 색은 보기용이라 실패해도 값 반영은 성공으로 둔다
+        _paint_materials(sid, values, values[1].index(C_MATERIAL), h)
+    except Exception:  # noqa: BLE001
+        pass
     return {"ok": True, "title": sheet_title(shipper_id), "url": url, "rows": len(rows), "at": now}

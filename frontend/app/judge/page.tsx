@@ -8,6 +8,7 @@ import { DeclarationRowsTable } from "@/components/judge/DeclarationRowsTable";
 import { JudgeDetailPanel } from "@/components/judge/JudgeDetailPanel";
 import { RowFilter, needsCheck, passes } from "@/components/judge/RowFilter";
 import type { RowFilterState } from "@/components/judge/RowFilter";
+import { materialColorMap } from "@/components/judge/materialColors";
 import { useSheetGrid } from "@/components/judge/useSheetGrid";
 import { JUDGE_COLUMNS, JudgeEvidence } from "@/components/judge/JudgeEvidence";
 import { Badge } from "@/components/ui/Badge";
@@ -127,6 +128,8 @@ export default function JudgePage() {
     d.warnings.join(" / "),
   ]);
   const sumGrid = useSheetGrid(sumValues);
+  // 재질 칸 색: 재질이 완전히 같으면 같은 색(원본 시트처럼, 12/01)
+  const matColors = materialColorMap(all.map(({ d }) => d.key.material));
   const cell = (r: number, c: number) => ({
     ...sumGrid.cellProps(r, c),
     style: {
@@ -212,7 +215,7 @@ export default function JudgePage() {
                       )}
                     </td>
                     <td {...cell(i, 2)}>{d.key.factory_code || "-"}</td>
-                    <td {...cell(i, 3)}>
+                    <td {...cell(i, 3)} style={{ ...cell(i, 3).style, background: matColors.get(d.key.material.trim()) }}>
                       {d.key.material || "-"} {d.key.color && <Badge>{d.key.color}</Badge>}
                     </td>
                     <td {...cell(i, 4)}>{d.record_nos.join(", ") || <span style={{ color: colors.needCheck }}>{T.noData}</span>}</td>

@@ -10,6 +10,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
+import { materialColorMap } from "@/components/judge/materialColors";
 import { RowFilter, passes } from "@/components/judge/RowFilter";
 import type { RowFilterState } from "@/components/judge/RowFilter";
 import { toTsv } from "@/components/judge/useSheetGrid";
@@ -26,6 +27,7 @@ const F = JUDGE.finalEdit;
 const COMPUTED = new Set(["가격(USD)", "USD 환율", "CI 통화 환율"]);
 const NUM = new Set(["입수", "카톤 수", "순중량", "가격(수출국)"]);
 const CHECK = new Set(["need_check", "mismatch", "need_input"]);
+const MATERIAL_COL = "재질 (재질 코드명으로 작성, 가나다 순으로 기재)";
 const SYNC_DELAY_MS = 3000; // 고친 뒤 이만큼 조용하면 시트에 한 번에 반영
 
 const th = {
@@ -55,7 +57,7 @@ const tdBase = {
 } as const;
 
 type Pos = { r: number; c: number };
-type Line = { row: HistoryRow; group: string; newGroup: boolean; vals: string[]; declId: string; declRows: string[] };
+type Line = { row: HistoryRow; group: string; newGroup: boolean; vals: string[]; declId: string; declRows: string[]; matColor?: string };
 
 function toValue(column: string, text: string): CellValue {
   const t = text.trim();
@@ -117,7 +119,15 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
               cursor: canEdit ? "cell" : "default",
               color: c === 0 || !canEdit ? colors.muted : colors.text,
               fontWeight: c === 0 && line.newGroup ? 700 : 400,
-              background: check ? colors.needCheckSoft : c < STICKY_LEFT.length ? (lock ? colors.bgSubtle : colors.bg) : undefined,
+              background: check
+                ? colors.needCheckSoft
+                : c < STICKY_LEFT.length
+                  ? lock
+                    ? colors.bgSubtle
+                    : colors.bg
+                  : columns[c - 1] === MATERIAL_COL
+                    ? line.matColor // 원본 시트처럼 같은 재질 = 같은 색(12/01)
+                    : undefined,
               boxShadow: sel ? `inset 0 0 0 2px ${colors.primary}` : manual ? `inset 3px 0 0 ${colors.edited}` : "none",
             }}
           >
@@ -202,6 +212,7 @@ export function FinalEditTable({
   }, [data, decls]);
 
   const cache = useRef(new WeakMap<HistoryRow, string[]>());
+  const matColors = useMemo(() => materialColorMap(all.map((l) => String(shown(l.row.cells[MATERIAL_COL]) ?? ""))), [all]);
   const lines: Line[] = useMemo(() => {
     const shownRows = all.filter((l) => passes(l.row, filter, l.group));
     return shownRows.map((l, i) => {
@@ -210,9 +221,10 @@ export function FinalEditTable({
         vals = [l.group, ...columns.map((c) => fmtCell(c, shown(l.row.cells[c])))];
         cache.current.set(l.row, vals);
       }
-      return { ...l, vals, newGroup: i === 0 || shownRows[i - 1].group !== l.group };
+      const matColor = matColors.get(String(shown(l.row.cells[MATERIAL_COL]) ?? "").trim());
+      return { ...l, vals, matColor, newGroup: i === 0 || shownRows[i - 1].group !== l.group };
     });
-  }, [all, filter, columns]);
+  }, [all, filter, columns, matColors]);
   const approvedCount = useMemo(() => all.filter((l) => locked(l.row)).length, [all]);
   const nRows = lines.length;
   const nCols = columns.length + 1;
