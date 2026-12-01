@@ -74,3 +74,15 @@ def test_saved_label_drives_warning(data_dir, monkeypatch):
     )
     judge_row._label_check(row, ctx)
     assert "라벨 재질" in row.text("비고") and row.text(C_MATERIAL) == "도자기제"
+
+
+def test_label_warning_uses_mapped_code_name():
+    """12/01 시험: '금속제(스테인레스 스틸)'은 모달에서 스테인레스로 맞췄는데 비고는 '어떤 재질인지 확인'이었다.
+    맞춘 코드명으로 비교하면 '라벨에는 스테인레스 — 신고 재질과 다름'이 된다."""
+    from app.a3_judge.material.label_diff import label_warning
+
+    known = {"스테인레스", "폴리프로필렌", "금속제(불소수지도장)"}
+    msg = label_warning(
+        ["금속제(불소수지도장)", "폴리프로필렌"], ["폴리프로필렌", "스테인레스"], None, known
+    )
+    assert msg and "라벨에는 스테인레스" in msg
