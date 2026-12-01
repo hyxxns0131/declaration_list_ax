@@ -441,6 +441,26 @@ def confirm(row_id: str, on: bool) -> HistoryRow:
     return got
 
 
+def _model_docs_hint(row: HistoryRow) -> dict | None:
+    """재질이 비어 '자료 추가 필요'인 새 모델: 드라이브 모델 폴더(현품사진 및 한글표시 사항/<모델>)에 무엇이 있는지
+    (경로·파일 이름만). '필요한 것' 상자에서 어디 자료를 2번 탭에 올리면 되는지 알려 준다(HS 요청 12/01).
+    드라이브를 못 읽으면 None — 판단에는 쓰지 않는다. LSY a3_judge.model_docs 공개 함수를 읽기만 한다."""
+    from app.core.schema.history import C_MATERIAL
+
+    cell = row.cells.get(C_MATERIAL)
+    if not row.model or not cell or cell.flag != "need_input" or cell.final_value is not None:
+        return None
+    try:
+        from app.a3_judge.model_docs.service import find_model_docs
+
+        got = find_model_docs(row.shipper_id, row.model)
+    except Exception:  # noqa: BLE001 — 드라이브 미연결·오류여도 패널은 떠야 한다
+        return None
+    if not got.get("ok"):
+        return None
+    return {"path": got.get("path", ""), "files": [f.get("name", "") for f in got.get("files", [])]}
+
+
 def review(row_id: str) -> dict:
     """검수 패널(DESIGN 4장): 서류별 값, 불일치·사람 수정 수, 원본 서류 목록."""
     row = work_db.get_row(row_id)
@@ -473,7 +493,17 @@ def review(row_id: str) -> dict:
                 "source": src.get(d.doc_id, tags.UNKNOWN),
             }
         )
+    # 1차 확인 화면: 서류별 읽은 값을 4묶음으로 나란히(HS 요청 12/01)
+    from app.a1_history.review.panel import sections
+
+    bl_rows = (
+        [r for r in work_db.list_rows(row.shipper_id) if r.shipment_key == row.shipment_key]
+        if row.shipment_key
+        else [row]
+    )
     return {
+        "model_docs": _model_docs_hint(row),
+        "sections": sections(row, _latest_by_type(docs), bl_rows, items),
         "row": row.model_dump(),
         "items": items,
         "mismatch_count": sum(1 for it in items if it.get("different")),

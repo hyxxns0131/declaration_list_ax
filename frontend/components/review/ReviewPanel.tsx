@@ -4,9 +4,12 @@
 // 항목마다 AI 분석 한 줄(무엇이 다른지·오타로 보이는 서류·추천 값·확신). 추천 값은 미리 고르지 않고 '추천' 표시만.
 // [이 값 사용](라디오) · [직접 입력] · 이유 메모 → [저장] = PATCH /history/{row_id}/resolve(final_value, 근거 MANUAL).
 // 담당: KHS
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { SourceBadge } from "@/components/reader/SourceBadge";
+import { DocSections } from "@/components/review/DocSections";
+import { NeedBox } from "@/components/review/NeedBox";
 import { LIST_BLUE, STATE_STYLE, pillDisabled, pillPrimary } from "@/components/review/listUi";
 import { notifyListChanged } from "@/components/review/useListSteps";
 import { Button } from "@/components/ui/Button";
@@ -16,7 +19,7 @@ import { confirmRow, getReview, resolveRow } from "@/lib/api/history";
 import { openDocument } from "@/lib/api/reader";
 import { fmtCell, fmtNumber } from "@/lib/format";
 import { DOC_LABELS } from "@/lib/text/reader";
-import { REVIEW, friendlyItem } from "@/lib/text/review";
+import { PANEL, REVIEW, friendlyItem } from "@/lib/text/review";
 import type { CellValue, DocKey, PickKey, ResolveChoice, Review, ReviewItem } from "@/lib/types/history";
 
 const DOCS: DocKey[] = ["CI", "PL", "BL"];
@@ -94,6 +97,22 @@ export function ReviewPanel({
     setNote("");
     load();
   }, [load]);
+
+  const router = useRouter();
+  /** 1차 확인 완료 → 확인 표시 후 5번 탭(품목사항 엑셀)에서 최종 확인(HS 요청 12/01) */
+  const finish = async () => {
+    if (!data) return;
+    setBusy(true);
+    try {
+      if (!data.confirmed) await confirmRow(rowId, true);
+      notifyListChanged();
+      onConfirmed(rowId);
+      router.push("/item-sheet/");
+    } catch (e) {
+      setError(e);
+      setBusy(false);
+    }
+  };
 
   const toggle = async () => {
     if (!data) return;
@@ -194,12 +213,27 @@ export function ReviewPanel({
         </span>
       </div>
 
+      {data && <NeedBox row={data.row} modelDocs={data.model_docs} />}
       {error !== null && <ErrorLine error={error} onRetry={load} />}
       {!data && error === null && <Skeleton lines={4} />}
       {data?.confirmed && <Notice>{REVIEW.confirmedNote}</Notice>}
       {note && <Notice>{note}</Notice>}
       {data && open.length > 0 && !note && <Notice>{REVIEW.pickHint}</Notice>}
 
+      {data?.sections ? (
+        <>
+          <p style={{ margin: `${space.xs}px 0 0`, fontSize: font.sm, color: colors.muted }}>{PANEL.intro}</p>
+          <DocSections
+            sections={data.sections}
+            items={data.items}
+            canPick={!data.row.status.includes("승인")}
+            busy={busy}
+            onPick={(item, source) => saveChoice({ item, source, memo: "" })}
+            onManual={(item, value) => saveChoice({ item, source: "manual", value, memo: "" })}
+          />
+        </>
+      ) : (
+        <>
       {data && (
         <div style={{ overflowX: "auto" }}>
           <table style={{ marginTop: space.sm, width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
@@ -414,6 +448,9 @@ export function ReviewPanel({
       )}
 
 
+        </>
+      )}
+
       {data && data.warnings.length > 0 && (
         <div style={{ marginTop: space.sm, fontSize: font.sm }}>
           <strong>{REVIEW.warnings}</strong>
@@ -424,6 +461,22 @@ export function ReviewPanel({
               </li>
             ))}
           </ul>
+        </div>
+      )}
+      {data && (
+        <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: space.sm, marginTop: space.md }}>
+          {open.filter(needsPick).length > 0 && (
+            <span style={{ fontSize: font.sm, color: colors.mismatch, fontWeight: 700 }}>{PANEL.finishBlocked(open.filter(needsPick).length)}</span>
+          )}
+          <button
+            type="button"
+            title={PANEL.finishTip}
+            disabled={busy || open.filter(needsPick).length > 0}
+            onClick={finish}
+            style={{ ...pillPrimary, height: 42, ...(busy || open.filter(needsPick).length > 0 ? pillDisabled : {}) }}
+          >
+            ✓ {PANEL.finish}
+          </button>
         </div>
       )}
     </section>

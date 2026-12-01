@@ -269,6 +269,7 @@ function Card({
   const main = () => {
     if (s.next === "upload_missing" || s.next === "fix_docs") onAddMore(s.folder_ids[0]);
     else if (s.next === "review") onGo("review");
+    else if (s.next === "read_check") setOpen(true); // 못 읽은 칸만: 서류별 읽은 값 펼치기
     else if (s.next === "done") onGo("list");
   };
 
@@ -313,7 +314,10 @@ function Card({
         <ul style={{ margin: `${space.xs}px 0 0`, paddingLeft: 18, fontSize: font.sm, color: colors.muted }}>
           {problems.map(([t, st]) => (
             <li key={t}>
-              <b>{DOC_LABELS[t] ?? t}</b>: {CARDS.stateHelp[st]}
+              <b>{DOC_LABELS[t] ?? t}</b>:{" "}
+              {st === "check" && (s.documents[t]?.missing_fields ?? []).length > 0
+                ? CARDS.missingFields(s.documents[t]?.missing_fields ?? [])
+                : CARDS.stateHelp[st]}
             </li>
           ))}
         </ul>

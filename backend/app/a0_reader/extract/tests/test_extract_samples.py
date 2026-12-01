@@ -52,4 +52,5 @@ def test_ai_off_leaves_check_needed(tmp_path, monkeypatch):
     wb.save(f)
     monkeypatch.setattr(service, "read_with_ai", lambda *a, **k: None)
     doc = extract_file(f, "PL.xlsx", "A", "f1")
-    assert doc.bl_no == "" and "B/L 번호 확인 필요" in doc.warnings
+    # 패킹리스트에는 B/L 번호가 없는 경우가 많아 비어도 경고하지 않는다(12/01). AI 보충은 시도한다
+    assert doc.bl_no == "" and "B/L 번호 확인 필요" not in doc.warnings

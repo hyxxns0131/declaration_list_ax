@@ -7,6 +7,8 @@
 - 화주명은 call_structured 안에서 가린다. 추천 값은 자동으로 final_value에 넣지 않는다.
 """
 
+import hashlib
+import json
 from typing import Literal
 
 from pydantic import BaseModel
@@ -16,6 +18,7 @@ from app.a1_history.crosscheck.service import CI_TOTAL_ITEM
 from app.core import llm
 from app.core.schema.document import ParsedDocument
 from app.core.schema.history import HistoryRow
+from app.core.storage import work_db_more
 
 PROMPT = "a1_history/crosscheck_docs"
 VERSION = 2
@@ -88,6 +91,12 @@ def analyze(
             if any(it[d] not in (None, "") for d in ("CI", "PL", "BL"))
         ],
     }
+    # 같은 서류 값이면 지난 분석을 다시 쓴다(새로고침 때마다 OpenAI를 부르지 않게 — 11/30 측정: 새로고침 시간의 98%,
+    # 선적 건마다 약 40초). 값이 하나라도 바뀌면 키가 달라져 다시 분석한다. 실패(None)는 저장하지 않는다.
+    key = _cache_key(payload)
+    cached = work_db_more.cache_get(key)
+    if isinstance(cached, dict):
+        return cached
     out = llm.call_structured(PROMPT, VERSION, payload, AiOut, mask_names=mask_names)
     if out is None:
         return None
@@ -117,4 +126,10 @@ def analyze(
                     what=f"모델 대조 후보: CI {pair.ci_model}, PL {pair.pl_model}",
                     reason=pair.reason,
                 )
+    work_db_more.cache_put(key, res)
     return res
+
+
+def _cache_key(payload: dict) -> str:
+    raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
+    return f"crosscheck_ai:{PROMPT}:v{VERSION}:{hashlib.sha256(raw.encode('utf-8')).hexdigest()}"

@@ -1,5 +1,5 @@
 "use client";
-// 검역 리스트 탭 단계 표시줄 (헤더 바로 아래, 세 화면 공통): ① 서류 올리기·추출 → ② 서류 대조·검수 → ③ 완성된 검역 리스트.
+// 검역 리스트 탭 단계 표시줄 (헤더 바로 아래, 세 화면 공통): ① 서류 올리기·추출 → ② 완성된 검역 리스트(서류끼리 다른 칸은 여기서 고른다, HS 12/01).
 // 순서·경로는 lib/nav.ts의 list 탭 side, 완료 판단은 GET /history/steps(화주별). 원을 누르면 그 화면으로(막지 않음).
 // 담당: KHS (검역 리스트 탭 0단계, HS 요청 11/26)
 import Link from "next/link";
@@ -12,7 +12,7 @@ import { useShipper } from "@/lib/hooks/useShipper";
 import { TABS, isSideActive } from "@/lib/nav";
 
 const GREY = "#c7ced9";
-const KEYS = ["upload", "review", "list"] as const;
+const KEYS = ["upload", "list"] as const; // ② 서류 대조·검수 단계는 없앰(HS 요청 12/01)
 
 export function ListStepper() {
   const pathname = usePathname();

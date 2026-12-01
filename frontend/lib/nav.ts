@@ -60,8 +60,7 @@ export const TABS: readonly Tab[] = [
     side: [
       // 업무 순서 ①②③ (탭을 누르면 ③ 완성된 검역 리스트가 열린다: 탭 href = /history/)
       { href: "/history/upload/", label: T.side.list.upload, icon: "⇪", step: 1 },
-      { href: "/history/review/", label: T.side.list.review, icon: "⇆", step: 2 },
-      { href: "/history/", label: T.side.list.table, icon: "▤", step: 3 },
+      { href: "/history/", label: T.side.list.table, icon: "▤", step: 2 },
     ],
   },
   {

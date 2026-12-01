@@ -1,4 +1,38 @@
 // 서류 검수 패널 문구 (DESIGN 4장). 담당: KHS
+// ③ 빨간 칸(서류끼리 다름) 고르기 창(HS 요청 12/01)
+export const PICKER = {
+  title: (col: string) => `${col}: 서류끼리 다름`,
+  sub: "맞는 값을 누르면 바로 저장돼요(✎ 사람이 고름). 나머지 칸은 그대로예요.",
+  src: { CI: "인보이스", PL: "패킹리스트", BL: "B/L", UNIPASS: "유니패스" } as Record<string, string>,
+  use: "이 값으로",
+  loading: "서류별 값을 불러오는 중…",
+  none: "이 칸은 지금 서류끼리 다르지 않아요(새로고침해 보세요).",
+  detail: "자세히 보기(서류별 전체 값)",
+  close: "닫기",
+} as const;
+
+// 검수 패널 맨 위 "필요한 것"(HS 요청 12/01)
+export const NEED = {
+  title: "필요한 것",
+  driveHint: (path: string, files: string[]) => `(드라이브 서류 접수(공유본) > ${path} 에 ${files.join(", ")} 있음 → 2번 탭에 등록)`,
+} as const;
+
+// ② 1차 확인 화면(HS 요청 12/01)
+export const PANEL = {
+  item: "항목",
+  state: "상태",
+  cols: { CI: "인보이스", PL: "패킹리스트", BL: "B/L", CO: "원산지증명서", UNIPASS: "유니패스", LIST: "완성된 리스트" },
+  final: "최종 값 · 근거",
+  useThis: "이 값으로",
+  manual: "직접 입력",
+  save: "저장",
+  chosen: (v: string) => `고른 값: ${v || "—"}`,
+  intro: "서류에서 읽은 값을 서류별로 나란히 보여 줍니다. 다른 값(■ 다름)만 고르면 되고, 나머지는 확인만 하세요.",
+  finish: "1차 확인 완료 → 5번 탭에서 최종 확인",
+  finishTip: "이 행을 확인 완료로 표시하고 5번 탭(품목사항 엑셀)으로 갑니다",
+  finishBlocked: (n: number) => `서류끼리 다른 값 ${n}개를 먼저 골라 주세요`,
+} as const;
+
 export const REVIEW = {
   title: (bl: string, name: string) => `서류 검수 · ${bl} ${name}`,
   mismatch: (n: number) => `불일치 ${n}`,
