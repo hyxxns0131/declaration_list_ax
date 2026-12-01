@@ -87,12 +87,18 @@ def history_sheet_sync(shipper_id: str) -> dict:
 
 
 @router.post("/rejudge")
-def rejudge(shipper_id: str) -> dict:
+def rejudge(shipper_id: str, only_if_changed: bool = False) -> dict:
     """기업 설정(재질 근거 순서 등)을 바꾼 뒤 재질·제조사·실적 다시 판단 + 신고건 다시 묶기. 확정 값·승인 행 유지.
     설정 저장(기능 4)이 판단을 다시 부르지 않아서 탭 4에서 누른다(11/28)."""
     from app.a1_history.rows.service import rejudge as rows_rejudge
+    from app.a3_judge.pipeline import freshness
 
-    return {"rejudged": rows_rejudge(shipper_id)}
+    # 탭 4를 열 때: 행·등록·설정·라벨·날짜가 지난 판단 뒤와 같으면 건너뜀(12/01, 400행 약 2초 → 바로)
+    if only_if_changed and freshness.unchanged(shipper_id):
+        return {"rejudged": 0, "skipped": True}
+    n = rows_rejudge(shipper_id)
+    freshness.remember(shipper_id)
+    return {"rejudged": n}
 
 
 @router.post("/declarations")

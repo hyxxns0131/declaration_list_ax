@@ -99,7 +99,7 @@ export default function JudgePage() {
     rememberShipper(shipperId);
     // 버튼 줄이기(12/01): [다시 판단]·[신고건 다시 계산]을 없애고 탭을 열 때 자동으로(확정 값·승인 행·수동 신고건은 그대로)
     setBusy(true);
-    rejudgeShipper(shipperId)
+    rejudgeShipper(shipperId, true)
       .catch(() => undefined) // 실패해도 저장된 결과는 보여 준다
       .then((r) => {
         if (r?.rejudged) scheduleHistorySync(shipperId); // 다시 판단으로 바뀐 값도 시트에

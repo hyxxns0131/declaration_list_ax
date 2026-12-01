@@ -20,9 +20,10 @@ export const computeDeclarations = (shipperId: string) =>
   });
 
 /** 기업 설정을 바꾼 뒤 재질·제조사·실적 다시 판단(확정 값 유지) */
-export const rejudgeShipper = (shipperId: string) =>
-  api<{ rejudged: number }>(
-    `/judge/rejudge?shipper_id=${encodeURIComponent(shipperId)}`,
+/** 다시 판단. onlyIfChanged면 행·등록·설정·라벨·날짜가 그대로일 때 건너뜀(탭 4를 열 때, 12/01) */
+export const rejudgeShipper = (shipperId: string, onlyIfChanged = false) =>
+  api<{ rejudged: number; skipped?: boolean }>(
+    `/judge/rejudge${qs({ shipper_id: shipperId, only_if_changed: onlyIfChanged ? "true" : null })}`,
     { method: "POST" },
   );
 
