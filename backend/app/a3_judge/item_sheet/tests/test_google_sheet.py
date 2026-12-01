@@ -27,6 +27,7 @@ def fake_google(monkeypatch):
         return FakeResp({"updatedCells": 1})
 
     monkeypatch.setattr(google_sheet, "folder_id", lambda: "FOLDER-TEST")
+    monkeypatch.setattr(google_sheet, "_shipper_folders", {})
     monkeypatch.setattr(google_auth, "headers", lambda: {"Authorization": "Bearer fake"})
     monkeypatch.setattr(google_sheet.httpx, "request", req)
     return calls
@@ -50,9 +51,13 @@ def test_creates_sheet_in_folder_with_rows(client, fake_google):  # noqa: F811
     assert out["title"].startswith("품목사항_A사_신고건")
     n_rows = len(next(d for d in decls if d["declaration_id"] == did)["row_ids"])
     assert out["rows"] == n_rows
-    (m1, u1, k1), (m2, u2, k2) = fake_google
-    assert m1 == "POST" and k1["json"]["parents"] == ["FOLDER-TEST"]
-    assert k1["json"]["mimeType"] == google_sheet.SHEET_MIME
+    # 12/01: 화주 폴더(A)를 찾고 없으면 만든 뒤 그 안에 시트
+    posts = [(u, k) for m, u, k in fake_google if m == "POST" and "drive" in u]
+    folder_made, sheet_made = posts[0][1]["json"], posts[1][1]["json"]
+    assert folder_made["name"] == "A" and folder_made["parents"] == ["FOLDER-TEST"]
+    assert folder_made["mimeType"] == google_sheet.FOLDER_MIME
+    assert sheet_made["mimeType"] == google_sheet.SHEET_MIME and sheet_made["parents"] == ["SHEET1"]
+    m2, u2, k2 = fake_google[-1]
     assert m2 == "PUT" and "SHEET1" in u2 and k2["params"]["valueInputOption"] == "RAW"
     assert len(k2["json"]["values"]) == n_rows + 1  # 머리글 + 그 신고건 행
 

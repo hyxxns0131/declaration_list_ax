@@ -11,6 +11,9 @@
    c. 표기 차이·세부 핵심어(material/equiv.py: '불소수지' = '금속제(불소수지도장)', '스테인리스' = '스테인레스')
    d. 라벨이 '바탕제(세부)' 꼴이면 세부를 다시 a~c로('금속제(스테인레스 스틸)' → 세부 '스테인레스 스틸')
    후보가 여럿이면 고르지 않는다(모름).
+   e. 그래도 못 맞추고 띄어쓰기가 있으면, OCR이 쉼표를 빠뜨린 것으로 보고 낱말마다 다시 맞춘다
+      ('고무제 불소수지' → '고무제' + '불소수지', 12/01 시험: 라벨엔 쉼표가 있었음). 낱말마다 재질로
+      보일 때만(코드명·후보가 있거나 '…제'로 끝남) 나눈다.
 4) 못 맞춘 말 → unknown(나중에 AI 후보로만, ai_material). 맞춘 것도 담당자 확인 전까지는 근거·후보일 뿐 재질 칸을 바꾸지 않는다.
 """
 
@@ -80,11 +83,35 @@ def map_label_materials(
     out = MaterialMap()
     for raw in split_label_materials(text):
         term = tidy(raw)
-        name, how = _one(term, known_set, al)
-        if not name and not how:
-            base, detail = split_code_name(term)
-            if detail:  # '금속제(스테인레스 스틸)' → 세부 '스테인레스 스틸'로 다시
-                name, how = _one(tidy(detail), known_set, al)
-                how = f"세부({detail})로 맞춤" if name else how
-        out.terms.append(MappedTerm(raw=term, code_name=name, how=how or "못 맞춤"))
+        mapped = _map_term(term, known_set, al)
+        if mapped.how not in ("코드명 그대로", "약어표"):  # 정확히 맞은 게 아니면 나눠 보기
+            parts = _ocr_split(term, known_set, al)
+            if parts:
+                out.terms += parts
+                continue
+        out.terms.append(mapped)
     return out
+
+
+def _map_term(term: str, known: set[str], al: dict[str, str]) -> MappedTerm:
+    name, how = _one(term, known, al)
+    if not name and not how:
+        _base, detail = split_code_name(term)
+        if detail:  # '금속제(스테인레스 스틸)' → 세부 '스테인레스 스틸'로 다시
+            name, how = _one(tidy(detail), known, al)
+            how = f"세부({detail})로 맞춤" if name else how
+    return MappedTerm(raw=term, code_name=name, how=how or "못 맞춤")
+
+
+def _ocr_split(term: str, known: set[str], al: dict[str, str]) -> list[MappedTerm]:
+    """괄호 밖 띄어쓰기로 나눈 낱말이 모두 재질로 보이면 나눠서 맞춘다(OCR 쉼표 누락). 아니면 []."""
+    if "(" in term or " " not in term:
+        return []
+    words = term.split()
+    got = [_map_term(w, known, al) for w in words]
+    looks = all(m.code_name or m.how != "못 맞춤" or m.raw.endswith("제") for m in got)
+    if not looks:
+        return []
+    for m in got:
+        m.how = f"{m.how} · 쉼표 없이 붙어 있어 나눔"
+    return got

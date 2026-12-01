@@ -11,8 +11,10 @@ GET  /judge/item-sheet-groups?shipper_id=&group_by=   같은 품목끼리 묶음
 GET  /judge/item-sheet/review?shipper_id=&declaration_ids=  검토용 전체 엑셀 1개(신고건 사이 빈 행, 막힌 건 포함) — 시연 피드백 11/27
 POST /judge/item-sheet/bulk           전체 / 고른 신고건 / 고른 묶음 → ZIP(신고건마다 xlsx + 검토용 전체 + 제외됨.txt) file_id
 GET  /judge/item-sheet/bulk/{file_id} ZIP 다운로드
-POST /judge/item-sheet/google?shipper_id=&declaration_id=  신고건 1건 → 공유 폴더에 구글 시트 새로 만들기 — 11/28
+POST /judge/item-sheet/google?shipper_id=&declaration_id=  신고건 1건 → 결과물 드라이브 구글 시트(같은 신고건은 덮어씀, 엑셀 받을 때 자동 12/01)
+POST /judge/item-sheet/google-bulk     신고용 ZIP의 신고건들 → 구글 시트(덮어씀)
 GET  /judge/{row_id}/label · POST /judge/{row_id}/label/read  라벨 읽기(재질 관련 값만 저장, 11/30)
+POST /judge/history-sheet/sync?shipper_id=  검역이력 → 결과물 드라이브 구글 시트(화주별 1개, 한 방향, 12/01)
 GET  /judge/{row_id}/source?source=&ref=  재질 근거 카드 [자세히]: 근거 1건 원래 값(읽기만, 11/30)
 GET  /judge/{row_id}/model-docs       모델 자료(현품사진·라벨 엑셀·수입신고서.json) 목록 — 가린 이름·종류만, 원본 내려받기 없음(11/30)
 """
@@ -23,7 +25,6 @@ from fastapi import APIRouter
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
-from app.a3_judge.grouping.service import recompute
 from app.a3_judge.item_sheet import bulk as item_bulk
 from app.a3_judge.item_sheet import service as item_sheet
 from app.a3_judge.model_docs import service as model_docs
@@ -51,10 +52,38 @@ class BulkIn(BaseModel):
 
 @router.post("/item-sheet/google")
 def item_sheet_google(shipper_id: str, declaration_id: str) -> dict:
-    """신고건 1건을 공유 폴더(ITEM_SHEET_FOLDER_ID)에 구글 시트로 새로 만든다. 로그인·폴더가 없으면 이유만."""
+    """신고건 1건 → 결과물 드라이브 구글 시트(같은 신고건은 덮어씀). 엑셀을 받을 때 화면이 뒤에서 부른다(12/01).
+    로그인·폴더가 없거나 실패하면 이유만 돌려준다(엑셀 받기는 막지 않음)."""
     from app.a3_judge.item_sheet.google_sheet import create_item_sheet
 
-    return create_item_sheet(shipper_id, declaration_id)
+    try:
+        return create_item_sheet(shipper_id, declaration_id)
+    except AppError as e:
+        return {"ok": False, "reason": e.message}
+
+
+class GoogleBulkIn(BaseModel):
+    shipper_id: str
+    declaration_ids: list[str]
+
+
+@router.post("/item-sheet/google-bulk")
+def item_sheet_google_bulk(body: GoogleBulkIn) -> dict:
+    """신고용 ZIP을 받을 때: 들어간 신고건마다 구글 시트(덮어쓰기). 하나가 실패해도 나머지는 계속."""
+    from app.a3_judge.item_sheet.google_sheet import create_item_sheets
+
+    return create_item_sheets(body.shipper_id, body.declaration_ids)
+
+
+@router.post("/history-sheet/sync")
+def history_sheet_sync(shipper_id: str) -> dict:
+    """탭 5 최종 수정 뒤 버튼 없이 부른다(화면이 몇 초 모아서). 실패해도 로컬 값은 그대로, 이유만 돌려준다."""
+    from app.a3_judge.history_sheet.service import sync
+
+    try:
+        return sync(shipper_id)
+    except AppError as e:
+        return {"ok": False, "reason": e.message}
 
 
 @router.post("/rejudge")
@@ -68,7 +97,10 @@ def rejudge(shipper_id: str) -> dict:
 
 @router.post("/declarations")
 def declarations(shipper_id: str) -> list[Declaration]:
-    return recompute(shipper_id)
+    # 자동 묶기 + 담당자가 정한 신고건(KHS ③)을 함께 — 자동만 부르면 수동 조정이 화면에서 사라졌다(12/01)
+    from app.a1_history.groups.service import recompute as with_manual
+
+    return with_manual(shipper_id)
 
 
 @router.get("/declarations")

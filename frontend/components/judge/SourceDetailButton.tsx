@@ -1,8 +1,9 @@
 "use client";
-// 재질 근거 카드 1~3의 [자세히] → 모달로 근거 원래 값(이력·이전 수입신고서·시험성적서). 보기만. 담당: LSY (11/30)
+// 재질 근거 카드 1~3: 근거 글자를 누르면 모달로 원래 값(이력·이전 수입신고서·시험성적서). 보기만. 담당: LSY (11/30)
+// 12/01 버튼 줄이기: [자세히] 버튼 대신 근거 글자 자체가 눌린다(밑줄 점선).
 import { useState } from "react";
+import type { ReactNode } from "react";
 
-import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
@@ -16,16 +17,30 @@ const cell = {
   textAlign: "left",
 } as const;
 
+export const linkText = {
+  background: "none",
+  border: "none",
+  padding: 0,
+  font: "inherit",
+  color: "inherit",
+  textAlign: "left",
+  cursor: "pointer",
+  textDecoration: "underline dotted",
+  textUnderlineOffset: 3,
+} as const;
+
 export function SourceDetailButton({
   rowId,
   source,
   refId,
   title,
+  children,
 }: {
   rowId: string;
   source: string;
   refId: string;
   title: string;
+  children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState<SourceDetail | null>(null);
@@ -40,9 +55,9 @@ export function SourceDetailButton({
 
   return (
     <>
-      <Button small variant="ghost" onClick={show}>
-        {JUDGE.detail.label.detail}
-      </Button>
+      <button type="button" onClick={show} style={linkText} title={JUDGE.detail.sourceOpen}>
+        {children}
+      </button>
       {open && (
         <Modal
           title={data?.title || title}

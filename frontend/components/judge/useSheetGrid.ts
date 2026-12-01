@@ -21,7 +21,8 @@ export function useSheetGrid(values: string[][], onEdit?: (pos: Pos) => void) {
   const cols = rows ? Math.max(...values.map((r) => r.length)) : 0;
 
   const focus = useCallback((p: Pos) => {
-    const el = ref.current?.querySelector<HTMLElement>(`[data-r="${p.r}"][data-c="${p.c}"]`);
+    // 바로 아래 칸만(표 안에 펼친 다른 표가 있어도 그 칸은 고르지 않게)
+    const el = ref.current?.querySelector<HTMLElement>(`:scope > tbody > tr > [data-r="${p.r}"][data-c="${p.c}"]`);
     el?.focus();
   }, []);
 
@@ -66,6 +67,8 @@ export function useSheetGrid(values: string[][], onEdit?: (pos: Pos) => void) {
 
   const onKeyDown = (e: KeyboardEvent<HTMLTableElement>) => {
     if (!cur) return;
+    // 안쪽 표(펼친 신고건 행 표)에서 올라온 키는 그 표가 처리한다
+    if ((e.target as HTMLElement).closest("table") !== ref.current) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === "c") {
       e.preventDefault();
@@ -137,5 +140,5 @@ export function useSheetGrid(values: string[][], onEdit?: (pos: Pos) => void) {
     },
   });
 
-  return { ref, onKeyDown, cellProps, selected, copied };
+  return { ref, onKeyDown, cellProps, selected, copied, cur };
 }

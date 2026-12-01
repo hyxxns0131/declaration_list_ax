@@ -3,6 +3,7 @@
 // - ItemExportBar: [신고용: 신고건별 ZIP] [검토용 전체 엑셀] [같은 품목끼리…](창) + 결과 안내
 // - GoogleSheetButton: 신고건 1건 → 연습용 드라이브에 구글 시트
 // 데이터·규칙은 a3_judge API 그대로(AI 없음). 담당: LSY
+import { WithDownload } from "@/components/judge/DownloadIcon";
 import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/Badge";
@@ -83,7 +84,7 @@ function GroupsDialog({
       onClose={onClose}
       footer={
         <Button variant="primary" disabled={!picked.size || busy} onClick={run}>
-          ⇩ {busy ? I.making : I.downloadGroups(picked.size)}
+          <WithDownload>{busy ? I.making : I.downloadGroups(picked.size)}</WithDownload>
         </Button>
       }
     >
@@ -163,10 +164,10 @@ export function ItemExportBar({ shipperId, disabled }: { shipperId: string; disa
     <div style={{ display: "grid", gap: space.xs }}>
       <div style={{ display: "flex", gap: space.xs, flexWrap: "wrap", justifyContent: "flex-end" }}>
         <Button small onClick={all} disabled={off} title={I.allHint}>
-          ⇩ {busy ? I.making : I.all}
+          <WithDownload>{busy ? I.making : I.all}</WithDownload>
         </Button>
         <Button small onClick={review} disabled={off} title={I.reviewHint}>
-          ⇩ {I.review}
+          <WithDownload>{I.review}</WithDownload>
         </Button>
         <Button small variant="ghost" onClick={() => setDialog(true)} disabled={off}>
           {I.byGroup}…

@@ -1,6 +1,6 @@
 "use client";
 // 신고건 1개 안의 행 표(탭 4). 엑셀처럼 칸 고르기·Tab/Enter/방향키 이동·Ctrl+C 복사(피드백 11/30, useSheetGrid).
-// 값 수정은 칸의 [근거·수정](또는 F2) → JudgeEvidence. 행 고르기 체크박스와 제품명(상세 패널)은 그대로. 담당: LSY
+// 칸의 [근거·수정](또는 F2) → JudgeEvidence(후보 고르기만). 제품명 → 상세 패널. 행 고르기 체크박스는 버튼 줄이기로 뺌(12/01). 담당: LSY
 import { Badge } from "@/components/ui/Badge";
 import { colors, font, space } from "@/components/ui/tokens";
 import { JUDGE_COLUMNS } from "@/components/judge/JudgeEvidence";
@@ -13,7 +13,10 @@ import type { HistoryRow } from "@/lib/types/history";
 const P = JUDGE.page;
 export const MODEL_COLUMN = "한글 제품명(모델넘버)";
 // 표 칸(체크박스 칸 제외) — 순서 = 복사 순서
-const COLS = [MODEL_COLUMN, JUDGE_COLUMNS.material, JUDGE_COLUMNS.record, JUDGE_COLUMNS.maker];
+// 위 신고건 요약표(제조업소 · 재질 · 실적)와 같은 흐름으로(12/01 A안)
+export const COLOR_COLUMN = "색상";
+// 색상 칸은 늘 보임(12/01, B사 시트 모양). 값만 보여 주고 [근거]는 없음
+const COLS = [MODEL_COLUMN, JUDGE_COLUMNS.maker, JUDGE_COLUMNS.material, COLOR_COLUMN, JUDGE_COLUMNS.record];
 const EDITABLE = new Set<string>([JUDGE_COLUMNS.material, JUDGE_COLUMNS.record, JUDGE_COLUMNS.maker]);
 
 const th = { textAlign: "left", padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.sm } as const;
@@ -26,28 +29,31 @@ function text(row: HistoryRow, column: string): string {
 
 export function DeclarationRowsTable({
   rows,
-  picked,
-  onPick,
-  pickLabel,
   activeId,
   onOpen,
   onEdit,
   attention,
+  decl,
 }: {
   rows: HistoryRow[];
-  picked: Set<string>;
-  onPick: (ids: string[], on: boolean) => void;
-  pickLabel: string;
   activeId: string | null;
   onOpen: (row: HistoryRow) => void;
   onEdit: (row: HistoryRow, column: string) => void;
   attention: (row: HistoryRow) => string;
+  /** 이 행들이 속한 신고건의 묶음 값. 같은 값은 흐리게, 다를 때만 진하게(12/01 B안) */
+  decl?: { factoryCode: string; material: string; recordNos: string[] };
 }) {
+  const sameAsDecl = (column: string, value: string): boolean => {
+    if (!decl || !value) return false;
+    if (column === JUDGE_COLUMNS.material) return !!decl.material && value.trim() === decl.material.trim();
+    if (column === JUDGE_COLUMNS.record) return decl.recordNos.some((n) => n && value.startsWith(n));
+    if (column === JUDGE_COLUMNS.maker) return !!decl.factoryCode && value.includes(decl.factoryCode);
+    return false;
+  };
   const values = rows.map((r) => COLS.map((c) => text(r, c)));
   const grid = useSheetGrid(values, ({ r, c }) => {
     if (EDITABLE.has(COLS[c]) && rows[r]) onEdit(rows[r], COLS[c]);
   });
-  const ids = rows.map((r) => r.row_id);
 
   return (
     <div>
@@ -59,18 +65,12 @@ export function DeclarationRowsTable({
       >
         <thead>
           <tr>
-            <th style={{ ...th, width: 28 }}>
-              <input
-                type="checkbox"
-                aria-label={pickLabel}
-                checked={ids.length > 0 && ids.every((id) => picked.has(id))}
-                onChange={(e) => onPick(ids, e.target.checked)}
-              />
-            </th>
+            <th style={{ ...th, width: 28 }} />
             <th style={th}>{P.rowCols.model}</th>
-            <th style={th}>{P.rowCols.material}</th>
-            <th style={th}>{P.rowCols.record}</th>
             <th style={th}>{P.rowCols.maker}</th>
+            <th style={th}>{P.rowCols.material}</th>
+            <th style={th}>{P.rowCols.color}</th>
+            <th style={th}>{P.rowCols.record}</th>
           </tr>
         </thead>
         <tbody>
@@ -85,12 +85,6 @@ export function DeclarationRowsTable({
                 }}
               >
                 <td style={{ ...td, whiteSpace: "nowrap" }}>
-                  <input
-                    type="checkbox"
-                    aria-label={P.pickRow(text(row, MODEL_COLUMN))}
-                    checked={picked.has(row.row_id)}
-                    onChange={(e) => onPick([row.row_id], e.target.checked)}
-                  />
                   {why && (
                     <span title={why} aria-label={why} style={{ color: colors.mismatch, fontWeight: 700, marginLeft: 4 }}>
                       ⚠
@@ -131,9 +125,16 @@ export function DeclarationRowsTable({
                           </button>
                           {row.is_part && <Badge>{P.part}</Badge>}
                         </>
+                      ) : column === COLOR_COLUMN ? (
+                        <span>{value || "-"}</span>
                       ) : (
                         <span style={{ display: "inline-flex", gap: space.xs, alignItems: "baseline", flexWrap: "wrap" }}>
-                          <span>{value || <span style={{ color: colors.needCheck }}>{T.noData}</span>}</span>
+                          <span
+                            style={{ color: sameAsDecl(column, value) ? colors.muted : undefined }}
+                            title={sameAsDecl(column, value) ? P.sameAsDecl : undefined}
+                          >
+                            {value || <span style={{ color: colors.needCheck }}>{T.noData}</span>}
+                          </span>
                           <button
                             type="button"
                             title={JUDGE.evidence.open}
@@ -160,9 +161,8 @@ export function DeclarationRowsTable({
           })}
         </tbody>
       </table>
-      <div style={{ fontSize: font.sm, color: colors.muted, marginTop: space.xs }}>
-        {grid.copied ? P.gridCopied : P.gridHint}
-      </div>
+      {/* 사용법 안내는 탭 4 아래에 한 번만(12/01). 여기서는 복사했을 때만 알림 */}
+      {grid.copied && <div style={{ fontSize: font.sm, color: colors.muted, marginTop: space.xs }}>{P.gridCopied}</div>}
     </div>
   );
 }

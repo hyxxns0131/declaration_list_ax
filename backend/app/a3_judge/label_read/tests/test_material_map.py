@@ -46,3 +46,15 @@ def test_exact_code_name_and_unknown():
     assert m.code_names == [] and m.unknown == [
         "무착색유리제(오븐용)"
     ]  # 코드명 목록에 없는 표기 → 확인·AI 후보
+
+
+def test_ocr_missing_comma_splits_words():
+    """12/01 시험: 라벨 '고무제, 불소수지'를 OCR이 '고무제 불소수지'로 읽음 → 낱말마다 맞춘다."""
+    from app.a3_judge.label_read.material_map import map_label_materials
+
+    known = {"고무제", "금속제(불소수지도장)", "폴리프로필렌", "스테인레스"}
+    m = map_label_materials("고무제 불소수지, 폴리프로필렌", known)
+    assert [t.raw for t in m.terms] == ["고무제", "불소수지", "폴리프로필렌"]
+    assert m.terms[0].code_name == "고무제"
+    # 재질처럼 안 보이는 말은 나누지 않는다
+    assert [t.raw for t in map_label_materials("신소재 엑스", known).terms] == ["신소재 엑스"]
