@@ -3,11 +3,14 @@
 // 묶음마다 흰 카드 + 규칙 사이 구분선, 재질 근거 순서는 세로 행(UI 개편 11/26). 규칙 값·로직은 그대로.
 import type { ReactNode } from "react";
 
+import { PhotoSettings } from "@/components/settings/PhotoSettings";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { colors, font, radius, space } from "@/components/ui/tokens";
 import { SETTINGS } from "@/lib/text/settings";
 import type { Catalog, RuleDef, RuleValue, ShipperException, ShipperValues } from "@/lib/types/settings";
+
+const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨"];
 
 function RuleInput({
   rule,
@@ -78,47 +81,57 @@ function RuleInput({
     );
   }
   if (rule.type === "order") {
-    const list = Array.isArray(value) ? (value as string[]) : [];
-    const label = (v: string) => rule.options?.find((o) => o.value === v)?.label ?? v;
-    const move = (i: number, d: -1 | 1) => {
-      const next = [...list];
-      const j = i + d;
-      if (j < 0 || j >= next.length) return;
-      [next[i], next[j]] = [next[j], next[i]];
-      onChange(next);
-    };
-    // 세로 행: 1. 검역 이력 [↑][↓] … (UI 개편 11/26, 순서 바꾸기 로직은 그대로)
+    // 누른 순서대로 ①②③: 안 고른 자료를 누르면 맨 뒤에 붙고, 고른 자료를 다시 누르면 빠지며 번호가 다시 매겨진다.
+    // 자료 이름·목록은 catalog options 그대로. 값은 고른 순서의 목록이며 규칙 [저장]으로 저장된다.
+    const options = rule.options ?? [];
+    const known = new Set(options.map((o) => String(o.value)));
+    const list = (Array.isArray(value) ? (value as string[]) : []).filter((v) => known.has(v));
+    const toggle = (v: string) => onChange(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
     return (
-      <div style={{ display: "flex", flexDirection: "column", gap: space.xs + 2, width: "100%", maxWidth: 460 }}>
-        {list.map((v, i) => (
-          <div
-            key={v}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: space.xs,
-              padding: `${space.xs + 2}px ${space.sm + 2}px`,
-              background: colors.bgSubtle,
-              border: `1px solid ${colors.line}`,
-              borderRadius: 4,
-            }}
-          >
-            <span style={{ flex: 1, minWidth: 0 }}>
-              {i + 1}. {label(v)}
-            </span>
-            <Button small onClick={() => move(i, -1)} disabled={i === 0} aria-label={SETTINGS.orderUpLabel(label(v))}>
-              {SETTINGS.orderUp}
-            </Button>
-            <Button
-              small
-              onClick={() => move(i, 1)}
-              disabled={i === list.length - 1}
-              aria-label={SETTINGS.orderDownLabel(label(v))}
-            >
-              {SETTINGS.orderDown}
-            </Button>
-          </div>
-        ))}
+      <div style={{ display: "flex", flexDirection: "column", gap: space.sm, width: "100%", maxWidth: 560 }}>
+        <div role="group" aria-label={rule.label} style={{ display: "flex", flexWrap: "wrap", gap: space.sm }}>
+          {options.map((o) => {
+            const v = String(o.value);
+            const n = list.indexOf(v) + 1 || null;
+            return (
+              <button
+                key={v}
+                type="button"
+                aria-pressed={n !== null}
+                aria-label={SETTINGS.orderPick(o.label, n)}
+                onClick={() => toggle(v)}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: space.xs,
+                  padding: `${space.xs + 2}px ${space.sm + 2}px`,
+                  border: `1px solid ${n ? colors.primary : colors.border}`,
+                  borderRadius: radius,
+                  background: n ? colors.primarySoft : colors.bg,
+                  color: colors.text,
+                  cursor: "pointer",
+                  font: "inherit",
+                }}
+              >
+                <span aria-hidden style={{ minWidth: "1.4em", fontWeight: 700, color: n ? colors.primary : colors.muted }}>
+                  {n ? CIRCLED[n - 1] ?? `${n}.` : "○"}
+                </span>
+                {o.label}
+              </button>
+            );
+          })}
+          <Button small onClick={() => onChange([])} disabled={list.length === 0}>
+            {SETTINGS.orderReset}
+          </Button>
+        </div>
+        <span style={{ fontSize: font.sm, color: colors.muted }}>
+          {SETTINGS.orderHint}{" "}
+          {list.length === 0
+            ? SETTINGS.orderEmpty(options.map((o) => o.label).join(" → "))
+            : list.length < options.length
+              ? SETTINGS.orderUnused
+              : ""}
+        </span>
       </div>
     );
   }
@@ -231,6 +244,21 @@ export function RuleGroups({
           )}
 
           {g.rules.map((r) => {
+            // 현품 사진 설정 3개 키는 한 영역(PhotoSettings)으로 묶어 '받는 서류' 바로 아래에 그린다
+            if (r.key === "photo_color_required" || r.key === "photo_color_products") return null;
+            if (r.key === "photo_submission_mode") {
+              return (
+                <Row key={r.key}>
+                  <PhotoSettings
+                    modeRule={r}
+                    colorRule={g.rules.find((x) => x.key === "photo_color_required")}
+                    productsRule={g.rules.find((x) => x.key === "photo_color_products")}
+                    values={values}
+                    onChange={(key, value) => onChange(key, value)}
+                  />
+                </Row>
+              );
+            }
             const v = values[r.key];
             const differs = !r.fixed && JSON.stringify(v) !== JSON.stringify(defaults[r.key]);
             const ex = exceptions.find((e) => e.key === r.key);

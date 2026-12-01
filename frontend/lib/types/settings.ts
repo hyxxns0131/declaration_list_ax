@@ -8,9 +8,10 @@ export interface RuleOption {
 
 export interface RuleDef {
   key: string;
-  type: "bool" | "int" | "select" | "multi" | "order" | "select_list";
+  type: "bool" | "int" | "select" | "multi" | "order" | "select_list" | "text";
   label: string;
   description: string;
+  max_length?: number; // text 칸 글자 수 한도
   options?: RuleOption[];
   fixed?: boolean;
   proposal?: boolean;

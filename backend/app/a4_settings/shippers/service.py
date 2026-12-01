@@ -124,6 +124,10 @@ def validate(data: dict, rules_dir: Path = RULES_DIR) -> ShipperSettings:
         if not r:
             continue
         t = r["type"]
+        if t == "text":  # 현품 사진 대상 제품·모델 등 자유 입력(빈칸 허용, 길이 제한)
+            limit = int(r.get("max_length", 2000))
+            if not isinstance(value, str) or len(value) > limit:
+                raise AppError("invalid_input", f"{r['label']}: {limit}자 이내 글자로 적어 주세요.")
         if t == "bool" and not isinstance(value, bool):
             raise AppError("invalid_input", f"{r['label']}: 켬/끔 값이어야 합니다.")
         if t == "int" and value is not None and (not isinstance(value, int) or value < 1):
