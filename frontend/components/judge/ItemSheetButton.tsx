@@ -1,6 +1,7 @@
 "use client";
 // 품목사항 만들기 (DESIGN 5장). props: shipperId, selectedRowIds, showReasons? → onCreated(fileId). AI 없음. 담당: LSY
 // showReasons: 한 신고건이 아니라 막혔을 때 이유를 버튼 아래에 바로 보여 준다(시연 피드백 11/27)
+import { DownloadIcon } from "@/components/judge/DownloadIcon";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
@@ -33,7 +34,7 @@ export function ItemSheetButton({
   lazy?: boolean;
   /** 있으면 엑셀을 받은 뒤 같은 신고건 구글 시트도 뒤에서 만든다/덮어쓴다(팀·회사가 드라이브에서 확인, 12/01) */
   declarationId?: string;
-  /** true면 표 칸 안의 작은 ⇩ 버튼(탭 5 최종 수정 표 첫 칸, 12/01) */
+  /** true면 표 칸 안의 작은 내려받기 아이콘 버튼(탭 5 최종 수정 표 첫 칸, 12/01) */
   compact?: boolean;
 }) {
   const [sheet, setSheet] = useState("");
@@ -96,7 +97,7 @@ export function ItemSheetButton({
             setError(null);
           }}
         >
-          {compact ? T.compact : HOME.buttons.itemSheet}
+          {compact ? <DownloadIcon /> : HOME.buttons.itemSheet}
           {!compact && selectedRowIds.length ? ` (${selectedRowIds.length})` : ""}
         </Button>
         {showReasons && check && !check.ok && (

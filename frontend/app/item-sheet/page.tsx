@@ -6,6 +6,7 @@
 // - (12/01 버튼 줄이기) 신고건마다 [구글 시트로]는 뺌 — 검역이력 시트가 자동 반영되고 유니패스에는 엑셀을 올림
 // - [같은 품목끼리 내려받기]: 재질·제조업소·품목·실적번호로 묶어 고른 묶음만 ZIP. 신고건을 합치지는 않는다
 // - 12/01 팀 결정: 맨 위에 '최종 확인·수정' 표(검역이력 행 전체, 칸에서 바로 고침) → 결과물 드라이브 시트 자동 반영
+import { WithDownload } from "@/components/judge/DownloadIcon";
 import { useCallback, useEffect, useState } from "react";
 
 import { FinalEditTable } from "@/components/judge/FinalEditTable";
@@ -118,10 +119,10 @@ export default function ItemSheetPage() {
               {T.shipperPick.current}: {shipperName}
             </span>
             <Button disabled={!shipperId || busy || !decls?.length} onClick={review} title={I.reviewHint}>
-              ⇩ {I.review}
+              <WithDownload>{I.review}</WithDownload>
             </Button>
             <Button variant="primary" disabled={!shipperId || busy || !decls?.length} onClick={() => run({})} title={I.allHint}>
-              ⇩ {busy ? I.making : I.all}
+              <WithDownload>{busy ? I.making : I.all}</WithDownload>
             </Button>
           </>
         }
@@ -160,7 +161,7 @@ export default function ItemSheetPage() {
             disabled={!picked.size || busy}
             onClick={() => run({ groupBy: basis, groups: [...picked] })}
           >
-            ⇩ {busy ? I.making : I.downloadGroups(picked.size)}
+            <WithDownload>{busy ? I.making : I.downloadGroups(picked.size)}</WithDownload>
           </Button>
         </div>
         {groups === null && <Skeleton lines={2} />}
