@@ -8,7 +8,7 @@ import { Modal } from "@/components/ui/Modal";
 import { ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { fmtDate } from "@/lib/format";
-import { createItemSheet, downloadItemSheet, previewItemSheet } from "@/lib/api/judge";
+import { createItemGoogleSheet, createItemSheet, downloadItemSheet, previewItemSheet } from "@/lib/api/judge";
 import { HOME } from "@/lib/text/home";
 import { JUDGE } from "@/lib/text/judge";
 import type { ItemSheetPreview } from "@/lib/types/judge";
@@ -22,6 +22,7 @@ export function ItemSheetButton({
   onCreated,
   showReasons = false,
   lazy = false,
+  declarationId,
 }: {
   shipperId: string;
   selectedRowIds: string[];
@@ -29,7 +30,10 @@ export function ItemSheetButton({
   showReasons?: boolean;
   /** true면 창을 열 때만 미리 검사(신고건이 많은 탭 5에서 한꺼번에 수십 번 부르지 않게, 12/01) */
   lazy?: boolean;
+  /** 있으면 엑셀을 받은 뒤 같은 신고건 구글 시트도 뒤에서 만든다/덮어쓴다(팀·회사가 드라이브에서 확인, 12/01) */
+  declarationId?: string;
 }) {
+  const [sheet, setSheet] = useState("");
   const [check, setCheck] = useState<ItemSheetPreview | null>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -61,6 +65,12 @@ export function ItemSheetButton({
       await downloadItemSheet(out.file_id, out.filename);
       setDone(T.done(out.filename));
       onCreated(out.file_id);
+      if (declarationId) {
+        setSheet(JUDGE.itemSheetPage.sheetMaking);
+        createItemGoogleSheet(shipperId, declarationId)
+          .then((g) => setSheet(g.ok ? JUDGE.itemSheetPage.googleDone(g.title ?? "") : JUDGE.itemSheetPage.googleFail(g.reason ?? "")))
+          .catch(() => setSheet(JUDGE.itemSheetPage.googleFail("")));
+      }
     } catch (e) {
       setError(e);
     } finally {
@@ -166,6 +176,7 @@ export function ItemSheetButton({
           )}
           {error !== null && <ErrorLine error={error} onRetry={make} />}
           {done && <Notice>{done}</Notice>}
+          {done && sheet && <div style={{ fontSize: font.sm, color: colors.muted }}>{sheet}</div>}
         </Modal>
       )}
     </>

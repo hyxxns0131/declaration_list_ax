@@ -1,13 +1,17 @@
 """품목사항 → 구글 시트로 새로 만들기(신고건 1건 = 시트 1개). 담당: LSY [신규] A3-5 (시연 피드백 11/28 3-2)
 
 - 엑셀 파일과 같은 값(build_item_sheet)을 공유 드라이브 폴더에 새 구글 시트로 만든다. 기존 파일은 건드리지 않는다.
-- 시트 이름: 품목사항_{화주}사_신고건{번호}_{YYYYMMDD} (LSY 11/28). 같은 이름이 있어도 새로 만든다(구글은 이름 중복 허용).
+- 시트 이름: 품목사항_{화주}사_신고건{번호}_{YYYYMMDD} (LSY 11/28).
+- 12/01: 엑셀을 받을 때 자동으로 부른다(팀원·회사가 드라이브에서 품목사항 확인). 파일이 쌓이지 않게 **같은 신고건은
+  같은 시트를 덮어쓴다**(신고건 id → 시트 id를 DATA_DIR/item_sheets.json에 기억, 이름은 오늘 날짜로 바꿈).
+  지워졌으면 새로 만든다.
 - 만들 폴더: .env의 ITEM_SHEET_FOLDER_ID, 없으면 DRIVE_WRITE_FOLDER_ID(쓰기용 연습 드라이브, 11/30 읽기/쓰기 분리).
   폴더 ID는 공개 저장소라 .env에만.
 - 로그인·토큰은 core/storage/google_auth의 공개 함수만 쓴다. core/storage/sheets.py(공통, KHS)는 고치지 않는다.
 - 구글 로그인 없음·폴더 ID 없음 → 아무것도 만들지 않고 이유만 돌려준다.
 """
 
+import json
 from datetime import date
 
 import httpx
@@ -73,15 +77,20 @@ def create_item_sheet(shipper_id: str, declaration_id: str) -> dict:
     if not h:
         return {"ok": False, "reason": "구글 로그인 필요(token.json 없음 또는 만료)."}
     title = sheet_title(shipper_id, number)
-    made = _call(
-        "POST",
-        DRIVE_FILES,
-        h,
-        params={"supportsAllDrives": "true", "fields": "id,webViewLink"},
-        json={"name": title, "mimeType": SHEET_MIME, "parents": [folder]},
-    )
-    sid = made["id"]
     values = [[name for name, _ in HEADERS], *build_item_sheet(rows).rows]
+    sid, url = _reuse(declaration_id, folder, title, h)
+    if sid:
+        _call("POST", f"{SHEETS_API}/{sid}/values/A1:ZZ:clear", h, json={})
+    else:
+        made = _call(
+            "POST",
+            DRIVE_FILES,
+            h,
+            params={"supportsAllDrives": "true", "fields": "id,webViewLink"},
+            json={"name": title, "mimeType": SHEET_MIME, "parents": [folder]},
+        )
+        sid, url = made["id"], made.get("webViewLink", "")
+        _remember(declaration_id, folder, sid, url)
     # 글자 그대로(RAW): 화물관리번호 앞자리 0 보존, 수식 실행 안 함
     _call(
         "PUT",
@@ -90,4 +99,58 @@ def create_item_sheet(shipper_id: str, declaration_id: str) -> dict:
         params={"valueInputOption": "RAW"},
         json={"range": "A1", "majorDimension": "ROWS", "values": values},
     )
-    return {"ok": True, "title": title, "url": made.get("webViewLink", ""), "rows": len(values) - 1}
+    return {"ok": True, "title": title, "url": url, "rows": len(values) - 1}
+
+
+def create_item_sheets(shipper_id: str, declaration_ids: list[str]) -> dict:
+    """여러 신고건(엑셀 ZIP을 받을 때). 하나가 실패해도 나머지는 계속. {ok, made, failed:[{id, reason}]}"""
+    made, failed = 0, []
+    for did in declaration_ids:
+        try:
+            out = create_item_sheet(shipper_id, did)
+        except AppError as e:
+            out = {"ok": False, "reason": e.message}
+        if out.get("ok"):
+            made += 1
+        else:
+            failed.append({"declaration_id": did, "reason": out.get("reason", "")})
+    return {"ok": not failed, "made": made, "failed": failed}
+
+
+def _cache_path():
+    return get_settings().data_path / "item_sheets.json"
+
+
+def _load_cache() -> dict:
+    try:
+        return json.loads(_cache_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _remember(declaration_id: str, folder: str, sid: str, url: str) -> None:
+    data = _load_cache()
+    data[declaration_id] = {"folder": folder, "id": sid, "url": url}
+    p = _cache_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _reuse(declaration_id: str, folder: str, title: str, h: dict[str, str]) -> tuple[str, str]:
+    """전에 만든 이 신고건의 시트가 아직 있으면 (id, url) — 이름은 오늘 날짜로 바꾼다. 없으면 ('', '')."""
+    hit = _load_cache().get(declaration_id) or {}
+    if not hit.get("id") or hit.get("folder") != folder:
+        return "", ""
+    try:
+        got = _call(
+            "PATCH",
+            f"{DRIVE_FILES}/{hit['id']}",
+            h,
+            params={"supportsAllDrives": "true", "fields": "id,webViewLink,trashed"},
+            json={"name": title},
+        )
+    except AppError:
+        return "", ""  # 지워졌거나 권한이 바뀜 → 새로 만든다
+    if got.get("trashed"):
+        return "", ""
+    return got["id"], got.get("webViewLink", hit.get("url", ""))

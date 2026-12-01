@@ -16,7 +16,7 @@ import { Card, PageHeader } from "@/components/ui/Card";
 import { EmptyState, ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { getColumns, getHistory } from "@/lib/api/history";
-import { createItemBulk, downloadItemBulk, downloadItemReview, getDeclarations, getItemGroups } from "@/lib/api/judge";
+import { createItemBulk, createItemGoogleSheets, downloadItemBulk, downloadItemReview, getDeclarations, getItemGroups } from "@/lib/api/judge";
 import { fmtDate } from "@/lib/format";
 import { useShipper } from "@/lib/hooks/useShipper";
 import { T } from "@/lib/text/common";
@@ -38,6 +38,7 @@ export default function ItemSheetPage() {
   const [result, setResult] = useState<ItemBulkOut | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [rows, setRows] = useState<HistoryRow[] | null>(null);
+  const [sheetNote, setSheetNote] = useState("");
   const [cols, setCols] = useState<string[]>([]);
 
   const load = useCallback(() => {
@@ -75,6 +76,13 @@ export default function ItemSheetPage() {
       const out = await createItemBulk(shipperId, opts);
       setResult(out);
       await downloadItemBulk(out.file_id, out.filename);
+      // 엑셀을 받은 뒤 들어간 신고건마다 드라이브 품목사항 시트도(같은 신고건은 덮어씀, 12/01). 엑셀 받기는 기다리지 않는다
+      if (out.included.length) {
+        setSheetNote(I.sheetMaking);
+        createItemGoogleSheets(shipperId, out.included.map((x) => x.declaration_id))
+          .then((g) => setSheetNote(g.made === 0 && g.failed.length ? I.googleFail(g.failed[0].reason) : I.sheetsBulk(g.made, g.failed.length)))
+          .catch(() => setSheetNote(I.googleFail("")));
+      }
     } catch (e) {
       setError(e);
     } finally {
@@ -132,6 +140,7 @@ export default function ItemSheetPage() {
         )}
       </Card>
 
+      {sheetNote && <div style={{ fontSize: font.sm, color: colors.muted, margin: `0 0 ${space.sm}px` }}>{sheetNote}</div>}
       {result && (
         <Card title={I.done(result.included.length, result.excluded.length)}>
           {result.excluded.length > 0 && (
@@ -236,7 +245,7 @@ export default function ItemSheetPage() {
                     {d.warnings.length > 0 ? <Badge tone="needCheck" title={d.warnings.join("\n")}>? {d.warnings.length}</Badge> : "-"}
                   </td>
                   <td>
-                    <ItemSheetButton shipperId={shipperId} selectedRowIds={d.row_ids} onCreated={() => undefined} lazy />
+                    <ItemSheetButton shipperId={shipperId} selectedRowIds={d.row_ids} onCreated={() => undefined} lazy declarationId={d.declaration_id} />
                   </td>
                 </tr>
               ))}
