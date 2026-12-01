@@ -49,6 +49,41 @@ export const dryRun = (id: string, settings: ShipperValues, blNo?: string) =>
     body: JSON.stringify({ settings, bl_no: blNo ?? null }),
   });
 
+/** 드라이브 접수 폴더 아래 폴더 한 개(팀 보안 기준 11/30). 서버가 가명만 돌려준다.
+ * shipper = 화주 가명 폴더(고를 수 있음) · system = 처리완료·확인 필요(고를 수 없음)
+ * unknown = 허용 목록 밖 폴더: 이름 없이 순번(index)만(고를 수 없음). 폴더 ID는 오지 않는다. */
+export interface DriveFolderOption {
+  label: string | null;
+  kind: "shipper" | "system" | "unknown";
+  selectable: boolean;
+  index?: number;
+}
+
+/** 기업 설정 드롭다운용 폴더 목록(조회만). shipperId를 주면 그 화주의 가명 폴더만 selectable.
+ * 오류 코드: folder_not_configured · google_login_required(409) · google_error(502) · not_found(404) */
+export const listDriveFolders = (shipperId?: string) =>
+  api<{ folders: DriveFolderOption[] }>(
+    shipperId ? `/settings/drive-folders?shipper_id=${encodeURIComponent(shipperId)}` : "/settings/drive-folders",
+  );
+
+/** 화주에 연결된 드라이브 폴더(가명만). 폴더 ID는 서버 파일에만 있고 오가지 않는다. 팀 협의 11/30 */
+export interface DriveFolderLink {
+  connected: boolean;
+  label: string | null;
+}
+
+/** 연결 조회(드라이브 호출 없음). */
+export const getDriveFolder = (shipperId: string) =>
+  api<DriveFolderLink>(`/settings/shippers/${encodeURIComponent(shipperId)}/drive-folder`);
+
+/** 자기 가명 폴더 연결(가명만 보낸다). 오류 코드: not_own_folder(400) · folder_not_found(404) ·
+ * folder_ambiguous(409) · no_alias(409) · busy(503) · invalid_input(422) + 목록 오류 코드 */
+export const saveDriveFolder = (shipperId: string, label: string) =>
+  api<DriveFolderLink>(`/settings/shippers/${encodeURIComponent(shipperId)}/drive-folder`, {
+    method: "PUT",
+    body: JSON.stringify({ label }),
+  });
+
 /** 화주 삭제(기본 화주 A·B는 409). 파일은 지우지 않고 백업 폴더로 옮긴다. HS 요청 11/25 */
 export const deleteShipper = (id: string) =>
   api<{ ok: boolean; shipper_id: string; backup: string }>(`/settings/shippers/${encodeURIComponent(id)}`, {
