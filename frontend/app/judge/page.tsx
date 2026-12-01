@@ -237,6 +237,7 @@ export default function JudgePage() {
                           onOpen={(row) => setActive(active?.row_id === row.row_id ? null : row)}
                           onEdit={(row, column) => setEvidence({ row, column })}
                           attention={attention}
+                          decl={{ factoryCode: d.key.factory_code, material: d.key.material, recordNos: d.record_nos }}
                         />
                         {d.row_ids.some((id) => !byId.get(id)) && (
                           <div style={{ color: colors.muted, fontSize: font.sm }}>{P.rowMissing}</div>

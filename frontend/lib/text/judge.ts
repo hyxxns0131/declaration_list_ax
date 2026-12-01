@@ -25,6 +25,7 @@ export const JUDGE = {
     flaggedRows: (n: number) => `확인할 행 ${n}개`,
     openDetail: "재질·제조업소·실적 근거 보기",
     editCell: "근거",
+    sameAsDecl: "신고건 묶음 값과 같음(흐리게). 다를 때만 진하게 보입니다",
     gridLabel: "신고건 행 표 — 칸을 고르고 방향키·Tab·Enter로 이동, Ctrl+C로 복사",
     gridHint: "표(요약표·펼친 행 표) 칸을 클릭한 뒤 방향키·Tab·Enter로 이동, Shift로 범위, Ctrl+C로 복사(엑셀에 붙여 넣기). F2 또는 [근거]로 근거 보고 후보 고르기(직접 고치기는 탭 5)",
     gridCopied: "복사했습니다 — 엑셀에 붙여 넣으세요",
