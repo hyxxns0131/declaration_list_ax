@@ -135,7 +135,7 @@ export default function UploadPage() {
             onAddMore={(fid) => openUpload(fid)}
             onGo={(where, rowId) =>
               router.push(
-                where === "review" ? `/history/review/${rowId ? `?row=${encodeURIComponent(rowId)}` : ""}` : "/history/",
+                rowId ? `/history/?row=${encodeURIComponent(rowId)}` : "/history/",
               )
             }
           />

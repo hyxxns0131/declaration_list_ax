@@ -26,7 +26,6 @@ import {
   mergeGroups,
   moveRow,
   moveToGroup,
-  patchCell,
   restoreRow,
   undoGroups,
 } from "@/lib/api/history";
@@ -40,12 +39,14 @@ import type { CellValue, Columns, Declaration, HistoryRow } from "@/lib/types/hi
 /** 표 높이: 화면 높이에서 위 탭 줄·머리·단계 표시줄을 뺀 나머지 */
 const TABLE_HEIGHT = "calc(100vh - 300px)";
 
-type LocalFilter = "need_input_cells" | "registry_cells" | null;
+type LocalFilter = "need_input_cells" | "conflict_cells" | "registry_cells" | null;
 
 const ADD_FIELDS = ["한글 제품명(모델넘버)", "영문 제품명", "제조사", "입수", "카톤 수", "순중량", "가격(수출국)", "CI 통화", "재질 (재질 코드명으로 작성, 가나다 순으로 기재)"];
 
 function localMatch(r: HistoryRow, f: LocalFilter): boolean {
   if (f === "need_input_cells") return Object.entries(r.cells).some(([c, x]) => ["needInput", "blocked"].includes(originOf(x, c)));
+  // 서류끼리 다른 칸만(HS 요청 12/01: ② 단계를 없애고 ③에서 고른다)
+  if (f === "conflict_cells") return Object.entries(r.cells).some(([c, x]) => originOf(x, c) === "blocked");
   if (f === "registry_cells") return Object.entries(r.cells).some(([c, x]) => originOf(x, c) === "registry");
   return true;
 }
@@ -143,6 +144,9 @@ export default function HistoryPage() {
 
   useEffect(() => {
     integrations().then(setInfo).catch(() => setInfo(null));
+    // ① 카드·예전 ② 주소에서 넘어온 ?row= → 그 행의 자세히 보기를 연다
+    const row = new URLSearchParams(window.location.search).get("row");
+    if (row) setActive(row);
   }, []);
 
   const load = useCallback(async () => {
@@ -341,6 +345,7 @@ export default function HistoryPage() {
           <span style={{ marginLeft: "auto", display: "flex", gap: space.xs }}>
             {(
               [
+                ["conflict_cells", HOME.listTable.onlyConflict],
                 ["need_input_cells", HOME.listTable.onlyNeedInput],
                 ["registry_cells", HOME.listTable.onlyRegistry],
               ] as [LocalFilter, string][]
@@ -420,12 +425,9 @@ export default function HistoryPage() {
           }}
           onSelectGroup={(ids) => setSelected(new Set(ids))}
           onMergeGroup={mergeGroup}
+          onResolved={() => void reload()}
           onUndoGroup={undoGroup}
           onOpenReview={setActive}
-          onSave={async (row, column, value) => {
-            await patchCell(row.row_id, { column, value });
-            await reload();
-          }}
           onDeleteRow={async (row) => {
             try {
               const out = await deleteRow(row.row_id);

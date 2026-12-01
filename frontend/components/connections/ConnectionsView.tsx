@@ -14,6 +14,10 @@ import { T } from "@/lib/text/common";
 import type { AiModelOption, ConnRow, Connections } from "@/lib/types/core";
 
 function stateOf(row: ConnRow): { tone: Tone; text: string; detail: string } {
+  if (!row.configured && (row.need === "optional" || row.need === "later")) {
+    const n = CONN.need[row.need];
+    return { tone: "neutral", text: n.text, detail: n.detail };
+  }
   if (row.last) {
     const tone: Tone = row.last.state === "ok" ? "ok" : row.last.state === "fail" ? "mismatch" : "needInput";
     return { tone, text: CONN.state[row.last.state], detail: row.last.message };

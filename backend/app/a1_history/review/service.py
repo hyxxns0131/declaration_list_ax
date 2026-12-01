@@ -253,7 +253,7 @@ def _short(col: str) -> str:
 
 def _todo(r: HistoryRow, n_open: int, n_done: int) -> str:
     """카드에 쓰는 할 일 한 줄(HS 11/27 '칸 이름 칩은 읽기 어렵다'). 자세한 칸은 오른쪽 패널에서.
-    예: '서류끼리 다른 값 1개 고르기 · 빈 칸 2개(선적일·재질) — ③에서 입력'"""
+    예: '서류끼리 다른 값 1개 고르기 · 빈 칸 2개(선적일·재질) — 서류·2번 탭 확인'"""
     skip = {C_BL} if not r.shipment_key else set()  # B/L 없음은 둘째 줄에 한 번만
     empty = [
         _short(c)
@@ -273,7 +273,7 @@ def _todo(r: HistoryRow, n_open: int, n_done: int) -> str:
     if n_open:
         parts.append(f"서류끼리 다른 값 {n_open}개 고르기")
     if empty:
-        parts.append(f"빈 칸 {len(empty)}개({names(empty)}) — ③에서 입력")
+        parts.append(f"빈 칸 {len(empty)}개({names(empty)}) — 서류·2번 탭 확인")
     if check:
         parts.append(f"확인할 칸 {len(check)}개({names(check)})")
     if not parts:

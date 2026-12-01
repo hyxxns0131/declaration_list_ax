@@ -336,13 +336,23 @@ def _ai_block(key: str, last: dict) -> dict:
     }
 
 
+# 연결이 꼭 필요한지(화면 표시용, 12/01): law·foodsafety는 지금 기능에서 부르지 않는다, gmail은 만료 알림 때 연결
+NEED = {"law": "optional", "foodsafety": "optional", "gmail": "later"}
+
+
 def status() -> dict:
     last_all = _load_results()
     rows = []
     for key, label, uses in SERVICES:
         ok, why = configured(key)
         last = last_all.get(key) or {}
+        if ok and last.get("state") == "off":
+            # 예전 검사 때는 설정이 없어 'off'였지만 지금은 설정됨(.env 키·token.json을 나중에 넣음) → 지난 결과는 버린다
+            # (12/01: 키가 있는데 화면에 'OPENAI_API_KEY 없음', 'token.json 없음'이 남아 있던 문제)
+            last = {}
         row: dict = {
+            # 선택 연결: 지금 기능이 쓰지 않음(법령 본문은 Supabase에 있음) / 나중에 연결(만료 알림 메일)
+            "need": NEED.get(key, "required"),
             "key": key,
             "label": label,
             "uses": uses,

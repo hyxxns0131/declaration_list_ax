@@ -84,6 +84,50 @@ def to_date_text(v: object) -> str:
     return f"{m[1]}-{int(m[2]):02d}-{int(m[3]):02d}" if m else s
 
 
+_MONTHS = {m: i for i, m in enumerate(
+    ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"), start=1
+)}  # fmt: skip
+_YMD = re.compile(r"(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})")
+_DMY = re.compile(r"(?<!\d)(\d{1,2})[.\-/](\d{1,2})[.\-/](\d{4})(?!\d)")
+_D_MON_Y = re.compile(r"(?<!\d)(\d{1,2})[\s\-.,]*([A-Z]{3})[A-Z]*[\s\-.,]*(\d{4})", re.I)
+_MON_D_Y = re.compile(r"\b([A-Z]{3})[A-Z]*[\s\-.]*(\d{1,2})(?:ST|ND|RD|TH)?[\s,.\-]*(\d{4})", re.I)
+
+
+def date_only(v: object) -> tuple[str, bool]:
+    """글에서 날짜만 꺼내 YYYY-MM-DD로(12/01: B/L 선적일에 'Klong Ton Nua, Bangkok ON: 05/11/2026'처럼 주소가 섞여 들어옴).
+    (날짜, 일·월 순서를 추정했는지). 날짜가 없으면 ("", False).
+    05/11/2026처럼 일·월을 가를 수 없으면 일/월(DD/MM) 순서로 본다 — 선적서류(B/L 등)의 국제 표기. 추정했다는 표시를 남긴다."""
+    if isinstance(v, datetime | date):
+        return v.strftime("%Y-%m-%d"), False
+    s = str(v or "").strip()
+    if not s:
+        return "", False
+    # 'ON:' 'ON BOARD' 뒤에 날짜가 있으면 그 부분을 먼저 본다
+    m_on = re.search(
+        r"(?:ON\s*BOARD(?:\s*DATE)?|SHIPPED\s*ON\s*BOARD|\bON)\s*[:：]?\s*(.+)$", s, re.I
+    )
+    for text in ([m_on.group(1)] if m_on else []) + [s]:
+        m = _YMD.search(text)
+        if m:
+            return f"{m[1]}-{int(m[2]):02d}-{int(m[3]):02d}", False
+        m = _DMY.search(text)
+        if m:
+            a, b, y = int(m[1]), int(m[2]), m[3]
+            if a > 12 and b <= 12:
+                return f"{y}-{b:02d}-{a:02d}", False
+            if b > 12 and a <= 12:
+                return f"{y}-{a:02d}-{b:02d}", False
+            if a <= 12 and b <= 12:
+                return f"{y}-{b:02d}-{a:02d}", a != b  # 일/월로 추정
+        m = _D_MON_Y.search(text)
+        if m and m[2].upper()[:3] in _MONTHS:
+            return f"{m[3]}-{_MONTHS[m[2].upper()[:3]]:02d}-{int(m[1]):02d}", False
+        m = _MON_D_Y.search(text)
+        if m and m[1].upper()[:3] in _MONTHS:
+            return f"{m[3]}-{_MONTHS[m[1].upper()[:3]]:02d}-{int(m[2]):02d}", False
+    return "", False
+
+
 def _match(cell_norm: str, keys: tuple[str, ...]) -> bool:
     return any(cell_norm == k or cell_norm.startswith(k) for k in keys)
 

@@ -38,7 +38,7 @@ def test_no_bl_card_states_then_enter_bl(client):  # noqa: F811
     up = _up(client, ["CI.xlsx"])
     card = next(c for c in _cards(client) if up["folder_id"] in c["folder_ids"])
     assert card["bl_no"] == "" and card["next"] == "enter_bl"
-    assert card["doc_states"]["CI"] == "check"  # 읽었지만 B/L 번호 확인 필요
+    assert card["doc_states"]["CI"] == "ok"  # 인보이스에 B/L 번호가 없는 것은 문제 아님(12/01)
     assert card["doc_states"]["PL"] == "missing"
     assert card["files"] == ["CI.xlsx"]
 
