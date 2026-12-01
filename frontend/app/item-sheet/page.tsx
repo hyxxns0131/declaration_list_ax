@@ -236,7 +236,7 @@ export default function ItemSheetPage() {
                     {d.warnings.length > 0 ? <Badge tone="needCheck" title={d.warnings.join("\n")}>? {d.warnings.length}</Badge> : "-"}
                   </td>
                   <td>
-                    <ItemSheetButton shipperId={shipperId} selectedRowIds={d.row_ids} onCreated={() => undefined} />
+                    <ItemSheetButton shipperId={shipperId} selectedRowIds={d.row_ids} onCreated={() => undefined} lazy />
                   </td>
                 </tr>
               ))}

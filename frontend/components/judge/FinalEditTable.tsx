@@ -1,13 +1,17 @@
 "use client";
 // 탭 5 최종 확인·수정 표 (12/01 팀 결정 — 기업 요청: 버튼 최소화, 담당자는 마지막에 확인).
-// - 검역이력 행 전체를 신고건 순서로 보여 주고, 칸에서 바로 고친다(F2·두 번 클릭·글자 입력 → Enter 저장, Esc 취소).
+// - 검역이력 행 전체를 신고건 순서로 보여 주고, 칸에서 바로 고친다(글자 입력·두 번 클릭·F2 → Enter 저장, Esc 취소).
 // - 고친 값 = 담당자 확정 값(final_value, 근거 MANUAL). 저장은 기존 PATCH /history/{row_id} 그대로(재판단·신고건 재계산 포함).
 // - 버튼 없이: 고치고 몇 초 뒤 결과물 드라이브의 '검역이력_화주사' 시트에 자동 반영(한 방향). 상태는 한 줄로만.
-// - 승인된 행·계산 칸(가격(USD)·환율)은 고치지 않는다. 담당: LSY
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { KeyboardEvent } from "react";
+// - 승인된 행·계산 칸(가격(USD)·환율)은 고치지 않는다.
+// - 행이 많을 때(화주당 100~400행): 거르기(찾기·확인할 것만·승인 행), 머리글·왼쪽 두 칸 고정, 줄마다 따로 그림
+//   (칸을 옮길 때 바뀐 줄만 다시 그린다 — 400행에서 방향키가 느리던 것, 12/01). 담당: LSY
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
 
-import { useSheetGrid } from "@/components/judge/useSheetGrid";
+import { RowFilter, passes } from "@/components/judge/RowFilter";
+import type { RowFilterState } from "@/components/judge/RowFilter";
+import { toTsv } from "@/components/judge/useSheetGrid";
 import { ErrorLine } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { patchCell } from "@/lib/api/history";
@@ -20,12 +24,37 @@ import type { CellValue, Declaration, HistoryRow } from "@/lib/types/history";
 const F = JUDGE.finalEdit;
 const COMPUTED = new Set(["가격(USD)", "USD 환율", "CI 통화 환율"]);
 const NUM = new Set(["입수", "카톤 수", "순중량", "가격(수출국)"]);
+const CHECK = new Set(["need_check", "mismatch", "need_input"]);
 const SYNC_DELAY_MS = 3000; // 고친 뒤 이만큼 조용하면 시트에 한 번에 반영
 
-const th = { textAlign: "left", padding: "6px 8px", borderBottom: `1px solid ${colors.border}`, fontSize: font.sm, whiteSpace: "nowrap" } as const;
-const tdBase = { padding: "4px 8px", borderBottom: `1px solid ${colors.border}`, fontSize: font.sm, whiteSpace: "nowrap", maxWidth: 260, overflow: "hidden", textOverflow: "ellipsis" } as const;
+const th = {
+  textAlign: "left",
+  padding: "6px 8px",
+  borderBottom: `1px solid ${colors.border}`,
+  fontSize: font.sm,
+  whiteSpace: "nowrap",
+  position: "sticky",
+  top: 0,
+  background: colors.bg,
+  zIndex: 2,
+} as const;
+// 왼쪽 고정 칸: 신고건·B/L (가로로 넘겨도 어느 행인지 보이게)
+const STICKY_LEFT = [0, 84];
+const stickyCol = (c: number, bg: string) =>
+  c < STICKY_LEFT.length ? ({ position: "sticky", left: STICKY_LEFT[c], background: bg, zIndex: 1, minWidth: c === 0 ? 84 : 120 } as const) : {};
+const tdBase = {
+  padding: "4px 8px",
+  borderBottom: `1px solid ${colors.border}`,
+  fontSize: font.sm,
+  whiteSpace: "nowrap",
+  maxWidth: 260,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  outline: "none",
+} as const;
 
-type Line = { row: HistoryRow; group: string };
+type Pos = { r: number; c: number };
+type Line = { row: HistoryRow; group: string; newGroup: boolean; vals: string[] };
 
 function toValue(column: string, text: string): CellValue {
   const t = text.trim();
@@ -35,6 +64,89 @@ function toValue(column: string, text: string): CellValue {
   }
   return t;
 }
+
+const locked = (row: HistoryRow) => row.status === "승인";
+const editable = (row: HistoryRow, columns: string[], c: number) => c > 0 && !locked(row) && !COMPUTED.has(columns[c - 1]);
+
+type RowProps = {
+  line: Line;
+  r: number;
+  columns: string[];
+  selFrom: number; // 이 줄에서 고른 칸 범위(없으면 -1)
+  selTo: number;
+  curC: number; // 이 줄의 지금 칸(없으면 -1) — Tab으로 들어올 칸
+  firstRow: boolean;
+  editC: number;
+  editText: string;
+  onEditText: (t: string) => void;
+  onSave: () => void;
+  onCancel: () => void;
+  onDown: (r: number, c: number, shift: boolean) => void;
+  onStart: (r: number, c: number) => void;
+};
+
+const Row = memo(function Row({ line, r, columns, selFrom, selTo, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart }: RowProps) {
+  const lock = locked(line.row);
+  return (
+    <tr style={{ borderTop: line.newGroup && r > 0 ? `3px solid ${colors.border}` : undefined, background: lock ? colors.bgSubtle : undefined }}>
+      {line.vals.map((v, c) => {
+        const field = c > 0 ? line.row.cells[columns[c - 1]] : undefined;
+        const manual = field?.final_value != null;
+        const check = !!field && CHECK.has(field.flag) && !manual;
+        const canEdit = editable(line.row, columns, c);
+        const sel = c >= selFrom && c <= selTo;
+        return (
+          <td
+            key={c}
+            data-r={r}
+            data-c={c}
+            tabIndex={curC === c || (curC < 0 && firstRow && c === 0) ? 0 : -1}
+            aria-selected={sel}
+            onMouseDown={(e: MouseEvent<HTMLElement>) => {
+              if ((e.target as HTMLElement).closest("input,button,a")) return;
+              onDown(r, c, e.shiftKey);
+            }}
+            onDoubleClick={() => onStart(r, c)}
+            title={c === 0 ? undefined : [v, manual ? F.manual : "", check && field?.memo ? field.memo : ""].filter(Boolean).join(" · ")}
+            style={{
+              ...tdBase,
+              ...stickyCol(c, check ? colors.needCheckSoft : lock ? colors.bgSubtle : colors.bg),
+              cursor: canEdit ? "cell" : "default",
+              color: c === 0 || !canEdit ? colors.muted : colors.text,
+              fontWeight: c === 0 && line.newGroup ? 700 : 400,
+              background: check ? colors.needCheckSoft : c < STICKY_LEFT.length ? (lock ? colors.bgSubtle : colors.bg) : undefined,
+              boxShadow: sel ? `inset 0 0 0 2px ${colors.primary}` : manual ? `inset 3px 0 0 ${colors.edited}` : "none",
+            }}
+          >
+            {editC === c ? (
+              <input
+                autoFocus
+                value={editText}
+                aria-label={F.editLabel(columns[c - 1])}
+                onChange={(e) => onEditText(e.target.value)}
+                onKeyDown={(e) => {
+                  e.stopPropagation(); // 표의 이동 키와 섞이지 않게
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    onSave();
+                  } else if (e.key === "Escape") {
+                    onCancel();
+                  }
+                }}
+                onBlur={onSave}
+                style={{ width: "100%", minWidth: 120, font: "inherit", padding: 2 }}
+              />
+            ) : c === 0 && !line.newGroup ? (
+              ""
+            ) : (
+              v
+            )}
+          </td>
+        );
+      })}
+    </tr>
+  );
+});
 
 export function FinalEditTable({
   shipperId,
@@ -48,35 +160,87 @@ export function FinalEditTable({
   columns: string[];
 }) {
   const [data, setData] = useState<HistoryRow[]>(rows);
+  // 기본은 승인 안 된 행 전체(최종 확인은 전부 봐야 해서 '확인할 것만'은 끔)
+  const [filter, setFilter] = useState<RowFilterState>({ q: "", onlyCheck: false, showApproved: false });
+  const [cur, setCur] = useState<Pos | null>(null);
+  const [anchor, setAnchor] = useState<Pos | null>(null);
   const [editing, setEditing] = useState<{ r: number; c: number; text: string } | null>(null);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [sync, setSync] = useState<{ state: "idle" | "waiting" | "busy"; out: HistorySheetOut | null }>({ state: "idle", out: null });
   const timer = useRef<number | null>(null);
+  const tableRef = useRef<HTMLTableElement | null>(null);
+  const keyMove = useRef(false);
 
   useEffect(() => setData(rows), [rows]);
 
-  // 신고건 순서대로, 신고건 밖 행은 맨 뒤
-  const byId = new Map(data.map((r) => [r.row_id, r]));
-  const lines: Line[] = [];
-  const used = new Set<string>();
-  decls.forEach((d, i) =>
-    d.row_ids.forEach((id) => {
-      const r = byId.get(id);
-      if (r && !used.has(id)) {
-        lines.push({ row: r, group: F.group(i + 1) });
-        used.add(id);
-      }
-    }),
-  );
-  data.filter((r) => !used.has(r.row_id)).forEach((r) => lines.push({ row: r, group: F.noGroup }));
+  // 신고건 순서대로, 신고건 밖 행은 맨 뒤. 칸 글자는 행이 바뀔 때만 다시 만든다
+  const all = useMemo(() => {
+    const byId = new Map(data.map((r) => [r.row_id, r]));
+    const out: { row: HistoryRow; group: string }[] = [];
+    const used = new Set<string>();
+    decls.forEach((d, i) =>
+      d.row_ids.forEach((id) => {
+        const r = byId.get(id);
+        if (r && !used.has(id)) {
+          out.push({ row: r, group: F.group(i + 1) });
+          used.add(id);
+        }
+      }),
+    );
+    data.filter((r) => !used.has(r.row_id)).forEach((r) => out.push({ row: r, group: F.noGroup }));
+    return out;
+  }, [data, decls]);
 
-  const values = lines.map((l) => [l.group, ...columns.map((c) => fmtCell(c, shown(l.row.cells[c])))]);
-  const canEdit = (r: number, c: number) => c > 0 && !!lines[r] && lines[r].row.status !== "승인" && !COMPUTED.has(columns[c - 1]);
-  const start = (r: number, c: number, text?: string) => {
-    if (!canEdit(r, c)) return;
-    setEditing({ r, c, text: text ?? String(shown(lines[r].row.cells[columns[c - 1]]) ?? "") });
-  };
-  const grid = useSheetGrid(values, ({ r, c }) => start(r, c));
+  const cache = useRef(new WeakMap<HistoryRow, string[]>());
+  const lines: Line[] = useMemo(() => {
+    const shownRows = all.filter((l) => passes(l.row, filter, l.group));
+    return shownRows.map((l, i) => {
+      let vals = cache.current.get(l.row);
+      if (!vals) {
+        vals = [l.group, ...columns.map((c) => fmtCell(c, shown(l.row.cells[c])))];
+        cache.current.set(l.row, vals);
+      }
+      return { ...l, vals, newGroup: i === 0 || shownRows[i - 1].group !== l.group };
+    });
+  }, [all, filter, columns]);
+  const approvedCount = useMemo(() => all.filter((l) => locked(l.row)).length, [all]);
+  const nRows = lines.length;
+  const nCols = columns.length + 1;
+
+  // 거르기를 바꾸면 고른 칸을 처음으로
+  useEffect(() => {
+    setCur(null);
+    setAnchor(null);
+    setEditing(null);
+  }, [filter]);
+
+  // 키보드로 옮긴 칸에 초점
+  useEffect(() => {
+    if (!cur || !keyMove.current) return;
+    keyMove.current = false;
+    tableRef.current?.querySelector<HTMLElement>(`:scope > tbody > tr > td[data-r="${cur.r}"][data-c="${cur.c}"]`)?.focus();
+  }, [cur]);
+
+  const a = anchor ?? cur;
+  const range = cur && a ? { r1: Math.min(a.r, cur.r), r2: Math.max(a.r, cur.r), c1: Math.min(a.c, cur.c), c2: Math.max(a.c, cur.c) } : null;
+
+  const linesRef = useRef(lines);
+  useEffect(() => {
+    linesRef.current = lines;
+  }, [lines]);
+  const onDown = useCallback((r: number, c: number, shift: boolean) => {
+    setCur({ r, c });
+    if (!shift) setAnchor({ r, c });
+  }, []);
+  const onStart = useCallback(
+    (r: number, c: number, text?: string) => {
+      const line = linesRef.current[r];
+      if (!line || !editable(line.row, columns, c)) return;
+      setEditing({ r, c, text: text ?? String(shown(line.row.cells[columns[c - 1]]) ?? "") });
+    },
+    [columns],
+  );
 
   const runSync = useCallback(async () => {
     setSync((s) => ({ ...s, state: "busy" }));
@@ -87,43 +251,118 @@ export function FinalEditTable({
     }
   }, [shipperId]);
 
-  const schedule = () => {
+  const schedule = useCallback(() => {
     if (timer.current) window.clearTimeout(timer.current);
     setSync((s) => ({ ...s, state: "waiting" }));
     timer.current = window.setTimeout(() => void runSync(), SYNC_DELAY_MS);
-  };
-  useEffect(() => () => {
-    if (timer.current) window.clearTimeout(timer.current);
-  }, []);
+  }, [runSync]);
+  useEffect(
+    () => () => {
+      if (timer.current) window.clearTimeout(timer.current);
+    },
+    [],
+  );
 
-  const save = async () => {
-    if (!editing) return;
-    const { r, c, text } = editing;
-    const line = lines[r];
-    const column = columns[c - 1];
+  const editRef = useRef(editing);
+  useEffect(() => {
+    editRef.current = editing;
+  }, [editing]);
+  const onSave = useCallback(async () => {
+    const ed = editRef.current;
+    if (!ed) return;
+    editRef.current = null; // Enter 뒤 blur로 두 번 저장하지 않게
     setEditing(null);
+    const line = linesRef.current[ed.r];
+    if (!line) return;
+    const column = columns[ed.c - 1];
     const before = String(shown(line.row.cells[column]) ?? "");
-    if (text.trim() === before.trim()) return;
+    if (ed.text.trim() === before.trim()) return;
     setError(null);
     try {
-      const body = text.trim() === "" && line.row.cells[column]?.final_value != null ? { column, clear: true } : { column, value: toValue(column, text) };
+      const body =
+        ed.text.trim() === "" && line.row.cells[column]?.final_value != null ? { column, clear: true } : { column, value: toValue(column, ed.text) };
       const updated = await patchCell(line.row.row_id, body);
       setData((d) => d.map((x) => (x.row_id === updated.row_id ? updated : x)));
       schedule();
     } catch (e) {
       setError(e);
     }
+  }, [columns, schedule]);
+  const onCancel = useCallback(() => {
+    editRef.current = null;
+    setEditing(null);
+  }, []);
+  const onEditText = useCallback((text: string) => setEditing((e) => (e ? { ...e, text } : e)), []);
+
+  const go = (p: Pos, extend: boolean) => {
+    const next = { r: Math.max(0, Math.min(nRows - 1, p.r)), c: Math.max(0, Math.min(nCols - 1, p.c)) };
+    keyMove.current = true;
+    setCur(next);
+    if (!extend) setAnchor(next);
+  };
+
+  const copy = async () => {
+    if (!range) return;
+    const text = toTsv(lines.slice(range.r1, range.r2 + 1).map((l) => l.vals.slice(range.c1, range.c2 + 1)));
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1200);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTableElement>) => {
-    // 칸을 고른 상태에서 글자를 치면 바로 고치기 시작(엑셀처럼)
-    const cur = grid.cur;
-    if (!editing && cur && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && canEdit(cur.r, cur.c)) {
+    if (!cur || editing) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === "c") {
       e.preventDefault();
-      start(cur.r, cur.c, e.key);
+      void copy();
       return;
     }
-    grid.onKeyDown(e);
+    if (mod && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      setAnchor({ r: 0, c: 0 });
+      setCur({ r: nRows - 1, c: nCols - 1 });
+      return;
+    }
+    if (e.key === "F2" || (e.key.length === 1 && !mod && !e.altKey)) {
+      // 칸을 고른 상태에서 글자를 치면 바로 고치기 시작(엑셀처럼)
+      e.preventDefault();
+      onStart(cur.r, cur.c, e.key === "F2" ? undefined : e.key);
+      return;
+    }
+    const moves: Record<string, Pos> = {
+      ArrowUp: { r: cur.r - 1, c: cur.c },
+      ArrowDown: { r: cur.r + 1, c: cur.c },
+      ArrowLeft: { r: cur.r, c: cur.c - 1 },
+      ArrowRight: { r: cur.r, c: cur.c + 1 },
+    };
+    if (moves[e.key]) {
+      e.preventDefault();
+      go(moves[e.key], e.shiftKey);
+    } else if (e.key === "Tab") {
+      const last = cur.r === nRows - 1 && cur.c === nCols - 1;
+      const first = cur.r === 0 && cur.c === 0;
+      if ((!e.shiftKey && last) || (e.shiftKey && first)) return;
+      e.preventDefault();
+      let { r, c } = cur;
+      c += e.shiftKey ? -1 : 1;
+      if (c >= nCols) [r, c] = [r + 1, 0];
+      if (c < 0) [r, c] = [r - 1, nCols - 1];
+      go({ r, c }, false);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      go({ r: cur.r + (e.shiftKey ? -1 : 1), c: cur.c }, false);
+    } else if (e.key === "Escape") {
+      setAnchor(cur);
+    }
   };
 
   const status = (() => {
@@ -145,13 +384,19 @@ export function FinalEditTable({
         )}
       </div>
       {error !== null && <ErrorLine error={error} />}
-      <div style={{ overflowX: "auto" }}>
-        <table ref={grid.ref} onKeyDown={onKeyDown} style={{ borderCollapse: "collapse", minWidth: "100%" }} aria-label={F.label}>
+      <RowFilter value={filter} onChange={setFilter} shown={nRows} total={all.length} unit="행" approved={approvedCount} />
+      {nRows === 0 && <div style={{ fontSize: font.sm, color: colors.muted }}>{JUDGE.rowFilter.none}</div>}
+      <div style={{ overflow: "auto", maxHeight: "70vh" }}>
+        <table ref={tableRef} onKeyDown={onKeyDown} style={{ borderCollapse: "collapse", minWidth: "100%" }} aria-label={F.label}>
           <thead>
             <tr>
-              <th style={th}>{F.groupCol}</th>
-              {columns.map((c) => (
-                <th key={c} style={{ ...th, color: COMPUTED.has(c) ? colors.muted : colors.text }} title={c}>
+              <th style={{ ...th, ...stickyCol(0, colors.bg), zIndex: 3 }}>{F.groupCol}</th>
+              {columns.map((c, j) => (
+                <th
+                  key={c}
+                  style={{ ...th, ...(j === 0 ? { ...stickyCol(1, colors.bg), zIndex: 3 } : {}), color: COMPUTED.has(c) ? colors.muted : colors.text }}
+                  title={c}
+                >
                   {c.split(" (")[0]}
                 </th>
               ))}
@@ -159,64 +404,31 @@ export function FinalEditTable({
           </thead>
           <tbody>
             {lines.map((l, r) => {
-              const newGroup = r === 0 || lines[r - 1].group !== l.group;
-              const locked = l.row.status === "승인";
+              const inSel = !!range && r >= range.r1 && r <= range.r2;
               return (
-                <tr key={l.row.row_id} style={{ borderTop: newGroup && r > 0 ? `3px solid ${colors.border}` : undefined, background: locked ? colors.bgSubtle : undefined }}>
-                  {values[r].map((v, c) => {
-                    const isEdit = editing?.r === r && editing.c === c;
-                    const field = c > 0 ? l.row.cells[columns[c - 1]] : undefined;
-                    const manual = field?.final_value != null;
-                    const check = field?.flag === "need_check" || field?.flag === "mismatch" || field?.flag === "need_input";
-                    return (
-                      <td
-                        key={c}
-                        {...grid.cellProps(r, c)}
-                        onDoubleClick={() => start(r, c)}
-                        title={c === 0 ? undefined : [v, manual ? F.manual : "", check && field?.memo ? field.memo : ""].filter(Boolean).join(" · ")}
-                        style={{
-                          ...tdBase,
-                          outline: "none",
-                          cursor: canEdit(r, c) ? "cell" : "default",
-                          color: c === 0 || !canEdit(r, c) ? colors.muted : colors.text,
-                          fontWeight: c === 0 && newGroup ? 700 : 400,
-                          background: check ? colors.needCheckSoft : undefined,
-                          boxShadow: grid.selected(r, c) ? `inset 0 0 0 2px ${colors.primary}` : manual ? `inset 3px 0 0 ${colors.edited}` : "none",
-                        }}
-                      >
-                        {isEdit ? (
-                          <input
-                            autoFocus
-                            value={editing.text}
-                            aria-label={F.editLabel(columns[c - 1])}
-                            onChange={(e) => setEditing({ ...editing, text: e.target.value })}
-                            onKeyDown={(e) => {
-                              e.stopPropagation(); // 표의 이동 키와 섞이지 않게
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                void save();
-                              } else if (e.key === "Escape") {
-                                setEditing(null);
-                              }
-                            }}
-                            onBlur={() => void save()}
-                            style={{ width: "100%", minWidth: 120, font: "inherit", padding: 2 }}
-                          />
-                        ) : c === 0 && !newGroup ? (
-                          ""
-                        ) : (
-                          v
-                        )}
-                      </td>
-                    );
-                  })}
-                </tr>
+                <Row
+                  key={l.row.row_id}
+                  line={l}
+                  r={r}
+                  columns={columns}
+                  selFrom={inSel && range ? range.c1 : -1}
+                  selTo={inSel && range ? range.c2 : -2}
+                  curC={cur?.r === r ? cur.c : -1}
+                  firstRow={r === 0 && !cur}
+                  editC={editing?.r === r ? editing.c : -1}
+                  editText={editing?.r === r ? editing.text : ""}
+                  onEditText={onEditText}
+                  onSave={onSave}
+                  onCancel={onCancel}
+                  onDown={onDown}
+                  onStart={onStart}
+                />
               );
             })}
           </tbody>
         </table>
       </div>
-      <div style={{ fontSize: font.sm, color: colors.muted }}>{F.hint}</div>
+      <div style={{ fontSize: font.sm, color: colors.muted }}>{copied ? JUDGE.page.gridCopied : F.hint}</div>
     </div>
   );
 }

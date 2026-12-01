@@ -111,6 +111,13 @@ export const JUDGE = {
     empty: "보여 줄 행이 없습니다",
   },
   // 사이드바 › 품목사항 엑셀 (DESIGN 5-1)
+  rowFilter: {
+    placeholder: "찾기: B/L·모델·제조사·재질",
+    onlyCheck: "확인할 것만",
+    showApproved: (n: number) => `승인된 행도 보기(${n})`,
+    count: (shown: number, total: number, unit: string) => `${total}${unit} 중 ${shown}${unit} 보는 중`,
+    none: "조건에 맞는 것이 없습니다. 찾기 글자나 체크를 바꿔 보세요.",
+  },
   finalEdit: {
     title: "최종 확인·수정",
     sub: "검역이력 행 전체입니다. 칸을 고르고 글자를 치거나 두 번 클릭(F2)해 고친 뒤 Enter. 고친 값은 담당자 확정 값으로 저장되고, 몇 초 뒤 결과물 드라이브의 검역이력 시트에 자동 반영됩니다.",

@@ -21,11 +21,14 @@ export function ItemSheetButton({
   selectedRowIds,
   onCreated,
   showReasons = false,
+  lazy = false,
 }: {
   shipperId: string;
   selectedRowIds: string[];
   onCreated: (fileId: string) => void;
   showReasons?: boolean;
+  /** true면 창을 열 때만 미리 검사(신고건이 많은 탭 5에서 한꺼번에 수십 번 부르지 않게, 12/01) */
+  lazy?: boolean;
 }) {
   const [check, setCheck] = useState<ItemSheetPreview | null>(null);
   const [open, setOpen] = useState(false);
@@ -36,7 +39,7 @@ export function ItemSheetButton({
   const key = selectedRowIds.join(",");
   useEffect(() => {
     setCheck(null);
-    if (!selectedRowIds.length) return;
+    if (!selectedRowIds.length || (lazy && !open)) return;
     let alive = true;
     previewItemSheet(selectedRowIds)
       .then((p) => alive && setCheck(p))
@@ -45,7 +48,7 @@ export function ItemSheetButton({
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, shipperId]);
+  }, [key, shipperId, lazy && open]);
 
   const disabled = !selectedRowIds.length || (check !== null && !check.ok);
   const title = !selectedRowIds.length ? T.noneSelected : check && !check.ok ? `${T.notOne}\n${check.reasons.join("\n")}` : "";
