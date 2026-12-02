@@ -372,7 +372,9 @@ export function FinalEditTable({
 
   const copy = async () => {
     if (!range) return;
-    const text = toTsv(lines.slice(range.r1, range.r2 + 1).map((l) => l.vals.slice(range.c1, range.c2 + 1)));
+    // 신고 사이트 숫자 칸에 바로 붙도록 숫자의 천 단위 쉼표는 빼고 복사(화면 표시는 그대로, 12/02 기업 피드백)
+    const plain = (v: string) => (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(v) ? v.replace(/,/g, "") : v);
+    const text = toTsv(lines.slice(range.r1, range.r2 + 1).map((l) => l.vals.slice(range.c1, range.c2 + 1).map(plain)));
     try {
       await navigator.clipboard.writeText(text);
     } catch {
