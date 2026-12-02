@@ -120,7 +120,6 @@ export const HOME = {
         : "지금 할 일이 없어요. 모든 칸이 채워졌습니다",
     onlyConflict: "서류끼리 다른 칸만 보기",
     onlyNeedInput: "입력 필요한 칸만 보기",
-    onlyRegistry: "등록 정보에서 채운 칸만 보기",
     showAll: "전체 보기",
     howTo: "표 보는 법",
     howToItems: [
