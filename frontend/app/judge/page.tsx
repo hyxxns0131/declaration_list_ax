@@ -1,6 +1,6 @@
 "use client";
 // 탭 4. 재질·실적 판단 › 신고건 묶음 (DESIGN 5장). 부품 배치와 상태 연결만 한다 — 데이터는 judge·history API에서. 담당: LSY
-// 11/30 피드백 A안: 탭 5(품목사항 엑셀) 기능을 여기에도 둔다(신고용 ZIP·검토용 전체·같은 품목끼리·구글 시트). 탭 5는 PM 확인 전까지 그대로
+// 품목사항(최종 확인·신고용 ZIP·검토용·같은 품목끼리)은 사이드바 '품목사항 내려받기'(/judge/item-sheet/)에 있다(12/02 위쪽 탭 5 삭제)
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AppliedRules } from "@/components/judge/AppliedRules";
@@ -139,7 +139,7 @@ export default function JudgePage() {
     style: {
       ...td,
       outline: "none",
-      boxShadow: "none", // 탭 4는 엑셀식 선택 표시 없음(12/01: 파란 테두리는 탭 5만)
+      boxShadow: "none", // 탭 4는 엑셀식 선택 표시 없음(12/01: 파란 테두리는 품목사항 내려받기의 최종 확인 표만)
       cursor: "cell",
     },
   });

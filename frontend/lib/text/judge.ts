@@ -158,6 +158,7 @@ export const JUDGE = {
     pasted: (n: number, skipped: number) => `${n}칸 붙여 넣음${skipped ? ` · 고칠 수 없는 칸 ${skipped}개는 건너뜀` : ""}`,
   },
   itemSheetPage: {
+    moved: "품목사항은 '4. 재질·실적 판단 › 품목사항 내려받기'로 옮겼습니다. 이동 중…",
     sheetMaking: "드라이브 품목사항 시트도 만드는 중…",
     sheetsBulk: (made: number, failed: number) => `드라이브 품목사항 시트: ${made}개 반영${failed ? `, ${failed}개 못함` : ""}`,
     googleDone: (title: string) => `드라이브 품목사항 시트 반영: ${title}`,

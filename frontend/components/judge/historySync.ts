@@ -1,5 +1,5 @@
 // 드라이브 검역이력 시트 자동 반영 예약(탭 4·5 공용, 12/01): 값이 바뀌면 부르고, 마지막 호출 뒤 몇 초 조용하면 한 번 덮어쓴다.
-// 화주마다 따로 기다린다. 결과는 구독한 화면(탭 5 상태 줄 등)에 알려 준다. 담당: LSY
+// 화주마다 따로 기다린다. 결과는 구독한 화면(최종 확인 표 상태 줄 등)에 알려 준다. 담당: LSY
 import { syncHistorySheet } from "@/lib/api/judge";
 import type { HistorySheetOut } from "@/lib/api/judge";
 
