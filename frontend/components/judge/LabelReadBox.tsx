@@ -9,7 +9,9 @@ import { Modal } from "@/components/ui/Modal";
 import { ErrorLine } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { linkText } from "@/components/judge/SourceDetailButton";
+import { JUDGE_COLUMNS } from "@/components/judge/JudgeEvidence";
 import { UnknownTermPicker } from "@/components/judge/UnknownTermPicker";
+import { patchCell } from "@/lib/api/history";
 import { getLabel, readLabel } from "@/lib/api/judge";
 import type { LabelView } from "@/lib/api/judge";
 import { JUDGE } from "@/lib/text/judge";
@@ -19,17 +21,39 @@ const muted = { color: colors.muted } as const;
 
 function LabelDetail({
   view,
+  rowId,
   model,
   shipperId,
   onSaved,
+  onApplied,
 }: {
   view: LabelView;
+  rowId: string;
   model: string;
   shipperId: string;
   onSaved: () => void;
+  onApplied: () => void;
 }) {
   const [editing, setEditing] = useState("");
+  const [applying, setApplying] = useState(false);
+  const [applyMsg, setApplyMsg] = useState("");
+  const [applyErr, setApplyErr] = useState<unknown>(null);
   const s = view.stored;
+  // 12/02 기업 피드백: 담당자가 고른 라벨 재질을 최종 재질 칸에 넣는 길. 누를 때만 바꾼다(자동 확정 없음).
+  const labelValue = s ? [...s.code_names].sort((a, b) => a.localeCompare(b, "ko")).join(", ") : "";
+  const apply = async () => {
+    setApplying(true);
+    setApplyErr(null);
+    try {
+      await patchCell(rowId, { column: JUDGE_COLUMNS.material, value: labelValue });
+      setApplyMsg(L.applied);
+      onApplied();
+    } catch (e) {
+      setApplyErr(e);
+    } finally {
+      setApplying(false);
+    }
+  };
   return (
     <div style={{ display: "grid", gap: space.sm, fontSize: font.md, lineHeight: 1.6 }}>
       {view.ok === false && <div style={{ color: colors.needCheck }}>{view.reason}</div>}
@@ -84,6 +108,21 @@ function LabelDetail({
                 view.material_now && <span style={{ color: colors.ok }}>✓ {L.same}</span>
               )}
             </div>
+            {view.label_warning && labelValue && (
+              <div style={{ marginTop: 4, display: "grid", gap: 4 }}>
+                {s.unknown.length > 0 ? (
+                  <span style={{ color: colors.needCheck, fontSize: font.sm }}>{L.applyUnknown}</span>
+                ) : (
+                  <span title={L.applyHint}>
+                    <Button small onClick={apply} disabled={applying || !!applyMsg}>
+                      {L.apply(labelValue)}
+                    </Button>
+                  </span>
+                )}
+                {applyMsg && <span style={{ color: colors.ok, fontSize: font.sm }}>✓ {applyMsg}</span>}
+                {applyErr !== null && <ErrorLine error={applyErr} />}
+              </div>
+            )}
           </section>
           {view.maker !== undefined && (
             <section>
@@ -171,7 +210,17 @@ export function LabelReadBox({
       </div>
       {open && view && (
         <Modal title={`${L.title} · ${model}`} onClose={() => setOpen(false)} width={560}>
-          <LabelDetail view={view} model={model} shipperId={shipperId} onSaved={() => getLabel(rowId).then(setView).catch(setError)} />
+          <LabelDetail
+            view={view}
+            rowId={rowId}
+            model={model}
+            shipperId={shipperId}
+            onSaved={() => getLabel(rowId).then(setView).catch(setError)}
+            onApplied={() => {
+              getLabel(rowId).then(setView).catch(setError);
+              onChanged?.();
+            }}
+          />
         </Modal>
       )}
     </div>

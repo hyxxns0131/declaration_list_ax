@@ -19,7 +19,7 @@ from openpyxl import Workbook
 
 from app.a3_judge.history_lookup.model_key import product_base
 from app.a3_judge.item_sheet.alias_mask import alias_pairs, alias_text
-from app.a3_judge.item_sheet.build import HEADERS, build_item_sheet
+from app.a3_judge.item_sheet.build import HEADERS, WHERE, build_item_sheet
 from app.a3_judge.item_sheet.validate import check_one_declaration
 from app.a3_judge.item_sheet.writer import write_xlsx
 from app.a4_settings.engine.service import get_rules
@@ -101,6 +101,7 @@ def _problems(rows: list[HistoryRow], settings: object) -> list[str]:
     if missing:
         reasons.append(
             f"실적 자료 없음 {len(missing)}행 ({', '.join(missing[:3])}{' 외' if len(missing) > 3 else ''})"
+            f" → {WHERE['record']}"
         )
     return reasons
 
