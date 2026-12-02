@@ -368,7 +368,7 @@ export function ListTable({
   onSave?: (row: HistoryRow, column: string, value: CellValue) => Promise<void>;
   onDeleteRow?: (row: HistoryRow) => void;
   onOpenEvidence: (row: HistoryRow, column: string) => void;
-  /** 행 순서 바꾸기·지우기. 탭 5(칸 고치기 표)처럼 주지 않으면 버튼을 그리지 않는다 */
+  /** 행 순서 바꾸기·지우기. 4번 탭 최종 확인 표처럼 주지 않으면 버튼을 그리지 않는다 */
   onMove?: (rowId: string, dir: -1 | 1) => void;
   /** ③ 신고건 합치기·되돌리기(HS 결정 11/30) */
   onMergeGroup?: (fromId: string, intoId: string) => void;
