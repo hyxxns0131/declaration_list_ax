@@ -74,6 +74,12 @@ export const SETTINGS = {
   driveFolderNoSelect: "이 화면에서 폴더를 고르는 기능은 아직 없습니다. 접수 폴더는 .env 설정으로만 정합니다.",
   sameVessel: "동일 모선 필수",
   sameVesselNote: "공통 규칙이라 끌 수 없습니다(같은 모선만 한 신고).",
+  // 재질 판단 근거 순서: 누른 순서대로 ①②③ (A3 resolve.py: 고른 자료만 그 순서로, 비우면 기본 순서)
+  orderHint: "자료를 누른 순서대로 번호가 붙어요. 다시 누르면 빠지고 번호가 다시 매겨져요.",
+  orderUnused: "번호가 없는 자료는 재질 판단에 쓰지 않아요.",
+  orderEmpty: (names: string) => `고른 자료가 없으면 기본 순서(${names})로 판단해요.`,
+  orderReset: "순서 초기화",
+  orderPick: (name: string, n: number | null) => (n ? `${name}, ${n}번째 (누르면 빼기)` : `${name} (누르면 다음 순서로 추가)`),
   orderUpLabel: (name: string) => `${name} 위로`,
   orderDownLabel: (name: string) => `${name} 아래로`,
   // 신규 화주 추가 모달: 통관고유부호 + 화주 별칭 (A4-1 개편 11/26). cancel은 화주 삭제 창(ShipperPicker)도 같이 쓴다
@@ -109,6 +115,21 @@ export const SETTINGS = {
     create: "추가",
     creating: "추가 중…",
     cancel: "취소",
+  },
+  // 받는 서류 › 현품사진 아래 사진 설정(화주별 저장, 실제 업로드는 서류 접수 단계). 규칙 이름·설명은 catalog
+  photo: {
+    title: "현품 사진 설정",
+    intro: "이 화주의 사진을 받는 방식과 색상 확인 여부를 정해 주세요.",
+    modeHelp: {
+      reuse: "같은 품목·모델에 등록한 사진을 다시 활용하는 방식이에요.",
+      per_declaration: "이번 신고 건에 해당하는 품목 사진을 건마다 받는 방식이에요.",
+    } as Record<string, string>,
+    productsPlaceholder: "예: 도자기 그릇 / 모델 SAMPLE-100\n실리콘 뚜껑 / 모델 SAMPLE-200",
+    productsSet: "위 제품은 제품 색상이 보이는 현품 사진을 반드시 받아야 해요.",
+    productsNeeded: "대상 제품 확인 필요: 제품명·모델을 입력해 주세요.",
+    photoIncluded: "‘받는 서류’에 현품사진이 포함되어 있어요.",
+    photoMissing: "사진을 필수로 받으려면 위 ‘받는 서류’에서 현품사진을 체크해 주세요.",
+    saveHint: "변경 후 화면 위의 ‘저장’을 눌러 주세요.",
   },
   dry: {
     title: (src: string) => `시험 실행 결과 · ${src}`,
