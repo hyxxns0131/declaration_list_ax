@@ -213,3 +213,6 @@ export const rememberLabelTerm = (shipperId: string, term: string, codeName: str
   });
 export const forgetLabelTerm = (shipperId: string, term: string) =>
   api<{ ok: boolean }>(`/judge/label-memory${qs({ shipper_id: shipperId, term })}`, { method: "DELETE" });
+
+/** 공식 재질 코드명 목록(라벨 표기를 담당자가 직접 고를 때, 12/01) */
+export const getMaterialNames = () => api<string[]>(`/judge/material-names`);

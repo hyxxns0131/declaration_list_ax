@@ -61,6 +61,8 @@ export const JUDGE = {
     sourceOpen: "눌러서 원래 값 보기",
     sourceViewOnly: "보기만 합니다. 재질 칸은 바뀌지 않습니다.",
     label: {
+      change: "바꾸기",
+      changeHint: "이 표기를 다른 재질 코드명으로 고쳐 두기(다음 라벨부터 그 값으로 보임, 재질 칸은 안 바뀜)",
       title: "라벨 읽기",
       read: "라벨 읽기",
       reread: "다시 읽기",
@@ -80,7 +82,6 @@ export const JUDGE = {
       maker: "라벨 제조자",
       makerDoc: "서류 제조사",
       makerNote: "제조자는 저장하지 않고 지금만 보입니다. 수출자와 제조자는 다를 수 있습니다.",
-      dropped: (n: number) => `화주 정보 ${n}개 항목은 읽고 버림`,
       source: (s: string) => `읽은 파일: ${s}`,
       privacy: "원본·사진·전체 글자는 화면에 보이지 않습니다. 재질 관련 값만 저장합니다. 재질 칸은 바뀌지 않습니다 — [근거]에서 고르세요.",
     },
@@ -109,6 +110,7 @@ export const JUDGE = {
   aiTerm: {
     unknown: "못 맞춤",
     ask: "AI 후보",
+    pickOwn: "직접 고르기…",
     asking: "묻는 중…",
     forget: "지우기",
     save: "저장하기",
