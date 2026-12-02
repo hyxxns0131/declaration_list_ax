@@ -156,6 +156,13 @@ export const readLabel = (rowId: string) =>
   });
 
 /** 모델 자료 목록(드라이브 읽기만). 드라이브가 연결되지 않았으면 ok=false + 이유 */
+/** 실적번호 폴더(B사)에서 '이 모델 자료' 고르기/빼기 — 파일 id만 PC 안에 기억(12/02) */
+export const pickModelDoc = (rowId: string, fileId: string, keep: boolean) =>
+  api<{ chosen: string[] }>(`/judge/${encodeURIComponent(rowId)}/model-docs/pick`, {
+    method: "POST",
+    body: JSON.stringify({ file_id: fileId, keep }),
+  });
+
 export const getModelDocs = (rowId: string) =>
   api<ModelDocs>(`/judge/${encodeURIComponent(rowId)}/model-docs`);
 

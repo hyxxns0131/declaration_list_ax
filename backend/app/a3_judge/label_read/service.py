@@ -57,13 +57,24 @@ def read_label_lines(files: list[tuple[str, bytes]]) -> tuple[list[str], str, li
     return best[1], best[2], notes
 
 
-def read_model_label(shipper_id: str, model: str) -> LabelResult:
-    docs = model_docs.find_model_docs(shipper_id, model)
+def read_model_label(
+    shipper_id: str, model: str, record_no: str = "", name_en: str = ""
+) -> LabelResult:
+    docs = model_docs.find_model_docs(shipper_id, model, record_no, name_en)
     if not docs.get("ok"):
         return LabelResult(reason=docs.get("reason", "모델 자료 없음"))
     targets = [
         f for f in docs["files"] if f["kind"] in LABEL_KINDS or f["name"].lower().endswith(".pdf")
     ]
+    if docs.get("basis") == "record":
+        # B사 실적번호 폴더: 다른 모델 자료가 섞여 있다 → 담당자가 고른 것, 없으면 제품명이 겹치는 것만 읽는다
+        chosen = [f for f in targets if f.get("chosen")]
+        named = [f for f in targets if f.get("score", 0) > 0]
+        targets = chosen or named
+        if not targets:
+            return LabelResult(
+                reason="실적번호 폴더에서 이 모델 자료를 정하지 못함 — 자료 목록에서 '이 모델 자료'를 골라 주세요"
+            )
     files: list[tuple[str, bytes]] = []
     shown: dict[str, str] = {}
     for f in targets:
@@ -89,11 +100,11 @@ def read_model_label(shipper_id: str, model: str) -> LabelResult:
     )
 
 
-def read_and_store(shipper_id: str, model: str) -> dict:
+def read_and_store(shipper_id: str, model: str, record_no: str = "", name_en: str = "") -> dict:
     """[라벨 읽기] 버튼: 읽고 → 재질 관련 값만 저장 → 화면용 결과(제조자는 저장하지 않고 이번 응답에만)."""
     from app.a3_judge.label_read.store import StoredLabel, save
 
-    res = read_model_label(shipper_id, model)
+    res = read_model_label(shipper_id, model, record_no, name_en)
     if not res.ok or not res.fields:
         return {"ok": False, "reason": res.reason, "notes": res.notes}
     mats = res.materials or MaterialMap()

@@ -12,7 +12,7 @@ import { ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { LabelReadBox } from "@/components/judge/LabelReadBox";
 import { SourceDetailButton, linkText } from "@/components/judge/SourceDetailButton";
-import { getJudge, getModelDocs } from "@/lib/api/judge";
+import { getJudge, getModelDocs, pickModelDoc } from "@/lib/api/judge";
 import { fmtDate, shown } from "@/lib/format";
 import { JUDGE } from "@/lib/text/judge";
 import type { Evidence, HistoryRow } from "@/lib/types/history";
@@ -64,11 +64,28 @@ function ModelDocsList({ rowId }: { rowId: string }) {
         <Modal title={D.docsTitle} onClose={() => setOpen(false)} width={560}>
           <div style={{ color: colors.muted, wordBreak: "break-all" }}>{docs.path}</div>
           <div style={{ color: colors.muted }}>{D.docsPrivate}</div>
+          {docs.basis === "record" && <div style={{ color: colors.needCheck, fontSize: font.sm }}>{D.docsRecord}</div>}
           <ul style={list}>
             {docs.files.map((f) => (
               <li key={f.id} style={item}>
                 <Badge tone={f.kind === "precise" ? "needCheck" : "info"}>{D.docsKind[f.kind] ?? f.kind}</Badge>{" "}
                 <span style={{ wordBreak: "break-all" }}>{f.name}</span>
+                {docs.basis === "record" && f.kind !== "folder" && (
+                  <>
+                    {(f.score ?? 0) > 0 && <span style={{ color: colors.muted, fontSize: font.sm }}> · {D.docsNameHit(f.score ?? 0)}</span>}{" "}
+                    <button
+                      type="button"
+                      style={{ ...linkText, fontWeight: f.chosen ? 700 : 400, color: f.chosen ? colors.ok : undefined }}
+                      onClick={() =>
+                        pickModelDoc(rowId, f.id, !f.chosen)
+                          .then(() => getModelDocs(rowId).then(setDocs))
+                          .catch(setError)
+                      }
+                    >
+                      {f.chosen ? D.docsPicked : D.docsPick}
+                    </button>
+                  </>
+                )}
               </li>
             ))}
           </ul>

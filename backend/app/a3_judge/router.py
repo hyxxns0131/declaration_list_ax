@@ -33,6 +33,7 @@ from app.a3_judge.model_docs import service as model_docs
 from app.a3_judge.pipeline.service import judge_detail
 from app.core.errors import AppError
 from app.core.schema.declaration import Declaration
+from app.core.schema.history import C_NAME_EN, C_RECORD
 from app.core.storage import work_db, work_db_more
 
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -206,7 +207,7 @@ def row_label_read(row_id: str) -> dict:
     if not row:
         raise AppError("not_found", "행이 없습니다.", 404)
     try:
-        out = read_and_store(row.shipper_id, row.model)
+        out = read_and_store(row.shipper_id, row.model, row.text(C_RECORD), row.text(C_NAME_EN))
     except Exception as e:  # noqa: BLE001
         # 읽다가 오류가 나면 화면에 '서버에 연결할 수 없습니다'(빨간 상자)만 떠서 원인을 모름(12/01 다른 PC) →
         # 오류 종류를 이유로 돌려준다(값·경로·화주 정보는 넣지 않음). 자세한 건 서버 창 로그
@@ -244,11 +245,30 @@ def _label_context(row) -> dict:
 
 @router.get("/{row_id}/model-docs")
 def row_model_docs(row_id: str) -> dict:
-    """그 행 모델의 자료 폴더(서류 접수/{화주}/현품사진 및 한글표시 사항/{모델명}) 파일 목록. 읽기만."""
+    """그 행 모델의 자료 폴더(서류 접수/{화주}/현품사진 및 한글표시 사항/{모델명}) 파일 목록. 읽기만.
+    모델 폴더가 없으면 실적번호 폴더(B사, 12/02)."""
     row = work_db.get_row(row_id)
     if not row:
         raise AppError("not_found", "행이 없습니다.", 404)
-    return model_docs.find_model_docs(row.shipper_id, row.model)
+    return model_docs.find_model_docs(
+        row.shipper_id, row.model, row.text(C_RECORD), row.text(C_NAME_EN)
+    )
+
+
+class DocPickIn(BaseModel):
+    file_id: str
+    keep: bool = True
+
+
+@router.post("/{row_id}/model-docs/pick")
+def pick_model_doc(row_id: str, body: DocPickIn) -> dict:
+    """실적번호 폴더(B사)에서 담당자가 '이 모델 자료'로 고르기/빼기 — 파일 id만 PC 안에 기억(12/02)."""
+    from app.a3_judge.model_docs import photo_memory
+
+    row = work_db.get_row(row_id)
+    if not row:
+        raise AppError("not_found", "행이 없습니다.", 404)
+    return {"chosen": photo_memory.toggle(row.shipper_id, row.model, body.file_id, body.keep)}
 
 
 class TermIn(BaseModel):

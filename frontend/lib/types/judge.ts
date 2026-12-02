@@ -84,11 +84,14 @@ export interface ModelDocFile {
   id: string;
   name: string;
   kind: "excel" | "import_decl" | "test_report" | "json" | "image" | "precise" | "folder" | "other";
+  score?: number; // 영문 제품명과 겹치는 낱말 수(실적번호 폴더에서 순서용)
+  chosen?: boolean; // 담당자가 '이 모델 자료'로 고름(실적번호 폴더)
 }
 
 export interface ModelDocs {
   ok: boolean;
   reason: string;
   path: string;
+  basis?: "model" | "record"; // 모델명 폴더 / 실적번호 폴더(B사, 12/02)
   files: ModelDocFile[];
 }
