@@ -10,6 +10,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ClipboardEvent, KeyboardEvent, MouseEvent } from "react";
 
 import { onHistorySync, scheduleHistorySync } from "@/components/judge/historySync";
+import { ItemSheetPanel } from "@/components/judge/ItemSheetPanel";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import { materialColorMap } from "@/components/judge/materialColors";
 import { RowFilter, emptyFilter, passes } from "@/components/judge/RowFilter";
@@ -87,9 +88,11 @@ type RowProps = {
   onCancel: () => void;
   onDown: (r: number, c: number, shift: boolean) => void;
   onStart: (r: number, c: number) => void;
+  onItems: (line: Line) => void;
+  itemsOpen: boolean;
 };
 
-const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart }: RowProps) {
+const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, onItems, itemsOpen }: RowProps) {
   const lock = locked(line.row);
   return (
     <tr style={{ borderTop: line.newGroup && r > 0 ? `3px solid ${colors.border}` : undefined, background: lock ? colors.bgSubtle : undefined }}>
@@ -157,6 +160,23 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
               // 신고건 첫 행: 이 신고건 품목사항 엑셀 바로 받기(안 되면 창에서 이유, 12/01 '신고건별 만들기' 카드 대신)
               <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                 {v}
+                <button
+                  type="button"
+                  onClick={() => onItems(line)}
+                  title={JUDGE.itemPanel.openHint}
+                  aria-pressed={itemsOpen}
+                  style={{
+                    border: `1px solid ${colors.primary}`,
+                    background: itemsOpen ? colors.primary : colors.bg,
+                    color: itemsOpen ? "#fff" : colors.primary,
+                    borderRadius: 6,
+                    fontSize: font.sm,
+                    padding: "2px 6px",
+                    cursor: "pointer",
+                  }}
+                >
+                  {JUDGE.itemPanel.open}
+                </button>
                 <ItemSheetButton shipperId={shipperId} selectedRowIds={line.declRows} declarationId={line.declId} onCreated={noop} lazy compact />
               </span>
             ) : (
@@ -328,6 +348,18 @@ export function FinalEditTable({
 
   // 엑셀에서 복사한 칸(탭·줄바꿈)을 고른 칸부터 붙여 넣기(12/01). 고칠 수 없는 칸(승인 행·계산 칸)은 건너뜀
   const [pasteNote, setPasteNote] = useState("");
+  // 신고건 [품목사항] 펼침(12/02 B안): 같은 신고건을 다시 누르면 닫힘
+  const [items, setItems] = useState<{ declId: string; group: string; rows: string[] } | null>(null);
+  const onItems = useCallback((line: Line) => {
+    setItems((cur) => (cur?.declId === line.declId ? null : { declId: line.declId, group: line.group, rows: line.declRows }));
+  }, []);
+  const onItemRowChanged = useCallback(
+    (updated: HistoryRow) => {
+      setData((d) => d.map((x) => (x.row_id === updated.row_id ? updated : x)));
+      schedule();
+    },
+    [schedule],
+  );
   const onPaste = async (e: ClipboardEvent<HTMLTableElement>) => {
     if (!cur || editing) return;
     const text = e.clipboardData.getData("text/plain");
@@ -458,6 +490,15 @@ export function FinalEditTable({
       {error !== null && <ErrorLine error={error} />}
       <RowFilter value={filter} onChange={setFilter} columns={columns} shown={nRows} total={all.length} unit="행" />
       {nRows === 0 && <div style={{ fontSize: font.sm, color: colors.muted }}>{JUDGE.rowFilter.none}</div>}
+      {items && (
+        <ItemSheetPanel
+          key={items.declId}
+          title={items.group}
+          rowIds={items.rows}
+          onRowChanged={onItemRowChanged}
+          onClose={() => setItems(null)}
+        />
+      )}
       <div style={{ overflow: "auto", maxHeight: "70vh" }}>
         <table ref={tableRef} onKeyDown={onKeyDown} onPaste={(e) => void onPaste(e)} style={{ borderCollapse: "collapse", minWidth: "100%" }} aria-label={F.label}>
           <thead>
@@ -495,6 +536,8 @@ export function FinalEditTable({
                   onCancel={onCancel}
                   onDown={onDown}
                   onStart={onStart}
+                  onItems={onItems}
+                  itemsOpen={!!items && items.declId === l.declId && l.newGroup}
                 />
               );
             })}

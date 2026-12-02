@@ -47,6 +47,7 @@ export interface ItemSheetPreview {
   reasons: string[];
   headers: string[];
   rows: string[][];
+  row_ids?: string[]; // rows와 같은 순서
   warnings: string[];
   key: DeclarationKey;
   arrival_date: string | null;

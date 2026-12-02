@@ -46,6 +46,7 @@ def preview(row_ids: list[str]) -> dict:
         "reasons": reasons,
         "headers": [h for h, _ in HEADERS],
         "rows": sheet.rows,
+        "row_ids": [r.row_id for r in rows],  # rows와 같은 순서(품목사항 칸 수정 → 그 행, 12/02)
         "warnings": sheet.warnings,
         "key": key.model_dump(),
         "arrival_date": arrivals[-1] if arrivals else None,

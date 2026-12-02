@@ -1,0 +1,261 @@
+"use client";
+// 신고건 하나의 '수입신고서 입력용' 품목사항 — 검역이력 표에서 신고건의 [품목사항]을 누르면 표 위에 펼침(12/02 기업 피드백 B안).
+// 위: 공통사항(모선·제조업소 코드·재질·실적번호·반입일) 칸을 누르면 복사. 아래: 유니패스 품목사항 15칸 순서 표.
+// 표는 엑셀처럼 — 칸 고르기·방향키·Tab·Enter 이동, Shift 범위, Ctrl+C 복사, F2·더블클릭·바로 입력으로 수정(제품명·한글명·수량·순중량만).
+// 고친 값은 검역이력 같은 칸의 확정 값(final_value)이 된다 → 검역이력 표·엑셀·드라이브 시트에 같은 값. 담당: LSY
+import { useCallback, useEffect, useState } from "react";
+
+import { Button } from "@/components/ui/Button";
+import { ErrorLine, Skeleton } from "@/components/ui/StateBox";
+import { colors, font, radius, space } from "@/components/ui/tokens";
+import { toTsv, useSheetGrid } from "@/components/judge/useSheetGrid";
+import { patchCell } from "@/lib/api/history";
+import { previewItemSheet } from "@/lib/api/judge";
+import { fmtDate } from "@/lib/format";
+import { JUDGE } from "@/lib/text/judge";
+import type { HistoryRow } from "@/lib/types/history";
+import type { ItemSheetPreview } from "@/lib/types/judge";
+
+const P = JUDGE.itemPanel;
+// 품목사항 칸 → 검역이력 칸(고칠 수 있는 칸만). 나머지(대표품목·과세가격·화물관리번호)는 계산 값이라 원래 칸에서 고친다.
+const EDIT_COL: Record<number, { column: string; num: boolean }> = {
+  0: { column: "영문 제품명", num: false },
+  1: { column: "한글 제품명(모델넘버)", num: false },
+  3: { column: "카톤 수", num: true },
+  4: { column: "순중량", num: true },
+};
+const SHOW = 9; // 가공·소비·도축 기간 6칸은 기구·용기에 쓰지 않아 화면에서는 뺀다(복사·엑셀에는 15칸 그대로)
+
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+  }
+}
+
+function CopyChip({ label, value }: { label: string; value: string }) {
+  const [done, setDone] = useState(false);
+  if (!value) return null;
+  return (
+    <button
+      type="button"
+      title={P.copyHint}
+      onClick={() => {
+        void copyText(value);
+        setDone(true);
+        window.setTimeout(() => setDone(false), 1000);
+      }}
+      style={{
+        border: `1px solid ${colors.border}`,
+        background: done ? colors.okSoft : colors.bg,
+        borderRadius: radius,
+        padding: "4px 8px",
+        cursor: "copy",
+        fontSize: font.sm,
+        textAlign: "left",
+      }}
+    >
+      <span style={{ color: colors.muted }}>{label}</span> <b>{value}</b> {done ? "✓" : "⧉"}
+    </button>
+  );
+}
+
+export function ItemSheetPanel({
+  title,
+  rowIds,
+  onRowChanged,
+  onClose,
+}: {
+  title: string;
+  rowIds: string[];
+  onRowChanged: (row: HistoryRow) => void;
+  onClose: () => void;
+}) {
+  const [data, setData] = useState<ItemSheetPreview | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [edit, setEdit] = useState<{ r: number; c: number; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [copiedAll, setCopiedAll] = useState(false);
+  const key = rowIds.join(",");
+
+  const load = useCallback(() => {
+    setError(null);
+    previewItemSheet(rowIds).then(setData).catch(setError);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  useEffect(() => {
+    setData(null);
+    load();
+  }, [load]);
+
+  const values = (data?.rows ?? []).map((r) => r.slice(0, SHOW));
+  const grid = useSheetGrid(values, ({ r, c }) => {
+    if (EDIT_COL[c]) setEdit({ r, c, text: values[r]?.[c] ?? "" });
+  });
+
+  const save = async (move: "down" | "right" | "left" | null) => {
+    if (!edit || !data?.row_ids) return;
+    const { r, c, text } = edit;
+    setEdit(null);
+    const target = EDIT_COL[c];
+    const rowId = data.row_ids[r];
+    if (target && rowId && text.trim() !== (values[r]?.[c] ?? "").trim()) {
+      setSaving(true);
+      try {
+        const t = text.trim().replace(/,/g, "");
+        const value = target.num && t && Number.isFinite(Number(t)) ? Number(t) : text.trim();
+        const updated = await patchCell(rowId, { column: target.column, value });
+        onRowChanged(updated);
+        load();
+      } catch (e) {
+        setError(e);
+      } finally {
+        setSaving(false);
+      }
+    }
+    const next = move === "down" ? { r: r + 1, c } : move === "right" ? { r, c: c + 1 } : move === "left" ? { r, c: c - 1 } : { r, c };
+    const nr = Math.max(0, Math.min(values.length - 1, next.r));
+    const nc = Math.max(0, Math.min(SHOW - 1, next.c));
+    window.setTimeout(() => {
+      grid.ref.current?.querySelector<HTMLElement>(`:scope > tbody > tr > [data-r="${nr}"][data-c="${nc}"]`)?.focus();
+    }, 0);
+  };
+
+  const copyAll = () => {
+    if (!data) return;
+    void copyText(toTsv(data.rows));
+    setCopiedAll(true);
+    window.setTimeout(() => setCopiedAll(false), 1200);
+  };
+
+  const k = data?.key;
+  return (
+    <section
+      aria-label={P.label}
+      style={{ border: `2px solid ${colors.primary}`, borderRadius: radius + 2, padding: space.sm, marginBottom: space.sm, background: colors.bg }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+        <b style={{ fontSize: font.lg }}>{P.title(title)}</b>
+        {data && (
+          <span style={{ color: data.ok ? colors.ok : colors.mismatch, fontSize: font.sm }}>
+            {data.ok ? `✅ ${P.ok}` : `⚠ ${data.reasons.join(" / ")}`}
+          </span>
+        )}
+        {saving && <span style={{ color: colors.muted, fontSize: font.sm }}>{P.saving}</span>}
+        <span style={{ marginLeft: "auto", display: "flex", gap: space.xs }}>
+          <Button small onClick={copyAll} disabled={!data}>
+            {copiedAll ? P.copied : P.copyAll}
+          </Button>
+          <Button small onClick={onClose}>
+            {P.close}
+          </Button>
+        </span>
+      </div>
+      {error !== null && <ErrorLine error={error} />}
+      {!data && error === null && <Skeleton lines={3} />}
+      {data && k && (
+        <>
+          <div style={{ display: "flex", gap: space.xs, flexWrap: "wrap", margin: `${space.xs}px 0` }}>
+            <span style={{ color: colors.muted, fontSize: font.sm, alignSelf: "center" }}>{P.common}</span>
+            <CopyChip label={P.factory} value={k.factory_code} />
+            <CopyChip label={P.records} value={data.record_nos.join(", ")} />
+            <CopyChip label={P.material} value={k.material} />
+            <CopyChip label={P.vessel} value={k.vessel_key} />
+            <CopyChip label={P.arrival} value={data.arrival_date ? fmtDate(data.arrival_date) : ""} />
+          </div>
+          {data.missing_record_rows.length > 0 && (
+            <div style={{ color: colors.needCheck, fontSize: font.sm }}>
+              {JUDGE.itemSheet.noRecord} {data.missing_record_rows.join(", ")}
+            </div>
+          )}
+          <div style={{ overflowX: "auto" }}>
+            <table ref={grid.ref} onKeyDown={(e) => !edit && grid.onKeyDown(e)} aria-label={P.gridLabel} style={{ borderCollapse: "collapse", minWidth: "100%", fontSize: font.sm }}>
+              <thead>
+                <tr>
+                  {data.headers.slice(0, SHOW).map((h, c) => (
+                    <th
+                      key={h}
+                      style={{ padding: "4px 8px", textAlign: "left", background: colors.bgSubtle, whiteSpace: "nowrap", color: EDIT_COL[c] ? colors.text : colors.muted }}
+                      title={EDIT_COL[c] ? P.editable : P.computed}
+                    >
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {values.map((row, r) => (
+                  <tr key={data.row_ids?.[r] ?? r}>
+                    {row.map((v, c) => {
+                      const props = grid.cellProps(r, c);
+                      const editing = edit?.r === r && edit.c === c;
+                      return (
+                        <td
+                          key={c}
+                          {...props}
+                          onDoubleClick={() => EDIT_COL[c] && setEdit({ r, c, text: v })}
+                          onKeyDown={(e) => {
+                            // 바로 입력하면 편집 시작(엑셀처럼)
+                            if (!editing && EDIT_COL[c] && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                              e.preventDefault();
+                              // 빠르게 이어 친 글자가 입력칸이 뜨기 전에 오면 이어 붙인다
+                              setEdit((cur) => (cur && cur.r === r && cur.c === c ? { ...cur, text: cur.text + e.key } : { r, c, text: e.key }));
+                            }
+                          }}
+                          style={{
+                            padding: "4px 8px",
+                            borderBottom: `1px solid ${colors.border}`,
+                            whiteSpace: "nowrap",
+                            outline: "none",
+                            cursor: "cell",
+                            color: EDIT_COL[c] ? colors.text : colors.muted,
+                            background: grid.selected(r, c) ? colors.primarySoft : undefined,
+                            boxShadow: grid.cur?.r === r && grid.cur.c === c ? `inset 0 0 0 2px ${colors.primary}` : undefined,
+                          }}
+                        >
+                          {editing ? (
+                            <input
+                              autoFocus
+                              value={edit.text}
+                              aria-label={P.editLabel(data.headers[c])}
+                              onChange={(e) => setEdit({ r, c, text: e.target.value })}
+                              onKeyDown={(e) => {
+                                e.stopPropagation();
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  void save("down");
+                                } else if (e.key === "Tab") {
+                                  e.preventDefault();
+                                  void save(e.shiftKey ? "left" : "right");
+                                } else if (e.key === "Escape") {
+                                  setEdit(null);
+                                }
+                              }}
+                              onBlur={() => void save(null)}
+                              style={{ width: "100%", minWidth: 80, font: "inherit", padding: 2 }}
+                            />
+                          ) : (
+                            v
+                          )}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div style={{ color: colors.muted, fontSize: font.sm, marginTop: 4 }}>
+            {grid.copied ? P.copied : P.help}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
