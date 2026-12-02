@@ -40,6 +40,14 @@ HEADERS: tuple[tuple[str, int], ...] = (
 )
 
 
+# 신고용 엑셀 머리글: 기업이 공유한 유니패스 품목사항 양식과 글자까지 같게(12/02 양식 대조).
+# 이름 뒤 괄호 = 최대 글자 수, 대표품목여부만 '(Y or N)'. 시트 이름은 양식대로 '시트1'.
+FORM_SHEET = "시트1"
+FORM_HEADERS: tuple[str, ...] = tuple(
+    f"{name}(Y or N)" if name == "대표품목여부" else f"{name}({limit})" for name, limit in HEADERS
+)
+
+
 # 담당자가 영문 제품명 뒤에 붙이는 수기 표시. 품목사항 제품명에서는 뗀다(11/25 결정, 기존 MANUAL_MARKS)
 MANUAL_MARKS: tuple[str, ...] = ("정밀검사",)
 

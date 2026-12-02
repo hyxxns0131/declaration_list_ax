@@ -18,7 +18,7 @@ from datetime import date
 import httpx
 
 from app.a3_judge.item_sheet.alias_mask import alias_values
-from app.a3_judge.item_sheet.build import HEADERS, build_item_sheet
+from app.a3_judge.item_sheet.build import FORM_HEADERS, build_item_sheet
 from app.a3_judge.item_sheet.bulk import _declarations, _problems
 from app.a4_settings.engine.service import get_rules
 from app.core.config import get_settings
@@ -125,7 +125,7 @@ def create_item_sheet(shipper_id: str, declaration_id: str) -> dict:
         return {"ok": False, "reason": "구글 로그인 필요(token.json 없음 또는 만료)."}
     title = sheet_title(shipper_id, number)
     # 화주명은 별칭(A사·B사)으로만(공유용 시트, 12/01). 유니패스용 신고 엑셀은 원래 값 그대로
-    values = alias_values([[name for name, _ in HEADERS], *build_item_sheet(rows).rows])
+    values = alias_values([list(FORM_HEADERS), *build_item_sheet(rows).rows])
     folder = shipper_folder(folder, shipper_id, h)
     sid, url = _reuse(declaration_id, folder, title, h)
     if sid:
