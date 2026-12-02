@@ -80,7 +80,7 @@ def item_sheet_google_bulk(body: GoogleBulkIn) -> dict:
 
 @router.post("/history-sheet/sync")
 def history_sheet_sync(shipper_id: str) -> dict:
-    """탭 5 최종 수정 뒤 버튼 없이 부른다(화면이 몇 초 모아서). 실패해도 로컬 값은 그대로, 이유만 돌려준다."""
+    """최종 확인 표(탭 4 › 품목사항 내려받기)에서 고친 뒤 버튼 없이 부른다(화면이 몇 초 모아서). 실패해도 로컬 값은 그대로, 이유만 돌려준다."""
     from app.a3_judge.history_sheet.service import sync
 
     try:

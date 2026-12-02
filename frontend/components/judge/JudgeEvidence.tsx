@@ -1,6 +1,6 @@
 "use client";
 // 판단 근거 팝오버 (DESIGN 5장): 근거 목록 + 다른 후보(만료 실적은 취소선), 고르면 PATCH. 담당: LSY
-// 12/01 팀 결정(기업 요청: 버튼 최소화·마지막 확인): 탭 4는 근거 확인 + 후보 고르기만. 직접 입력은 탭 5(최종 수정)에서.
+// 12/01 팀 결정(기업 요청: 버튼 최소화·마지막 확인): 탭 4는 근거 확인 + 후보 고르기만. 직접 입력은 품목사항 내려받기의 최종 확인에서.
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/Button";

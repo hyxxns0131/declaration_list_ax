@@ -30,11 +30,11 @@ export function ItemSheetButton({
   selectedRowIds: string[];
   onCreated: (fileId: string) => void;
   showReasons?: boolean;
-  /** true면 창을 열 때만 미리 검사(신고건이 많은 탭 5에서 한꺼번에 수십 번 부르지 않게, 12/01) */
+  /** true면 창을 열 때만 미리 검사(신고건이 많은 품목사항 내려받기 화면에서 한꺼번에 수십 번 부르지 않게, 12/01) */
   lazy?: boolean;
   /** 있으면 엑셀을 받은 뒤 같은 신고건 구글 시트도 뒤에서 만든다/덮어쓴다(팀·회사가 드라이브에서 확인, 12/01) */
   declarationId?: string;
-  /** true면 표 칸 안의 작은 내려받기 아이콘 버튼(탭 5 최종 수정 표 첫 칸, 12/01) */
+  /** true면 표 칸 안의 작은 내려받기 아이콘 버튼(최종 확인 표 신고건 첫 칸, 12/01) */
   compact?: boolean;
 }) {
   const [sheet, setSheet] = useState("");
