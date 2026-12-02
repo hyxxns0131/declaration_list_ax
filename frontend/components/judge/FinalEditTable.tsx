@@ -83,7 +83,7 @@ type RowProps = {
   editC: number;
   editText: string;
   onEditText: (t: string) => void;
-  onSave: (moveDown?: boolean) => void;
+  onSave: (move?: boolean | "right" | "left") => void;
   onCancel: () => void;
   onDown: (r: number, c: number, shift: boolean) => void;
   onStart: (r: number, c: number) => void;
@@ -141,6 +141,9 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                   if (e.key === "Enter") {
                     e.preventDefault();
                     onSave(true); // 엑셀처럼 저장하고 아래 칸으로
+                  } else if (e.key === "Tab") {
+                    e.preventDefault();
+                    onSave(e.shiftKey ? "left" : "right"); // 엑셀처럼 저장하고 옆 칸으로(12/02 피드백)
                   } else if (e.key === "Escape") {
                     onCancel();
                   }
@@ -276,13 +279,17 @@ export function FinalEditTable({
   useEffect(() => {
     editRef.current = editing;
   }, [editing]);
-  const onSave = useCallback(async (moveDown?: boolean) => {
+  const onSave = useCallback(async (move?: boolean | "right" | "left") => {
     const ed = editRef.current;
     if (!ed) return;
     editRef.current = null; // Enter 뒤 blur로 두 번 저장하지 않게
     setEditing(null);
-    if (moveDown) {
-      const next = { r: Math.min(linesRef.current.length - 1, ed.r + 1), c: ed.c };
+    if (move) {
+      const nc = columns.length; // 0번 = 신고건 칸, 1..nc = 값 칸
+      const next =
+        move === true
+          ? { r: Math.min(linesRef.current.length - 1, ed.r + 1), c: ed.c }
+          : { r: ed.r, c: Math.max(0, Math.min(nc, ed.c + (move === "right" ? 1 : -1))) };
       keyMove.current = true;
       setCur(next);
       setAnchor(next);
