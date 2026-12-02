@@ -154,13 +154,21 @@ export default function HistoryPage() {
     if (!shipperId) return;
     setError(null);
     try {
-      // 2번 탭 등록 정보가 바뀌었으면 먼저 자동으로 다시 채운다(실패해도 표는 보인다)
-      const auto = await fillIfChanged(shipperId).catch(() => null);
-      if (auto?.changed) setMessage(HOME.listTable.autoFilled(auto.judged ?? 0));
+      // 표를 먼저 보인다(HS 12/02 '불러오는 중'이 길다). 2번 탭 등록 정보가 바뀌었는지는 그 뒤에 보고,
+      // 바뀌었으면 다시 채운 결과로 표만 다시 읽는다(실패해도 보이던 표는 남는다)
       const [r, d, c] = await Promise.all([getHistory(shipperId), getDeclarations(shipperId), getColumns(shipperId)]);
       setRows(r);
       setDecls(d);
       setCols(c);
+      void fillIfChanged(shipperId)
+        .then(async (auto) => {
+          if (!auto?.changed) return;
+          setMessage(HOME.listTable.autoFilled(auto.judged ?? 0));
+          const [r2, d2] = await Promise.all([getHistory(shipperId), getDeclarations(shipperId)]);
+          setRows(r2);
+          setDecls(d2);
+        })
+        .catch(() => null);
     } catch (e) {
       setError(e); // 이미 보이던 데이터는 남긴다(DESIGN 3-5)
     }
