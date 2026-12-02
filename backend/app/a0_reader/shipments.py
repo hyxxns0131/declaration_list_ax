@@ -15,7 +15,10 @@ NO_BL = "(B/L 번호 없음)"
 UNREADABLE = ("서류 판독 실패", "AI 판독 꺼짐", "화주명을 가리지 못해", "화주명 목록이 없어")
 UNKNOWN = "서류 종류 확인 필요"
 # 다음 할 일(카드의 버튼 하나): 위에서부터 먼저
-NEXT_ORDER = ("enter_bl", "upload_missing", "fix_docs", "review", "done")
+NEXT_ORDER = ("enter_bl", "upload_missing", "fix_docs", "review", "read_check", "done")
+# 그 서류에 원래 잘 안 적히는 칸의 경고는 보이지 않는다(인보이스·패킹리스트의 B/L 번호, 12/01). 예전 판독값에도 적용
+NOT_EXPECTED_WARN = {("CI", "B/L 번호 확인 필요"), ("PL", "B/L 번호 확인 필요")}
+MISSING_SUFFIX = " 확인 필요"
 
 
 def doc_state(doc: dict | None) -> str:
@@ -49,19 +52,27 @@ def _next(g: dict) -> str:
         return "upload_missing"
     if any(s in ("unreadable", "unknown") for s in states.values()):
         return "fix_docs"
-    if g["attention_rows"]:
+    # 서류끼리 다른 값(②에서 고를 것)이 있을 때만 "대조 결과 보기". 행의 다른 확인(제조사·재질 등)은 ③에서 본다
+    if g.get("conflict_rows"):
         return "review"
+    if any(s == "check" for s in states.values()):
+        return "read_check"  # 못 읽은 칸만 있음 → 다시 읽기 / 서류별 읽은 값 보기
     return "done"
 
 
 def _doc_summary(doc: ParsedDocument, filename: str, source: str = tags.UNKNOWN) -> dict:
+    warns = [w for w in doc.warnings if (doc.doc_type, w) not in NOT_EXPECTED_WARN]
     return {
         "doc_id": doc.doc_id,
         "source": source,  # drive | upload | db | unknown (HS 요청 11/30)
         "doc_type": doc.doc_type,
         "filename": filename,
         "parser": doc.parser,
-        "warnings": doc.warnings,
+        "warnings": warns,
+        # 못 읽은 칸 이름(쉬운 말, 예: "서류 날짜", "모선명") — 화면 "못 읽은 칸이 있어요: …"
+        "missing_fields": [
+            w[: -len(MISSING_SUFFIX)] for w in warns if w.endswith(MISSING_SUFFIX) and w != UNKNOWN
+        ],
         "sources": doc.sources,
         "values": {
             "bl_no": doc.bl_no,
@@ -112,6 +123,11 @@ def list_shipments(shipper_id: str) -> list[dict]:
             g["doc_sources"].append(s)
         g["uploaded_at"] = max(g["uploaded_at"], created)
     all_rows = work_db.list_rows(shipper_id)
+    from app.a1_history.review.service import (
+        open_conflicts,
+    )  # ② 고를 것(서류끼리 다른 값)만 "대조 결과 보기"로
+
+    pick = set(open_conflicts(shipper_id)["rows"])
     files_of: dict[str, list[str]] = {}
     for doc, filename, _created, ship_bl in work_db_more.list_documents(shipper_id):
         key = ship_bl or f"{NO_BL}:{doc.folder_id}"
@@ -141,6 +157,7 @@ def list_shipments(shipper_id: str) -> list[dict]:
         g["files"] = files_of.get(key, [])
         g["row_count"] = len(rows)
         g["attention_rows"] = sum(1 for r in rows if r.status in ("자료 추가 필요", "확인 필요"))
+        g["conflict_rows"] = sum(1 for r in rows if r.row_id in pick)  # ②에서 고를 것이 있는 행
         g["locked"] = any(r.locked for r in rows)
         # 품목(모델) → 검역 리스트 행(② 그 행으로 가기). 키: "모델|부분품 여부(0·1)"
         g["row_ids"] = {f"{r.model.upper()}|{int(r.is_part)}": r.row_id for r in rows if r.model}

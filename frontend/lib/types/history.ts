@@ -141,6 +141,24 @@ export interface Review {
   warnings: { column: string; flag: Flag; memo: string; value: CellValue }[];
   documents: { doc_id: string; doc_type: string; filename: string; warnings: string[]; source?: DocSource }[];
   confirmed: boolean;
+  /** 1차 확인 화면: 서류별 읽은 값 4묶음(선적 기본·제조사·품목·합계·대조) — HS 요청 12/01 */
+  sections?: ReviewSection[];
+  /** 새 모델이면 드라이브 모델 폴더의 자료(경로·파일 이름만) — "필요한 것" 안내용 */
+  model_docs?: { path: string; files: string[] } | null;
+}
+
+export type PanelCol = "CI" | "PL" | "BL" | "CO" | "UNIPASS" | "LIST";
+export type PanelState = "일치" | "다름" | "해결됨" | "참고" | "값 없음";
+export interface ReviewSection {
+  title: string;
+  rows: {
+    label: string;
+    values: Record<PanelCol, CellValue>;
+    item: string | null;
+    status: PanelState;
+    /** 검역 리스트에 들어가는 값과 근거 한 마디(서류 일치 / ○○에서 채택 / 사람이 고름 / 값 없음 / 리스트에 안 씀) */
+    final?: { value: CellValue; why: string };
+  }[];
 }
 
 export interface RefreshResult {

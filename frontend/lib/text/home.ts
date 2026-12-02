@@ -2,15 +2,15 @@
 
 /** ③ 행 상태를 쉬운 말로: short = 상태 칸 한 줄, text = 무엇이 문제 — 무엇을 하면 됨 (HS 요청 11/30) */
 export const ISSUES = {
-  mismatch: (col: string) => ({ short: `${col}: 서류끼리 다름`, text: `${col}: 서류끼리 값이 달라요 — ②에서 맞는 값을 고르세요` }),
+  mismatch: (col: string) => ({ short: `${col}: 서류끼리 다름`, text: `${col}: 서류끼리 값이 달라요 — 빨간 칸을 눌러 맞는 값을 고르세요` }),
   materialNotRegistered: {
     short: "재질 없음(새 모델)",
-    text: "재질 없음 — 이 모델은 지난 신고·성적서·2번 탭 등록 자료에 없어요. 2번 탭에 수입신고필증·성적서를 올리거나, 칸을 눌러 직접 입력하세요",
+    text: "재질 없음 — 이 모델은 지난 신고·성적서·2번 탭 등록 자료에 없어요. 2번 탭에 수입신고필증·성적서를 올려 주세요",
   },
-  materialWaitModel: { short: "재질: 모델 먼저", text: "재질 대기 — 서류마다 모델이 달라요. ②에서 모델을 먼저 고르면 재질을 다시 찾아요" },
+  materialWaitModel: { short: "재질: 모델 먼저", text: "재질 대기 — 서류마다 모델이 달라요. 빨간 모델 칸을 눌러 먼저 고르면 재질을 다시 찾아요" },
   makerNoCo: {
     short: "제조사 없음(C/O)",
-    text: "제조사 없음 — 원산지증명서(C/O)에서 생산자를 못 읽었어요. C/O를 올리거나 칸을 눌러 직접 입력하세요",
+    text: "제조사 없음 — 원산지증명서(C/O)에서 생산자를 못 읽었어요. ①에서 이 건에 C/O를 올려 주세요",
   },
   makerNotFound: {
     short: "제조사 확인(식약처 등록)",
@@ -25,17 +25,17 @@ export const ISSUES = {
   },
   recordNone: { short: "실적 없음(미등록)", text: "실적 없음 — 2번 탭에 이 모델의 실적이 등록돼 있지 않아요. 2번 탭에서 실적을 등록하세요" },
   recordNotCover: { short: "실적 확인", text: "실적접수번호 확인 — 실적이 이 모델의 재질을 다 포함하지 않아요. 2번 탭에서 실적을 확인하세요" },
-  emptyCell: (col: string) => ({ short: `${col} 비어 있음`, text: `${col} 비어 있음 — 서류에서 못 찾았어요. 칸을 눌러 직접 입력하세요` }),
+  emptyCell: (col: string) => ({ short: `${col} 비어 있음`, text: `${col} 비어 있음 — 서류에서 못 찾았어요. 서류를 확인해 ①에서 다시 올려 주세요` }),
   checkCell: (col: string, why: string) => ({ short: `${col} 확인`, text: `${col} 확인 — ${why || "값을 한 번 확인해 주세요"}` }),
   more: (n: number) => `외 ${n}개`,
-  go: { edit: "직접 입력", review: "②에서 고르기", registry: "2번 탭에서 등록", factories: "공장 코드 보기", upload: "서류 올리기", none: "" },
+  go: { edit: "", review: "자세히 보기", registry: "2번 탭에서 등록", factories: "" /* ③에서는 공장 코드 링크 안 보임(HS 요청 12/01) */, upload: "서류 올리기", none: "" },
 } as const;
 
 export const HOME = {
   /** 머리 배지: 서류끼리 다른 값 중 아직 고르지 않은 수(SAMC 피드백 11/30) */
   badgeToPick: "고를 것",
   title: "검역이력 표",
-  sub: "선적서류에서 만든 검역이력 행입니다. 칸을 눌러 고치고, 행을 골라 검수 패널을 엽니다.",
+  sub: "선적서류에서 만든 검역이력 행입니다. 행을 고르면 검수 패널이 열립니다. 칸은 여기서 고치지 않아요(서류끼리 다른 칸은 빨간 칸을 눌러 고르기).",
   review: {
     title: "확인 필요",
     sub: "서류와 다르거나 자료가 빠진 행만 모았습니다. 행을 누르면 검수 패널이 열립니다.",
@@ -68,19 +68,24 @@ export const HOME = {
     manual: "담당자가 고르거나 고친 값",
     registry: "등록 정보(수입신고필증·시험성적서·규칙·이력)로 채운 값",
     blocked: "검수 필요",
-    blockedTip: "서류끼리 값이 달라 비워 두었습니다. 눌러서 ② 서류 대조·검수에서 값을 고르세요",
+    conflict: "서류끼리 다름",
+    blockedTip: "서류끼리 값이 달라 비워 두었습니다. 눌러서 서류별 값 중 하나를 고르세요",
     fill: "등록 정보 채우기",
     filling: "채우는 중…",
     filled: (n: number, need: number) => `등록 정보로 ${n}행을 다시 판단했습니다 · 서류 등록 필요 ${need}행`,
-    legend: "✎ 주황 = 담당자가 고른 값 · ● 파랑 = 등록 정보로 채움 · ■ 빨강 = 검수 필요(② 서류 대조·검수) · 두 번 눌러 고치기 · 🔒 승인 행은 잠김",
+    legend: "✎ 주황 = 담당자가 고른 값 · ● 파랑 = 등록 정보로 채움 · ■ 빨강 = 서류끼리 다름(눌러서 고르기) · 🔒 승인 행은 잠김",
     // HS 요청 11/27: 직접 입력·추가, 가독성
     needInput: "입력 필요",
     preciseNeeded: "정밀검사 대상",
     noRecord: "실적 없음",
     needDoc: "서류 필요",
-    needInputTip: "서류에서 찾지 못한 칸입니다. 눌러서 직접 입력하세요",
+    needInputTip: "서류에서 찾지 못한 칸입니다. 서류·2번 탭 자료를 확인하세요",
     checkTag: "확인",
+    checkNeeded: "확인 필요",
     registryTag: "등록",
+    tagRegistry: "2번 탭 등록",
+    tagHistory: "이력",
+    tagRule: "규칙",
     registryFrom: "등록 정보에서 채움",
     clickToType: "눌러서 직접 입력",
     typeHere: "입력 — Enter 저장, Esc 취소",
@@ -111,16 +116,17 @@ export const HOME = {
     saved: "저장했습니다.",
     todo: (needInput: number, blocked: number) =>
       needInput + blocked
-        ? `지금 할 일: 입력이 필요한 칸 ${needInput}개 · 서류끼리 다른 칸 ${blocked}개 — 칸을 눌러 직접 입력하거나 ②에서 고르세요`
+        ? `지금 할 일: 입력이 필요한 칸 ${needInput}개 · 서류끼리 다른 칸 ${blocked}개 — 서류끼리 다른 칸은 빨간 칸을 눌러 고르고, 빈 칸은 빠진 서류·2번 탭 자료를 확인하세요`
         : "지금 할 일이 없어요. 모든 칸이 채워졌습니다",
+    onlyConflict: "서류끼리 다른 칸만 보기",
     onlyNeedInput: "입력 필요한 칸만 보기",
     onlyRegistry: "등록 정보에서 채운 칸만 보기",
     showAll: "전체 보기",
     howTo: "표 보는 법",
     howToItems: [
-      "칸을 한 번 누르면 바로 입력할 수 있어요. Enter = 저장, Esc = 취소. 넣은 값은 ✎(주황)로 보여요.",
+      "③에서는 칸을 고치지 않아요. 서류끼리 다른 칸만 눌러서 고르고, 고른 값은 ✎(주황)로 보여요.",
       "연노랑 '입력 필요' = 서류에서 못 찾은 칸이에요. 직접 넣어 주세요.",
-      "'검수 필요 →' = 서류끼리 값이 달라 비워 둔 칸이에요. 눌러서 ②에서 고르거나, 칸을 눌러 직접 넣으세요.",
+      "'검수 필요 →' = 서류끼리 값이 달라 비워 둔 칸이에요. 눌러서 서류별 값 중 하나를 고르세요.",
       "'확인' = 프로그램이 넣었지만 한번 봐 달라는 칸이에요.",
       "'등록' = 2번 탭(수입신고서·시험성적서 등록)에서 가져온 값이에요. 칸에 마우스를 올리면 어느 서류인지 보여요.",
       "🔒 = 승인된 행이라 고칠 수 없어요. '직접 추가' = 서류 없이 사람이 넣은 행이에요(지울 수 있음).",
@@ -190,6 +196,7 @@ export const HOME = {
     settings: "설정",
   },
   refreshDone: (rows: number, bls: number) => `새로고침 완료: B/L ${bls}건, 행 ${rows}개 다시 계산 (확정 값 유지)`,
+  simpleView: "간단히 보기(자주 보는 칸만)",
   allColumns: "모든 칸 보기",
   showHidden: "숨김 열 보기",
   filterAll: "모두 보기",

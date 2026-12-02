@@ -1,6 +1,7 @@
 """화주 설정 조회·저장·추가. 담당: JUJ [개선] A4-1 (기존 CompanyRules 코드 → rules/*.json 설정)
 
-- 규칙 목록·설명: rules/catalog.json. 기본값: rules/default.json. 화주 값: rules/shippers/<id>.json(기본과 다른 키만).
+- 규칙 목록·설명: rules/catalog.json. 기본값: rules/default.json + rules/shippers/<id>.json(기본 화주 A·B, 읽기만).
+  화면 저장 값: DATA_DIR/shipper_settings.json(overrides.py, 기본과 다른 키만). 저장소 rules 파일에는 쓰지 않는다(팀 협의 11/30).
 - 저장 전 검증: 모르는 키는 거절. group_by_maker는 끌 수 없다. 화주 id는 영문·숫자만(가명).
 - 공통(기본)과 다르게 켠 '예외' 스위치는 exceptions[]에 키·이유·근거·시작 시점을 남긴다(RULES 11-12).
 - 새 화주 = 통관고유부호 + 화주 별칭만 받는다. 내부 id(S0003…)는 자동 생성, 규칙은 default.json 그대로(A4-1 개편 11/26).
@@ -17,8 +18,8 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from app.a4_settings.engine.service import RULES_DIR, get_rules
-from app.a4_settings.shippers import identity, registry
+from app.a4_settings.engine.service import NOT_OVERRIDABLE, RULES_DIR, base_layer, get_rules
+from app.a4_settings.shippers import identity, overrides, registry
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.schema.shipper import ShipperSettings
@@ -71,22 +72,38 @@ def _path(shipper_id: str, rules_dir: Path) -> Path:
     return rules_dir / "shippers" / f"{shipper_id}.json"
 
 
+def exists(shipper_id: str, rules_dir: Path = RULES_DIR) -> bool:
+    """살아 있는 화주인지(팀 협의 11/30).
+    - 삭제 표시(DATA_DIR) 또는 등록부 deleted면 아님
+    - 저장소 화주 파일(A·B, 예전 방식으로 만든 파일)이 있으면 맞음
+    - 화면에서 추가한 화주는 DATA_DIR created 항목 + 등록부 active일 때만(등록 도중 실패로 남은 항목은 숨김)"""
+    if not ID_RE.match(shipper_id) or shipper_id in overrides.deleted_ids():
+        return False
+    reg = registry.load()["shippers"].get(shipper_id)
+    status = reg.get("status") if isinstance(reg, dict) else None
+    if status == registry.DELETED:
+        return False
+    if (rules_dir / "shippers" / f"{shipper_id}.json").exists():
+        return True
+    e = overrides.entry(shipper_id)
+    return bool(e and e.get("created") and status == registry.ACTIVE)
+
+
 def list_shippers(rules_dir: Path = RULES_DIR) -> list[dict]:
+    """저장소 화주(A·B, 예전 방식으로 만든 파일 포함) + 화면에서 추가한 화주(DATA_DIR). 삭제된 화주는 빼고 id당 한 번."""
+    ids = {p.stem for p in (rules_dir / "shippers").glob("*.json")} | set(overrides.created_ids())
     out = []
-    for p in sorted((rules_dir / "shippers").glob("*.json")):
-        d = json.loads(p.read_text(encoding="utf-8"))
-        out.append(
-            {
-                "shipper_id": d.get("shipper_id", p.stem),
-                "display_name": d.get("display_name", p.stem),
-            }
-        )
+    for sid in sorted(ids):
+        if not exists(sid, rules_dir):
+            continue
+        s = get_rules(sid, rules_dir)
+        out.append({"shipper_id": s.shipper_id, "display_name": s.display_name})
     return out
 
 
 def get_shipper(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
-    path = _path(shipper_id, rules_dir)
-    if not path.exists():
+    _path(shipper_id, rules_dir)  # id 형식 검사(기존과 같은 invalid_input)
+    if not exists(shipper_id, rules_dir):
         raise AppError("not_found", f"화주 {shipper_id} 설정이 없습니다.", 404)
     merged = get_rules(shipper_id, rules_dir).model_dump()
     base = default(rules_dir)
@@ -107,6 +124,10 @@ def validate(data: dict, rules_dir: Path = RULES_DIR) -> ShipperSettings:
         if not r:
             continue
         t = r["type"]
+        if t == "text":  # 현품 사진 대상 제품·모델 등 자유 입력(빈칸 허용, 길이 제한)
+            limit = int(r.get("max_length", 2000))
+            if not isinstance(value, str) or len(value) > limit:
+                raise AppError("invalid_input", f"{r['label']}: {limit}자 이내 글자로 적어 주세요.")
         if t == "bool" and not isinstance(value, bool):
             raise AppError("invalid_input", f"{r['label']}: 켬/끔 값이어야 합니다.")
         if t == "int" and value is not None and (not isinstance(value, int) or value < 1):
@@ -147,26 +168,39 @@ def _exceptions_check(data: dict, rules_dir: Path) -> None:
 
 
 def save_shipper(shipper_id: str, data: dict, rules_dir: Path = RULES_DIR) -> dict:
-    path = _path(shipper_id, rules_dir)
-    if not path.exists():
+    """화면 저장 → DATA_DIR/shipper_settings.json. 저장소 rules 파일에는 쓰지 않는다(팀 협의 11/30).
+    기준(default.json + 저장소 화주 파일)과 다른 키만 values에 둔다. 보내지 않은 키는 이전 저장 값을 유지한다."""
+    _path(shipper_id, rules_dir)  # id 형식 검사(기존과 같은 invalid_input)
+    if not exists(shipper_id, rules_dir):
         raise AppError("not_found", f"화주 {shipper_id} 설정이 없습니다.", 404)
     data = {k: v for k, v in data.items() if k != "group_by_maker"}
     data["shipper_id"] = shipper_id
     validate(data, rules_dir)
     _exceptions_check(data, rules_dir)
-    base = default(rules_dir)
-    # 기본과 같은 키는 적지 않는다(화주 파일 = 다른 점만). 이름·id·예외는 항상 적는다
-    keep = {
-        k: v
-        for k, v in data.items()
-        if k in ("shipper_id", "display_name", "exceptions", "mask_names") or base.get(k) != v
-    }
-    if "display_name" not in keep:
-        keep["display_name"] = json.loads(path.read_text(encoding="utf-8")).get(
-            "display_name", shipper_id
-        )
-    path.write_text(json.dumps(keep, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    local_db.audit("settings_save", shipper_id, ",".join(sorted(keep)))
+    incoming = {k: v for k, v in data.items() if k not in NOT_OVERRIDABLE}
+    try:
+        # 읽기 → 고치기 → 저장을 한 잠금 안에서(동시 저장 시 한쪽 값이 사라지지 않게)
+        with registry.locked():
+            if not exists(shipper_id, rules_dir):  # 잠금을 기다리는 사이 삭제됐을 수 있다
+                raise AppError("not_found", f"화주 {shipper_id} 설정이 없습니다.", 404)
+            base = {**default(rules_dir), **base_layer(shipper_id, rules_dir)}
+            store = overrides.load()
+            entry = dict(store["shippers"].get(shipper_id) or {})
+            values = dict(entry.get("values") or {})
+            for k, v in incoming.items():
+                if base.get(k) == v:
+                    values.pop(k, None)  # 기준과 같아지면 저장 값에서 뺀다(기준 값이 그대로 쓰임)
+                else:
+                    values[k] = v
+            entry["values"] = values
+            entry["saved_at"] = datetime.now().isoformat(timespec="seconds")
+            store["shippers"][shipper_id] = entry
+            overrides.save(store)
+    except registry.LockTimeout:
+        raise AppError(
+            "busy", "다른 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.", 503
+        ) from None
+    local_db.audit("settings_save", shipper_id, ",".join(sorted(values)))
     return get_shipper(shipper_id, rules_dir)
 
 
@@ -186,8 +220,9 @@ def _backup_dir() -> Path:
 
 
 def _used_seqs(data: dict, rules_dir: Path, prefix: str) -> list[int]:
-    """이미 쓴 순번: 등록부·살아 있는 규칙 파일·삭제 백업. 삭제된 id를 다시 쓰지 않기 위해."""
+    """이미 쓴 순번: 등록부·DATA_DIR 설정(삭제 표시 포함)·예전 규칙 파일·삭제 백업. 삭제된 id를 다시 쓰지 않기 위해."""
     names = list(data["shippers"])
+    names += list(overrides.load()["shippers"])
     names += [p.stem for p in (rules_dir / "shippers").glob("*.json")]
     if _backup_dir().exists():
         names += [p.stem.split("-")[0] for p in _backup_dir().glob("*.json")]
@@ -202,10 +237,12 @@ def _taken(data: dict, cfg: dict, dev: bool, rules_dir: Path) -> tuple[set, set,
     deleted: set[str] = set()
     aliases: set[str] = set()
     reg = data["shippers"]
+    created = set(overrides.created_ids())  # DATA_DIR 신규 화주(삭제 표시 제외)
     for sid, e in reg.items():
         status = e.get("status")
         live = status == registry.PENDING or (
-            status == registry.ACTIVE and (shippers_dir / f"{sid}.json").exists()
+            status == registry.ACTIVE
+            and (sid in created or (shippers_dir / f"{sid}.json").exists())
         )
         if live:
             codes.add(e["customs_code"])
@@ -288,7 +325,9 @@ def _raise_reasons(cr: str | None, ar: str | None) -> None:
 
 def create_shipper(customs_code: str, alias: str, rules_dir: Path = RULES_DIR) -> dict:
     """신규 화주 등록. 순서(계획 v3 3장): 정규화·형식 → 잠금 → 정리 → 중복 재검사 → id 생성
-    → 등록부 pending → 규칙 파일(배타 생성) → 등록부 active. 중간 실패는 이전 상태로 되돌린다."""
+    → 등록부 pending → DATA_DIR 설정에 created 항목 → 등록부 active. 중간 실패는 이전 상태로 되돌린다.
+    저장소 rules 폴더에는 파일을 만들지 않는다(팀 협의 11/30). 강제 종료로 pending이 남으면 reconcile이
+    created 항목 유무로 active/abandoned를 정한다(created만 남고 등록부가 active가 아니면 목록에 안 보임)."""
     cfg = code_config(rules_dir)
     dev = _is_dev(cfg)
     code = identity.normalize_code(customs_code)
@@ -317,19 +356,30 @@ def create_shipper(customs_code: str, alias: str, rules_dir: Path = RULES_DIR) -
             }
             registry.save(data)
 
-            path = shippers_dir / f"{sid}.json"
-            created = False
+            store = overrides.load()
+            store_before = copy.deepcopy(store)
+            written = False
             try:
                 body = {"shipper_id": sid, "display_name": identity.display_name(al)}
                 validate(body, rules_dir)  # 나머지 규칙은 default.json이 채운다(부호는 쓰지 않음)
-                with open(path, "x", encoding="utf-8") as f:
-                    created = True
-                    f.write(json.dumps(body, ensure_ascii=False, indent=2) + "\n")
+                if sid in store["shippers"] or (shippers_dir / f"{sid}.json").exists():
+                    raise AppError("exists", "이미 쓰인 화주 id입니다. 다시 시도해 주세요.", 409)
+                store["shippers"][sid] = {
+                    "created": True,
+                    "display_name": body["display_name"],
+                    "values": {},
+                    "created_at": datetime.now().isoformat(timespec="seconds"),
+                }
+                overrides.save(store)
+                written = True
                 data["shippers"][sid]["status"] = registry.ACTIVE
                 registry.save(data)
             except Exception as e:
-                if created:
-                    path.unlink(missing_ok=True)
+                if written:
+                    try:
+                        overrides.save(store_before)
+                    except Exception:  # 되돌리기 실패 → 등록부가 active가 아니므로 목록에 안 보임
+                        log.warning("shipper settings rollback failed: %s", sid)
                 try:
                     registry.save(before)
                 except Exception:  # 되돌리기 실패 → 다음 등록 때 reconcile이 pending을 정리
@@ -356,29 +406,88 @@ def create_shipper(customs_code: str, alias: str, rules_dir: Path = RULES_DIR) -
 
 
 def delete_shipper(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
-    """화주 설정 파일을 지우지 않고 DATA_DIR/deleted_shippers/로 옮긴다(되살릴 수 있게). 기본 화주는 거절.
-    등록부 항목은 지우지 않고 deleted로 표시한다(부호 재등록 정책은 PM·SAMC 확인 필요)."""
+    """화주 삭제(팀 협의 11/30). 기본 화주 A·B는 거절.
+    - 저장소 rules 파일은 지우거나 옮기지 않는다. DATA_DIR 설정에 삭제 표시(deleted)만 남긴다.
+    - 되살릴 수 있게 그 화주의 설정(저장소 파일 내용 + DATA_DIR 항목)을 DATA_DIR/deleted_shippers/<id>-<시각>.json에 복사해 둔다.
+    - 등록부 항목은 지우지 않고 deleted로 표시한다(부호 재등록 정책은 PM·SAMC 확인 필요).
+    - 순서: 백업 복사 → 설정 삭제 표시 → 등록부 deleted. 등록부 저장이 실패하면 설정 표시를 되돌린다."""
     if shipper_id.upper() in DEFAULT_SHIPPERS:
         raise AppError("default_shipper", "기본 화주(A사·B사)는 삭제할 수 없습니다.", 409)
     path = _path(shipper_id, rules_dir)
-    if not path.exists():
+    if not exists(shipper_id, rules_dir):
         raise AppError("not_found", f"화주 {shipper_id} 설정이 없습니다.", 404)
     backup_dir = _backup_dir()
     backup_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    backup = backup_dir / f"{shipper_id}-{stamp}.json"
+    now = datetime.now()
+    backup = backup_dir / f"{shipper_id}-{now.strftime('%Y%m%d-%H%M%S')}.json"
     try:
         with registry.locked():
-            path.replace(backup)
-            data = registry.load()
-            entry = data["shippers"].get(shipper_id)
-            if entry is not None:
-                entry["status"] = registry.DELETED
-                entry["deleted_at"] = datetime.now().isoformat(timespec="seconds")
-                registry.save(data)
+            if not exists(shipper_id, rules_dir):  # 잠금을 기다리는 사이 삭제됐을 수 있다
+                raise AppError("not_found", f"화주 {shipper_id} 설정이 없습니다.", 404)
+            store = overrides.load()
+            store_before = copy.deepcopy(store)
+            entry = dict(store["shippers"].get(shipper_id) or {})
+            repo_file = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+            snapshot = {
+                "shipper_id": shipper_id,
+                "deleted_at": now.isoformat(timespec="seconds"),
+                "repo_file": repo_file,  # 예전 방식 화주의 저장소 파일 내용(파일 자체는 그대로 둠)
+                "settings": entry,
+            }
+            with open(backup, "x", encoding="utf-8") as f:  # 같은 이름이 있으면 덮지 않는다
+                f.write(json.dumps(snapshot, ensure_ascii=False, indent=2) + "\n")
+            entry["deleted"] = True
+            entry["deleted_at"] = snapshot["deleted_at"]
+            store["shippers"][shipper_id] = entry
+            try:
+                overrides.save(store)
+            except Exception:
+                # 아직 아무것도 바뀌지 않았다: 이번 백업 복사본만 지운다(지우기 실패는 무시)
+                try:
+                    backup.unlink(missing_ok=True)
+                except OSError:
+                    log.warning("delete backup cleanup failed: %s", shipper_id)
+                raise AppError(
+                    "save_failed",
+                    "삭제에 실패했습니다. 바뀐 것은 없습니다. 다시 시도해 주세요.",
+                    500,
+                ) from None
+            try:
+                data = registry.load()
+                reg = data["shippers"].get(shipper_id)
+                if reg is not None:
+                    reg["status"] = registry.DELETED
+                    reg["deleted_at"] = snapshot["deleted_at"]
+                    registry.save(data)
+            except Exception:
+                restored = False
+                try:
+                    overrides.save(store_before)  # 삭제 표시를 되돌려 등록부와 맞춘다
+                except Exception:
+                    # 되돌리기 실패: 백업 복사본은 남긴다(삭제 표시가 남았으니 되살릴 근거가 필요)
+                    log.warning("shipper settings rollback failed: %s", shipper_id)
+                else:
+                    restored = True
+                    # 정상으로 되돌렸으면 이번 삭제의 백업 복사본도 지운다. 지우기 실패는 무시(오류 처리 유지)
+                    try:
+                        backup.unlink(missing_ok=True)
+                    except OSError:
+                        log.warning("delete backup cleanup failed: %s", shipper_id)
+                raise AppError(
+                    "save_failed",
+                    "삭제에 실패해 이전 상태로 되돌렸습니다. 다시 시도해 주세요."
+                    if restored
+                    else "삭제 중 오류가 나 일부를 되돌리지 못했습니다. "
+                    "백업(data/deleted_shippers)을 남겼으니 관리자 확인이 필요합니다.",
+                    500,
+                ) from None
     except registry.LockTimeout:
         raise AppError(
             "busy", "다른 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.", 503
+        ) from None
+    except FileExistsError:
+        raise AppError(
+            "busy", "같은 시각의 삭제 백업이 있습니다. 잠시 후 다시 시도해 주세요.", 503
         ) from None
     local_db.audit("shipper_delete", shipper_id, backup.name)
     return {"ok": True, "shipper_id": shipper_id, "backup": backup.name}

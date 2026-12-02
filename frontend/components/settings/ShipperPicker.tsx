@@ -115,7 +115,10 @@ export function ShipperPicker({
                   type="button"
                   aria-label={`${s.display_name} ${P.remove}`}
                   title={`${s.display_name} ${P.remove}`}
-                  onClick={() => setRemoving(s)}
+                  onClick={() => {
+                    setError(null); // 새로 여는 삭제 창에 이전 오류를 남기지 않는다
+                    setRemoving(s);
+                  }}
                   style={{
                     position: "absolute",
                     top: space.sm,

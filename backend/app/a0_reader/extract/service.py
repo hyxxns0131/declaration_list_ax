@@ -15,7 +15,14 @@ from app.a0_reader.classify.service import (
 )
 from app.a0_reader.extract.ai_read import grid_text, read_with_ai
 from app.a0_reader.extract.excel import Grid, read_excel, read_excel_sheets
-from app.a0_reader.extract.grid_parse import GridResult, parse_grid, to_date_text, to_float
+from app.a0_reader.extract.grid_parse import (
+    GridResult,
+    co_exporter,
+    date_only,
+    parse_grid,
+    to_date_text,
+    to_float,
+)
 from app.a0_reader.extract.pdf import page_images, read_pdf
 from app.a0_reader.extract.redact import redact_pages
 from app.a0_reader.extract.scan_local import OCR_BL_WARNING, bl_from_lines, ocr_text_lines
@@ -85,11 +92,16 @@ def _mark_sources(doc: ParsedDocument, source: str) -> None:
 def _fill_from_ai(doc: ParsedDocument, ai: object, source: str) -> list[str]:
     """비어 있는 칸만 AI 값으로 채운다(규칙 값은 덮지 않음). 채운 칸 이름 목록."""
     filled: list[str] = []
-    for k, v in ai.model_dump(exclude={"lines"}).items():  # type: ignore[attr-defined]
+    for k, v in ai.model_dump(exclude={"lines", "manufacturer_basis"}).items():  # type: ignore[attr-defined]
         if v not in (None, "") and not getattr(doc, k):
             setattr(doc, k, v)
             doc.sources[k] = source
             filled.append(k)
+    if getattr(ai, "manufacturer_basis", "") == "exporter" and "manufacturer_name" in filled:
+        # 생산자 칸이 없는 C/O 양식: 1번 칸 수출자를 제조사로 읽었다는 표시(화면 출처 글자)
+        for k in ("manufacturer_name", "manufacturer_address"):
+            if k in filled:
+                doc.sources[k] = f"{source}·{CO_EXPORTER_NOTE}"
     if merge_lines(doc, ai.lines, source):  # type: ignore[attr-defined]
         filled.append("lines")
     doc.doc_date = to_date_text(doc.doc_date)
@@ -300,12 +312,54 @@ def _extract_grid(
             doc.bl_no = got
             doc.sources["bl_no"] = "ocr"
             doc.warnings.append(OCR_BL_WARNING)
+    if doc_type == "CO" and not doc.manufacturer_name and ext == ".pdf":
+        # AI로 못 채운 C/O: 생산자 칸이 없는 양식이면 1번 칸 수출자를 PC 안 글자·OCR에서 읽는다(밖으로 안 보냄, 12/01)
+        name, addr = co_exporter(
+            text.splitlines() if text.strip() else (ocr or ocr_text_lines(path))
+        )
+        if name:
+            doc.manufacturer_name = name
+            doc.sources["manufacturer_name"] = (
+                f"ocr·{CO_EXPORTER_NOTE}" if not text.strip() else f"pdf·{CO_EXPORTER_NOTE}"
+            )
+            if addr and not doc.manufacturer_address:
+                doc.manufacturer_address = addr
+                doc.sources["manufacturer_address"] = doc.sources["manufacturer_name"]
+    if doc.doc_date:
+        # 날짜 칸에 주소 등 다른 글이 섞여 오면 날짜만(YYYY-MM-DD). 날짜가 없으면 비워 '확인 필요'로(12/01)
+        got_date, guessed = date_only(doc.doc_date)
+        doc.doc_date = got_date
+        if guessed:
+            doc.sources["doc_date"] = f"{doc.sources.get('doc_date', '')}·일/월 순서 추정".lstrip(
+                "·"
+            )
+    if doc_type == "BL" and not doc.bl_no:
+        # B/L 본문에서 번호를 못 찾았으면 B/L 파일 이름의 번호를 쓴다(예: 'FGLGZ2611010HB.pdf', 12/01 A사).
+        # 출처를 'filename'으로 남겨 화면에서 구별한다
+        got = bl_from_filename(filename)
+        if got:
+            doc.bl_no = got
+            doc.sources["bl_no"] = "filename"
     if doc_type in ("CI", "PL") and not doc.lines and READ_FAIL_WARNING not in doc.warnings:
         doc.warnings.append(READ_FAIL_WARNING)
     for k in NEEDED_HEAD.get(doc_type, ()):
-        if not getattr(doc, k):
+        if not getattr(doc, k) and (doc_type, k) not in NOT_EXPECTED:
             doc.warnings.append(f"{FIELD_LABELS.get(k, k)} 확인 필요")
     return doc
+
+
+# 그 서류에 원래 잘 안 적히는 칸 — 비어도 '못 읽음'으로 알리지 않는다(AI 보충은 계속 시도). 인보이스·패킹리스트에는
+# B/L 번호가 없는 경우가 많다(12/01: 3종 모두 '일부 확인 필요'로 뜨던 문제)
+CO_EXPORTER_NOTE = "C/O 수출자 칸(생산자 칸 없는 양식)"
+NOT_EXPECTED = {("CI", "bl_no"), ("PL", "bl_no")}
+_BL_IN_NAME = re.compile(r"(?<![A-Z0-9])([A-Z]{3,5}\d{6,10})(?=[A-Z]{0,3}(?:[^A-Z0-9]|$))")
+
+
+def bl_from_filename(filename: str) -> str:
+    """B/L 파일 이름에서 B/L 번호 모양(영문 3~5자 + 숫자 6~10자리) 하나. 여러 개면 비운다(추측 금지)."""
+    stem = filename.rsplit(".", 1)[0].upper()
+    found = {m.group(1) for m in _BL_IN_NAME.finditer(stem)}
+    return next(iter(found)) if len(found) == 1 else ""
 
 
 def _sheet_kind(name: str) -> tuple[str | None, bool]:

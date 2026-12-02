@@ -33,18 +33,26 @@ def status() -> dict:
     return {"ok": True, "reason": ""}
 
 
+def practice_name(name: str) -> str:
+    """프로그램이 드라이브에 새로 만드는 폴더·파일 이름 앞에 '(AX 연습용) '을 붙인다(HS 요청 12/01 —
+    기존 실무 자료와 구별). 이미 붙어 있으면 그대로. 접두어는 설정값(DRIVE_NEW_NAME_PREFIX)."""
+    prefix = get_settings().drive_new_name_prefix
+    return name if not prefix or name.startswith(prefix) else f"{prefix}{name}"
+
+
+def _find_either(name: str, parent: str, h: dict[str, str]) -> str | None:
+    """'(AX 연습용) 이름' 폴더를 먼저, 없으면 예전에 접두어 없이 만든 '이름' 폴더를 찾는다(새로 만들지 않음·이름 안 바꿈)."""
+    return find_child(practice_name(name), parent, h) or find_child(name, parent, h)
+
+
 def _find_or_create(name: str, parent: str, h: dict[str, str]) -> str:
-    safe = name.replace("'", "\\'")
-    q = f"name = '{safe}' and '{parent}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"
-    r = httpx.get(API, params={"q": q, "fields": "files(id)", **ALL_DRIVES}, headers=h, timeout=30)
-    r.raise_for_status()
-    files = r.json().get("files", [])
-    if files:
-        return files[0]["id"]
+    found = _find_either(name, parent, h)
+    if found:
+        return found
     r = httpx.post(
         API,
         params={"fields": "id", "supportsAllDrives": "true"},  # 연습용 드라이브가 공유 드라이브여도
-        json={"name": name, "mimeType": FOLDER_MIME, "parents": [parent]},
+        json={"name": practice_name(name), "mimeType": FOLDER_MIME, "parents": [parent]},
         headers=h,
         timeout=30,
     )
@@ -80,7 +88,7 @@ def _find_path(parts: list[str], h: dict[str, str]) -> str | None:
     """쓰기 폴더 아래 parts 경로를 만들지 않고 찾기만."""
     parent: str | None = get_settings().drive_write_folder_id
     for p in parts:
-        parent = find_child(p, parent, h) if parent else None
+        parent = _find_either(p, parent, h) if parent else None
     return parent
 
 
@@ -94,6 +102,7 @@ def upload(local: Path, name: str, parts: list[str]) -> dict:
         return {"ok": False, "reason": "구글 토큰 갱신 실패"}
     try:
         parent = folder_path(parts)
+        name = practice_name(name)  # 새로 올리는 파일 이름에도 접두어(HS 요청 12/01)
         meta = json.dumps({"name": name, "parents": [parent]})
         mime = mimetypes.guess_type(name)[0] or "application/octet-stream"
         files = {
