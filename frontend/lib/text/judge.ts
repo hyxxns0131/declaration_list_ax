@@ -2,7 +2,7 @@
 export const JUDGE = {
   // 탭 4 화면 (DESIGN 5장 맨 앞)
   page: {
-    title: "신고건 묶음",
+    title: "판단·수정",
     sub: "동일 모선·제조업소·재질로 묶은 신고건입니다. 묶음을 펼쳐 행별 재질·실적·제조사를 봅니다.",
     rejudged: (n: number) => `기업 설정으로 ${n}행을 다시 판단했습니다 (확정 값 유지)`,
     empty: "신고건이 없습니다. 탭 3(검역 리스트)에서 서류를 올리면 묶음이 만들어집니다.",
@@ -72,6 +72,8 @@ export const JUDGE = {
       button: "라벨",
       buttonHint: "이 모델 현품 라벨에서 재질 표기 읽기(참고용 — 재질 칸은 누를 때만 바뀜)",
       modalTitle: (model: string) => `라벨 읽기 — ${model || "모델 코드 없음"}`,
+      open: "라벨 읽기 ▶",
+      back: "← 뒤로",
       read: "라벨 읽기",
       reread: "다시 읽기",
       reading: "읽는 중… (10~30초)",
@@ -154,6 +156,12 @@ export const JUDGE = {
     sub: "검역이력 행 전체입니다. 고친 값은 담당자 확정 값으로 저장되고, 몇 초 뒤 결과물 드라이브의 검역이력 시트에 자동 반영됩니다.",
     label: "검역이력 최종 수정 표",
     rowIssues: (cols: string[]) => `확인할 칸: ${cols.join(", ")}`,
+    pickLabel: (group: string) => `${group} 행을 품목사항으로 고르기`,
+    pickHint: "같은 신고건 안에서 품목사항으로 넘길 행을 체크하세요",
+    pickOther: "다른 신고건 행입니다 — 고른 행을 모두 빼면 고를 수 있어요",
+    pickedIn: (group: string) => `${group} 안에서 고르는 중`,
+    pickClear: "고르기 취소",
+    toItems: (n: number) => (n ? `품목사항으로 ▶ (${n}개)` : "품목사항으로 ▶"),
     groupCol: "신고건",
     group: (n: number) => `신고건 ${n}`,
     noGroup: "신고건 없음",
@@ -169,6 +177,13 @@ export const JUDGE = {
     unchanged: (title: string) => `드라이브 시트: 바뀐 것 없음 · ${title}`,
     pasting: (n: number) => `붙여 넣는 중… (${n}칸)`,
     pasted: (n: number, skipped: number) => `${n}칸 붙여 넣음${skipped ? ` · 고칠 수 없는 칸 ${skipped}개는 건너뜀` : ""}`,
+  },
+  itemsPage: {
+    title: "품목사항",
+    sub: "검역이력에서 체크한 같은 신고건 행을 유니패스 품목사항 양식 순서로 보여 줍니다. 칸을 끌어 고르고 Ctrl+C로 여러 행을 한 번에 복사하세요.",
+    back: "← 검역이력으로 돌아가 다시 고르기",
+    empty: "고른 행이 없습니다. 검역이력에서 같은 신고건 행을 체크하고 [품목사항으로 ▶]를 누르세요.",
+    picked: (n: number) => `고른 행 ${n}개`,
   },
   itemSheetPage: {
     moved: "품목사항은 '4. 재질·실적 판단 › 품목사항 내려받기'로 옮겼습니다. 이동 중…",
@@ -241,7 +256,7 @@ export const JUDGE = {
     basis: "근거",
     candidates: "후보",
     noCandidates: "고를 후보가 없습니다 — 확인 필요로 둡니다",
-    directInTab5: "맞는 후보가 없으면 그대로 두세요(확인 필요). 직접 고쳐 쓰기는 왼쪽 '품목사항 내려받기'의 최종 확인에서 합니다.",
+    direct: "직접 입력",
     apply: "이 값으로",
     noEvidence: "근거 없음 — 확인 필요",
     expired: "만료",
