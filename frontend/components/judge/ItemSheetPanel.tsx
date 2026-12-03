@@ -1,6 +1,6 @@
 "use client";
 // 신고건 하나의 '수입신고서 입력용' 품목사항 — 검역이력 표에서 신고건의 [품목사항]을 누르면 표 위에 펼침(12/02 기업 피드백 B안).
-// 위: 공통사항(모선·제조업소 코드·재질·실적번호·반입일) 칸을 누르면 복사. 아래: 유니패스 품목사항 15칸 순서 표.
+// 위: 공통사항(제조업소 코드·재질·실적번호·반입일, 모선은 12/03 뺌) 칸을 누르면 복사. 아래: 유니패스 품목사항 15칸 순서 표.
 // 표는 엑셀처럼 — 칸 고르기·방향키·Tab·Enter 이동, Shift 범위, Ctrl+C 복사, F2·더블클릭·바로 입력으로 수정(제품명·한글명·수량·순중량만).
 // 고친 값은 검역이력 같은 칸의 확정 값(final_value)이 된다 → 검역이력 표·엑셀·드라이브 시트에 같은 값. 담당: LSY
 import { useCallback, useEffect, useState } from "react";
@@ -166,7 +166,6 @@ export function ItemSheetPanel({
             <CopyChip label={P.factory} value={k.factory_code} />
             <CopyChip label={P.records} value={data.record_nos.join(", ")} />
             <CopyChip label={P.material} value={k.material} />
-            <CopyChip label={P.vessel} value={k.vessel_key} />
             <CopyChip label={P.arrival} value={data.arrival_date ? fmtDate(data.arrival_date) : ""} />
           </div>
           {data.missing_record_rows.length > 0 && (
