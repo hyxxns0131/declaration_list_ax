@@ -21,6 +21,7 @@ from app.a3_judge.record_pick.multi_record import choose_split
 from app.a3_judge.record_pick.rank import choose_record, expiry_warning
 from app.a3_judge.rule_check.maker_rule import check_maker
 from app.a3_judge.rule_check.material_rule import check_material
+from app.a3_judge.rule_check.photo_rule import PHOTO_TYPES, check_photo
 from app.a3_judge.rule_check.record_rule import check_record
 from app.a3_judge.spare_parts.model_change import TAG_MODEL_CHANGE, apply_model_change
 from app.a3_judge.spec_class.classify import judge_spec
@@ -44,6 +45,8 @@ TAG_MAKER = "제조사"
 TAG_SPEC = "재질 구분"
 TAG_MATERIAL_RULE = "재질 규칙"
 TAG_RECORD_RULE = "실적 규칙"
+TAG_PHOTO = "현품 사진"
+TAG_COLOR_PHOTO = "색상 사진"
 TAG_MAKER_RULE = "제조사 규칙"
 
 
@@ -367,6 +370,21 @@ def _rule_check(row: HistoryRow, ctx: JudgeContext, address: str) -> None:
     row.set_note(TAG_RECORD_RULE, " / ".join(rec_problems) or None)
 
 
+def _photo_check(row: HistoryRow, ctx: JudgeContext) -> None:
+    """화주 설정의 현품 사진 받는 방식·색상 사진 필수 제품 → 비고 안내(rule_check/photo_rule.py, 12/03)."""
+    got = check_photo(
+        mode=str(ctx.rule("photo_submission_mode", "") or ""),
+        has_photo=any(d.doc_type in PHOTO_TYPES for d in ctx.docs_for(row)),
+        color_required=bool(ctx.rule("photo_color_required", False)),
+        color_products=str(ctx.rule("photo_color_products", "") or ""),
+        model=row.model,
+        name_ko=row.text(C_NAME_KO),
+        name_en=row.text(C_NAME_EN),
+    )
+    row.set_note(TAG_PHOTO, got["사진"])
+    row.set_note(TAG_COLOR_PHOTO, got["색상 사진"])
+
+
 def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, dict]:
     if row.locked:
         return row, {"locked": True}
@@ -420,6 +438,7 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
     record_detail = _record(row, past, ctx, maker_detail.get("address", ""))
     _rule_check(row, ctx, maker_detail.get("address", ""))
     _label_check(row, ctx)
+    _photo_check(row, ctx)
     row.refresh_status()
     detail = {
         "material": {

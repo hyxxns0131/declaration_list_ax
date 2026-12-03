@@ -57,6 +57,7 @@ export const JUDGE = {
     noCandidates: "후보 없음",
     docsTitle: "모델 자료(드라이브)",
     docsCount: (n: number) => `파일 ${n}개`,
+    docsPerDecl: "이 화주는 신고건마다 현품 사진을 새로 받습니다(기업 설정). 아래 폴더 자료는 예전 사진이라 참고만 하고, 이번 사진은 탭 3 서류 올리기로 받으세요.",
     docsRecord: "실적번호 폴더입니다. 다른 모델 자료가 섞여 있을 수 있어요 — 이 모델 자료를 골라 두면 다음부터 맨 위에 보이고 라벨 읽기도 그 파일만 읽습니다.",
     docsPick: "이 모델 자료",
     docsPicked: "이 모델 자료 ✓",

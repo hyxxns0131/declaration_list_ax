@@ -94,5 +94,6 @@ export interface ModelDocs {
   reason: string;
   path: string;
   basis?: "model" | "record"; // 모델명 폴더 / 실적번호 폴더(B사, 12/02)
+  photo_mode?: string; // 화주 설정 현품 사진 받는 방식: reuse | per_declaration (12/03)
   files: ModelDocFile[];
 }

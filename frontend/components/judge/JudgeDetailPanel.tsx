@@ -64,6 +64,7 @@ function ModelDocsList({ rowId }: { rowId: string }) {
         <Modal title={D.docsTitle} onClose={() => setOpen(false)} width={560}>
           <div style={{ color: colors.muted, wordBreak: "break-all" }}>{docs.path}</div>
           <div style={{ color: colors.muted }}>{D.docsPrivate}</div>
+          {docs.photo_mode === "per_declaration" && <div style={{ color: colors.needCheck, fontSize: font.sm }}>{D.docsPerDecl}</div>}
           {docs.basis === "record" && <div style={{ color: colors.needCheck, fontSize: font.sm }}>{D.docsRecord}</div>}
           <ul style={list}>
             {docs.files.map((f) => (

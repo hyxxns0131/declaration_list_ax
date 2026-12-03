@@ -31,6 +31,7 @@ from app.a3_judge.item_sheet import bulk as item_bulk
 from app.a3_judge.item_sheet import service as item_sheet
 from app.a3_judge.model_docs import service as model_docs
 from app.a3_judge.pipeline.service import judge_detail
+from app.a4_settings.engine.service import get_rules
 from app.core.errors import AppError
 from app.core.schema.declaration import Declaration
 from app.core.schema.history import C_NAME_EN, C_RECORD
@@ -250,9 +251,12 @@ def row_model_docs(row_id: str) -> dict:
     row = work_db.get_row(row_id)
     if not row:
         raise AppError("not_found", "행이 없습니다.", 404)
-    return model_docs.find_model_docs(
+    out = model_docs.find_model_docs(
         row.shipper_id, row.model, row.text(C_RECORD), row.text(C_NAME_EN)
     )
+    # 화주 설정의 현품 사진 받는 방식(JUJ, 읽기만) — 'per_declaration'이면 폴더 자료는 예전 사진(참고)이라고 화면에 알림(12/03)
+    out["photo_mode"] = str(getattr(get_rules(row.shipper_id), "photo_submission_mode", "") or "")
+    return out
 
 
 class DocPickIn(BaseModel):
