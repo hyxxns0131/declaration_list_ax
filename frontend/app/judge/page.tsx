@@ -5,7 +5,6 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 
 import { AppliedRules } from "@/components/judge/AppliedRules";
 import { DeclarationRowsTable } from "@/components/judge/DeclarationRowsTable";
-import { JudgeDetailPanel } from "@/components/judge/JudgeDetailPanel";
 import { RowFilter, emptyFilter, needsCheck, passes } from "@/components/judge/RowFilter";
 import type { RowFilterState } from "@/components/judge/RowFilter";
 import { scheduleHistorySync } from "@/components/judge/historySync";
@@ -61,7 +60,6 @@ export default function JudgePage() {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [evidence, setEvidence] = useState<{ row: HistoryRow; column: string } | null>(null);
-  const [active, setActive] = useState<HistoryRow | null>(null);
   // 행이 많을 때(화주당 100~400행) 기본은 '확인할 것만'·승인 안 된 것만(12/01)
   // 12/03 회의: 판단·수정에도 검역이력의 모든 행(승인 안 된 것), 칸은 검역이력 시트 순서
   const [filter, setFilter] = useState<RowFilterState>(emptyFilter("active"));
@@ -107,7 +105,6 @@ export default function JudgePage() {
     setDecls(null);
     setOpen(new Set());
     opened.current = false;
-    setActive(null);
     if (!shipperId) return;
     rememberShipper(shipperId);
     // 버튼 줄이기(12/01): [다시 판단]·[신고건 다시 계산]을 없애고 탭을 열 때 자동으로(확정 값·승인 행·수동 신고건은 그대로)
@@ -251,8 +248,7 @@ export default function JudgePage() {
                       <td colSpan={7} style={{ padding: `${space.xs}px ${space.lg}px ${space.md}px` }}>
                         <DeclarationRowsTable
                           rows={d.row_ids.map((id) => byId.get(id)).filter((r): r is HistoryRow => !!r)}
-                          activeId={active?.row_id ?? null}
-                          onOpen={(row) => setActive(active?.row_id === row.row_id ? null : row)}
+                          activeId={null}
                           onEdit={(row, column) => setEvidence({ row, column })}
                           attention={attention}
                           decl={{ factoryCode: d.key.factory_code, material: d.key.material, recordNos: d.record_nos }}
@@ -276,7 +272,6 @@ export default function JudgePage() {
         </Card>
       )}
 
-      {active && <JudgeDetailPanel row={active} onClose={() => setActive(null)} />}
 
       {evidence && (
         <JudgeEvidence

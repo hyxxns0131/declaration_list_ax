@@ -38,7 +38,8 @@ export function DeclarationRowsTable({
 }: {
   rows: HistoryRow[];
   activeId: string | null;
-  onOpen: (row: HistoryRow) => void;
+  /** 없으면 제품명은 글자만(12/03: 아래 상세 패널 없앰 — 근거는 칸의 [근거] 창에서) */
+  onOpen?: (row: HistoryRow) => void;
   onEdit: (row: HistoryRow, column: string) => void;
   attention: (row: HistoryRow) => string;
   /** 이 행들이 속한 신고건의 묶음 값. 같은 값은 흐리게, 다를 때만 진하게(12/01 B안) */
@@ -111,7 +112,12 @@ export function DeclarationRowsTable({
                         cursor: "cell",
                       }}
                     >
-                      {column === MODEL_COLUMN ? (
+                      {column === MODEL_COLUMN && !onOpen ? (
+                        <>
+                          <span style={{ fontWeight: 700, whiteSpace: "nowrap" }}>{value}</span>
+                          {row.is_part && <Badge>{P.part}</Badge>}
+                        </>
+                      ) : column === MODEL_COLUMN && onOpen ? (
                         <>
                           <button
                             type="button"
