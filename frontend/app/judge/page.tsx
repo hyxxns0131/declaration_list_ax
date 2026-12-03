@@ -19,7 +19,7 @@ import { ShipperSelect } from "@/components/ui/ShipperSelect";
 import { EmptyState, ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { shippers as getShippers } from "@/lib/api/core";
-import { getHistory } from "@/lib/api/history";
+import { getColumns, getHistory } from "@/lib/api/history";
 import { getDeclarations, rejudgeShipper } from "@/lib/api/judge";
 import { fmtDate, shown } from "@/lib/format";
 import { T } from "@/lib/text/common";
@@ -63,7 +63,20 @@ export default function JudgePage() {
   const [evidence, setEvidence] = useState<{ row: HistoryRow; column: string } | null>(null);
   const [active, setActive] = useState<HistoryRow | null>(null);
   // 행이 많을 때(화주당 100~400행) 기본은 '확인할 것만'·승인 안 된 것만(12/01)
-  const [filter, setFilter] = useState<RowFilterState>(emptyFilter("check"));
+  // 12/03 회의: 판단·수정에도 검역이력의 모든 행(승인 안 된 것), 칸은 검역이력 시트 순서
+  const [filter, setFilter] = useState<RowFilterState>(emptyFilter("active"));
+  const [cols, setCols] = useState<string[]>([]);
+  useEffect(() => {
+    if (!shipperId) return;
+    getColumns(shipperId)
+      .then((c) => {
+        const show = c.columns.filter((x) => !c.hidden.includes(x));
+        const i = show.findIndex((x) => x.startsWith("재질 ("));
+        if (i >= 0 && !show.includes(c.color_column)) show.splice(i + 1, 0, c.color_column);
+        setCols(show);
+      })
+      .catch(() => setCols([]));
+  }, [shipperId]);
 
   useEffect(() => {
     getShippers()
@@ -243,6 +256,7 @@ export default function JudgePage() {
                           onEdit={(row, column) => setEvidence({ row, column })}
                           attention={attention}
                           decl={{ factoryCode: d.key.factory_code, material: d.key.material, recordNos: d.record_nos }}
+                          columns={cols}
                         />
                         {d.row_ids.some((id) => !byId.get(id)) && (
                           <div style={{ color: colors.muted, fontSize: font.sm }}>{P.rowMissing}</div>

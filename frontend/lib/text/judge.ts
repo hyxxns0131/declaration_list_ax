@@ -2,7 +2,7 @@
 export const JUDGE = {
   // 탭 4 화면 (DESIGN 5장 맨 앞)
   page: {
-    title: "신고건 묶음",
+    title: "판단·수정",
     sub: "동일 모선·제조업소·재질로 묶은 신고건입니다. 묶음을 펼쳐 행별 재질·실적·제조사를 봅니다.",
     rejudged: (n: number) => `기업 설정으로 ${n}행을 다시 판단했습니다 (확정 값 유지)`,
     empty: "신고건이 없습니다. 탭 3(검역 리스트)에서 서류를 올리면 묶음이 만들어집니다.",
@@ -72,6 +72,8 @@ export const JUDGE = {
       button: "라벨",
       buttonHint: "이 모델 현품 라벨에서 재질 표기 읽기(참고용 — 재질 칸은 누를 때만 바뀜)",
       modalTitle: (model: string) => `라벨 읽기 — ${model || "모델 코드 없음"}`,
+      open: "라벨 읽기 ▶",
+      back: "← 뒤로",
       read: "라벨 읽기",
       reread: "다시 읽기",
       reading: "읽는 중… (10~30초)",

@@ -96,18 +96,20 @@ function ModelDocsList({ rowId }: { rowId: string }) {
   );
 }
 
-function MaterialCards({
+export function MaterialCards({
   detail,
   rowId,
   model,
   shipperId,
   onChanged,
+  onOpenLabel,
 }: {
   detail: JudgeDetail;
   rowId: string;
   model: string;
   shipperId: string;
   onChanged: () => void;
+  onOpenLabel?: () => void; // 있으면 라벨 읽기를 칸 안에 펼치지 않고 버튼만(근거 창 안 다음 쪽, 12/03)
 }) {
   const ev = detail.material?.evidence ?? [];
   const order = detail.material?.order?.length ? detail.material.order : DEFAULT_ORDER;
@@ -161,7 +163,14 @@ function MaterialCards({
               )}
               {src === "PHOTO" && <p style={{ margin: `${space.xs}px 0 0`, color: colors.muted }}>{D.photoNote}</p>}
               {src === "PHOTO" && <ModelDocsList rowId={rowId} />}
-              {src === "PHOTO" && <LabelReadBox rowId={rowId} model={model} shipperId={shipperId} onChanged={onChanged} />}
+              {src === "PHOTO" &&
+                (onOpenLabel ? (
+                  <Button small onClick={onOpenLabel}>
+                    {D.label.open}
+                  </Button>
+                ) : (
+                  <LabelReadBox rowId={rowId} model={model} shipperId={shipperId} onChanged={onChanged} />
+                ))}
             </section>
           );
         })}
@@ -175,7 +184,7 @@ function MaterialCards({
   );
 }
 
-function FactoryCard({ detail }: { detail: JudgeDetail }) {
+export function FactoryCard({ detail }: { detail: JudgeDetail }) {
   const m = detail.maker;
   return (
     <section style={box}>
@@ -234,7 +243,7 @@ function RecordLine({ c }: { c: RecordCandidate }) {
   );
 }
 
-function RecordCard({ detail }: { detail: JudgeDetail }) {
+export function RecordCard({ detail }: { detail: JudgeDetail }) {
   const r = detail.record;
   // 선택된 실적을 맨 위에, 제외된 실적은 접어서 아래에(이유 확인용, 11/30 LSY 요청)
   const all = r?.candidates ?? [];

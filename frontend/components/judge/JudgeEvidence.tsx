@@ -3,6 +3,12 @@
 // 근거 확인 + 후보 고르기 + 직접 입력(12/03 다시 살림, 판단·수정 화면)
 import { useEffect, useState } from "react";
 
+import {
+  FactoryCard,
+  MaterialCards,
+  RecordCard,
+} from "@/components/judge/JudgeDetailPanel";
+import { LabelReadBox } from "@/components/judge/LabelReadBox";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { ErrorLine, Skeleton } from "@/components/ui/StateBox";
@@ -23,7 +29,9 @@ export const JUDGE_COLUMNS = {
 type Kind = keyof typeof JUDGE_COLUMNS;
 
 export function kindOf(column: string): Kind | null {
-  const hit = (Object.keys(JUDGE_COLUMNS) as Kind[]).find((k) => JUDGE_COLUMNS[k] === column);
+  const hit = (Object.keys(JUDGE_COLUMNS) as Kind[]).find(
+    (k) => JUDGE_COLUMNS[k] === column,
+  );
   return hit ?? null;
 }
 
@@ -36,13 +44,20 @@ interface Option {
 }
 
 function options(kind: Kind, d: JudgeDetail, row: HistoryRow): Option[] {
-  if (kind === "material") return (d.material?.candidates ?? []).map((v) => ({ value: v, label: v }));
+  if (kind === "material")
+    return (d.material?.candidates ?? []).map((v) => ({ value: v, label: v }));
   if (kind === "maker") {
-    const name = String(shown(row.cells[JUDGE_COLUMNS.maker]) ?? "").replace(/\s*\([^)]*\)\s*$/, "");
+    const name = String(shown(row.cells[JUDGE_COLUMNS.maker]) ?? "").replace(
+      /\s*\([^)]*\)\s*$/,
+      "",
+    );
     return (d.maker?.candidates ?? []).map((c) => ({
       value: `${name || c.name || ""} (${c.code})`.trim(),
       label: `${c.code}: ${c.address}`,
-      note: typeof c.score === "number" ? JUDGE.evidence.score(c.score, d.maker?.rule?.min_score) : c.status,
+      note:
+        typeof c.score === "number"
+          ? JUDGE.evidence.score(c.score, d.maker?.rule?.min_score)
+          : c.status,
     }));
   }
   return (d.record?.candidates ?? []).map((c) => ({
@@ -77,6 +92,8 @@ export function JudgeEvidence({
   const [choice, setChoice] = useState<string>("");
   const [direct, setDirect] = useState("");
   const [busy, setBusy] = useState(false);
+  const [page, setPage] = useState<"main" | "label">("main"); // 라벨 읽기 = 창 안 다음 쪽(12/03)
+  const reload = () => getJudge(row.row_id).then(setDetail).catch(setError);
   const cell = row.cells[column];
   const current = String(shown(cell) ?? "");
 
@@ -108,79 +125,149 @@ export function JudgeEvidence({
     <Modal
       title={JUDGE.evidence.title(column.split(" (")[0], name)}
       onClose={onClose}
-      width={620}
+      width={980}
       footer={
         <>
           <Button onClick={onClose}>닫기</Button>
-          <Button variant="primary" disabled={busy || row.status === "승인" || !choice || choice === current || (choice === DIRECT && !direct.trim())} onClick={apply}>
+          <Button
+            variant="primary"
+            disabled={
+              busy ||
+              row.status === "승인" ||
+              !choice ||
+              choice === current ||
+              (choice === DIRECT && !direct.trim())
+            }
+            onClick={apply}
+          >
             {JUDGE.evidence.apply}
           </Button>
         </>
       }
     >
-      <h4 style={{ margin: 0 }}>{JUDGE.evidence.basis}</h4>
-      {evidence.length === 0 ? (
-        <p style={{ color: colors.needCheck }}>? {JUDGE.evidence.noEvidence}</p>
+      {page === "label" ? (
+        <div style={{ display: "grid", gap: space.sm }}>
+          <div>
+            <Button small onClick={() => setPage("main")}>
+              {JUDGE.detail.label.back}
+            </Button>
+          </div>
+          <LabelReadBox
+            rowId={row.row_id}
+            model={row.model}
+            shipperId={row.shipper_id}
+            onChanged={() => {
+              void reload();
+              onChanged();
+            }}
+          />
+        </div>
       ) : (
-        <ol style={{ paddingLeft: space.lg, fontSize: font.md }}>
-          {evidence.map((e, i) => (
-            <li key={`${e.ref}-${i}`}>
-              <strong>{JUDGE.sources[e.source] ?? e.source}</strong> {e.note}
-            </li>
-          ))}
-        </ol>
-      )}
-      {cell?.memo && <p style={{ color: colors.needCheck, fontSize: font.sm }}>? {cell.memo}</p>}
-      {kind === "maker" && detail?.maker && (
-        <div style={{ fontSize: font.sm, color: colors.muted }}>
-          <div>{JUDGE.evidence.docAddress(detail.maker.address)}</div>
-          {detail.maker.rule && (
-            <div style={{ margin: "4px 0", padding: "6px 8px", background: colors.bgSubtle, borderRadius: 6, color: colors.text }}>
-              <div>{JUDGE.evidence.makerRule(detail.maker.rule.min_score, detail.maker.rule.min_gap)}</div>
-              <div>{JUDGE.evidence.makerPast(detail.maker.rule.prefer_past)}</div>
+        <>
+          {/* 근거: 칸 종류에 맞는 판단 근거 카드(12/03 회의 — 재질 4장·제조업소·정밀검사 실적) */}
+          {detail && kind === "material" && (
+            <MaterialCards
+              detail={detail}
+              rowId={row.row_id}
+              model={row.model}
+              shipperId={row.shipper_id}
+              onChanged={() => void reload()}
+              onOpenLabel={() => setPage("label")}
+            />
+          )}
+          {detail && kind === "maker" && <FactoryCard detail={detail} />}
+          {detail && kind === "record" && <RecordCard detail={detail} />}
+          {/* 카드가 근거를 다 보여 주므로, 판단 정보를 못 받았을 때만 칸 근거 목록 */}
+          {!detail && (
+            <>
+              <h4 style={{ marginBottom: 0 }}>{JUDGE.evidence.basis}</h4>
+              {evidence.length === 0 ? (
+                <p style={{ color: colors.needCheck }}>
+                  ? {JUDGE.evidence.noEvidence}
+                </p>
+              ) : (
+                <ol style={{ paddingLeft: space.lg, fontSize: font.md }}>
+                  {evidence.map((e, i) => (
+                    <li key={`${e.ref}-${i}`}>
+                      <strong>{JUDGE.sources[e.source] ?? e.source}</strong>{" "}
+                      {e.note}
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </>
+          )}
+          {cell?.memo && (
+            <p style={{ color: colors.needCheck, fontSize: font.sm }}>
+              ? {cell.memo}
+            </p>
+          )}
+
+          <h4 style={{ marginBottom: space.xs }}>
+            {JUDGE.evidence.candidates}
+          </h4>
+          {error !== null && <ErrorLine error={error} />}
+          {!detail && error === null && <Skeleton lines={3} />}
+          {detail && (
+            <div role="radiogroup" style={{ display: "grid", gap: space.xs }}>
+              {opts.map((o) => (
+                <label
+                  key={o.value + o.label}
+                  style={{
+                    display: "flex",
+                    gap: space.sm,
+                    alignItems: "baseline",
+                    color: o.disabled ? colors.expired : colors.text,
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="cand"
+                    disabled={o.disabled}
+                    checked={choice === o.value}
+                    onChange={() => setChoice(o.value)}
+                  />
+                  <span
+                    style={{
+                      textDecoration: o.strike ? "line-through" : "none",
+                    }}
+                  >
+                    {o.label}
+                  </span>
+                  {o.note && (
+                    <span style={{ fontSize: font.sm, color: colors.muted }}>
+                      {o.note}
+                    </span>
+                  )}
+                </label>
+              ))}
+              {opts.length === 0 && (
+                <p style={{ margin: 0, color: colors.needCheck }}>
+                  ? {JUDGE.evidence.noCandidates}
+                </p>
+              )}
+              {/* 12/03 다시 살림: 판단·수정에서도 직접 입력(맞는 후보가 없을 때) */}
+              <label
+                style={{ display: "flex", gap: space.sm, alignItems: "center" }}
+              >
+                <input
+                  type="radio"
+                  name="cand"
+                  checked={choice === DIRECT}
+                  onChange={() => setChoice(DIRECT)}
+                />
+                {JUDGE.evidence.direct}
+                <input
+                  value={direct}
+                  aria-label={JUDGE.evidence.direct}
+                  onFocus={() => setChoice(DIRECT)}
+                  onChange={(e) => setDirect(e.target.value)}
+                  style={{ flex: 1, padding: space.xs }}
+                />
+              </label>
             </div>
           )}
-          {detail.maker.notes.map((n) => (
-            <div key={n}>· {n}</div>
-          ))}
-        </div>
-      )}
-
-      <h4 style={{ marginBottom: space.xs }}>{JUDGE.evidence.candidates}</h4>
-      {error !== null && <ErrorLine error={error} />}
-      {!detail && error === null && <Skeleton lines={3} />}
-      {detail && (
-        <div role="radiogroup" style={{ display: "grid", gap: space.xs }}>
-          {opts.map((o) => (
-            <label
-              key={o.value + o.label}
-              style={{ display: "flex", gap: space.sm, alignItems: "baseline", color: o.disabled ? colors.expired : colors.text }}
-            >
-              <input
-                type="radio"
-                name="cand"
-                disabled={o.disabled}
-                checked={choice === o.value}
-                onChange={() => setChoice(o.value)}
-              />
-              <span style={{ textDecoration: o.strike ? "line-through" : "none" }}>{o.label}</span>
-              {o.note && <span style={{ fontSize: font.sm, color: colors.muted }}>{o.note}</span>}
-            </label>
-          ))}
-          {opts.length === 0 && <p style={{ margin: 0, color: colors.needCheck }}>? {JUDGE.evidence.noCandidates}</p>}
-          {/* 12/03 다시 살림: 판단·수정에서도 직접 입력(맞는 후보가 없을 때) */}
-          <label style={{ display: "flex", gap: space.sm, alignItems: "center" }}>
-            <input type="radio" name="cand" checked={choice === DIRECT} onChange={() => setChoice(DIRECT)} />
-            {JUDGE.evidence.direct}
-            <input
-              value={direct}
-              aria-label={JUDGE.evidence.direct}
-              onFocus={() => setChoice(DIRECT)}
-              onChange={(e) => setDirect(e.target.value)}
-              style={{ flex: 1, padding: space.xs }}
-            />
-          </label>
-        </div>
+        </>
       )}
     </Modal>
   );
