@@ -73,6 +73,19 @@ export const SETTINGS = {
     button: "화주관리",
     title: "화주관리 — 화주 선택·추가·삭제와 규칙 설정",
   },
+  // 왼쪽 사이드바 화주 세로 목록(12/03): 이름 = 작업 화주 바꾸기, ⚙ = 그 화주 설정 팝업(작업 화주는 그대로)
+  sidebar: {
+    title: "화주",
+    current: "작업 중",
+    none: "작업 화주를 고르세요",
+    empty: "등록된 화주가 없습니다.",
+    loadError: "화주 목록을 불러오지 못했습니다.",
+    pickTitle: (name: string) => `${name}을(를) 작업 화주로`,
+    settings: "⚙ 화주설정",
+    settingsAria: (name: string) => `${name} 화주설정 열기`,
+    settingsTitle: (name: string) => `${name} — 화주설정`,
+    add: "＋ 화주 추가",
+  },
   // 화주를 고르면 자기 가명 폴더(예: A기업)를 자동으로 찾아 연결·표시(12/02). 고르기·연결 버튼 없음, 폴더 ID는 서버에만
   drive: {
     loading: "접수 폴더를 찾는 중…",
