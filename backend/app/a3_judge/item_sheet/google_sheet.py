@@ -23,7 +23,7 @@ from app.a3_judge.item_sheet.bulk import _declarations, _problems
 from app.a4_settings.engine.service import get_rules
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.core.storage import google_auth
+from app.core.storage import drive, google_auth
 
 DRIVE_FILES = "https://www.googleapis.com/drive/v3/files"
 SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets"
@@ -89,7 +89,7 @@ def sheet_title(shipper_id: str, number: int, on: date | None = None) -> str:
 
 def _call(method: str, url: str, headers: dict[str, str], **kw) -> dict:
     try:
-        r = httpx.request(method, url, headers=headers, timeout=30, **kw)
+        r = drive.google_request(method, url, split=False, headers=headers, timeout=30, **kw)  # 한도면 재시도(12/03)
     except httpx.HTTPError as e:
         raise AppError(
             "google_unreachable", f"구글에 접속하지 못했습니다: {type(e).__name__}", 502
