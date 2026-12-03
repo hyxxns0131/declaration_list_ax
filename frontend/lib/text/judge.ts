@@ -149,6 +149,7 @@ export const JUDGE = {
     title: "최종 확인",
     sub: "검역이력 행 전체입니다. 고친 값은 담당자 확정 값으로 저장되고, 몇 초 뒤 결과물 드라이브의 검역이력 시트에 자동 반영됩니다.",
     label: "검역이력 최종 수정 표",
+    rowIssues: (cols: string[]) => `확인할 칸: ${cols.join(", ")}`,
     groupCol: "신고건",
     group: (n: number) => `신고건 ${n}`,
     noGroup: "신고건 없음",

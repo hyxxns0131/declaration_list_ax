@@ -96,6 +96,16 @@ type RowProps = {
 
 const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, onItems, itemsOpen }: RowProps) {
   const lock = locked(line.row);
+  // 확인할 칸 이름 — 가로로 넘기기 전에도 보이게 맨 앞(신고건 칸)에 ⚠ 표시(피드백 11월 '첫 열에 느낌표', 12/03)
+  const issues = columns.filter((col) => {
+    const f = line.row.cells[col];
+    return !!f && CHECK.has(f.flag) && f.final_value == null;
+  });
+  const warn = issues.length > 0 && (
+    <span title={F.rowIssues(issues)} aria-label={F.rowIssues(issues)} style={{ color: colors.mismatch, fontWeight: 700 }}>
+      ⚠
+    </span>
+  );
   return (
     <tr style={{ borderTop: line.newGroup && r > 0 ? `3px solid ${colors.border}` : undefined, background: lock ? colors.bgSubtle : undefined }}>
       {line.vals.map((v, c) => {
@@ -157,11 +167,13 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                 style={{ width: "100%", minWidth: 120, font: "inherit", padding: 2 }}
               />
             ) : c === 0 && !line.newGroup ? (
-              ""
+              warn || ""
             ) : c === 0 && line.declId ? (
               // 신고건 첫 행: 이 신고건 품목사항 엑셀 바로 받기(안 되면 창에서 이유, 12/01 '신고건별 만들기' 카드 대신)
               <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                <span style={{ minWidth: 58 }}>{v}</span>
+                <span style={{ minWidth: 58 }}>
+                  {v} {warn}
+                </span>
                 <button
                   type="button"
                   onClick={() => onItems(line)}
