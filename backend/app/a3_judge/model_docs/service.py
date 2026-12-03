@@ -4,6 +4,9 @@
 - 화주 폴더 이름: '{화주ID}기업'(기존 도구 가명 규칙, 예 A기업)을 먼저, 없으면 '{화주ID}'.
   화주 설정에 드라이브 폴더 이름 칸이 생기면 그 값을 먼저 쓴다(JUJ·KHS 요청 예정).
 - 모델 폴더: 모델 코드가 정확히 같아야 한다(대소문자만 무시, RULES 11-2).
+- 모델 폴더가 없으면 **실적번호 폴더**(12/02 B사: 폴더 이름 = 실적접수번호 12자리)를 찾는다. 같은 폴더 안 파일 이름은
+  제각각이라(제품명·정밀(2).jpg, BOWL 4 SET.pdf 등) 이름으로 확정하지 않고, 영문 제품명과 낱말이 많이 겹치는
+  순서로 보여 준다. 담당자가 '이 모델 자료'로 고르면 기억한다(photo_memory, PC 안, 파일 id만). 빈 폴더도 있다.
 - 폴더를 새로 만들지 않는다(core drive.folder_path는 만들기 때문에 쓰지 않는다). 쓰기·이동·삭제 없음.
 - 사진·라벨만으로 재질을 정하지 않는다(AGENTS 7-9).
 - **원본 파일은 화면으로 보내지 않는다**(담당자 요청 11/30: 현품사진·라벨에 화주명·유추 정보가 있어
@@ -75,10 +78,30 @@ def shipper_folder_names(shipper_id: str) -> list[str]:
     return list(dict.fromkeys(n for n in names if n))
 
 
-def find_model_docs(shipper_id: str, model: str) -> dict:
-    """{ok, reason, path, files:[{id,name,kind}]}. 연결·폴더가 없으면 ok=False + 이유(판단은 계속)."""
-    out: dict = {"ok": False, "reason": "", "path": "", "files": []}
-    if not model:
+RECORD_RE = re.compile(r"\d{12}")
+
+
+def record_key(text: str) -> str:
+    """실적접수번호 칸 '202500000205 (2025.03.10)' → '202500000205'. 없으면 빈 문자열."""
+    m = RECORD_RE.search(text or "")
+    return m.group(0) if m else ""
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.split(r"[^0-9A-Za-z가-힣]+", (text or "").upper()) if len(w) > 1}
+
+
+def name_score(file_name: str, name_en: str) -> int:
+    """파일 이름과 영문 제품명이 겹치는 낱말 수(순서 정하기에만 씀, 확정에 안 씀)."""
+    return len(_words(re.sub(r"\.[A-Za-z0-9]+$", "", file_name)) & _words(name_en))
+
+
+def find_model_docs(shipper_id: str, model: str, record_no: str = "", name_en: str = "") -> dict:
+    """{ok, reason, path, basis, files:[{id,name,kind,score,chosen}]}. 연결·폴더가 없으면 ok=False + 이유(판단은 계속).
+    basis: 'model'(모델명 폴더) | 'record'(실적번호 폴더, B사)."""
+    out: dict = {"ok": False, "reason": "", "path": "", "basis": "model", "files": []}
+    rec = record_key(record_no)
+    if not model and not rec:
         out["reason"] = "모델 코드가 없어 모델 자료를 찾지 않음"
         return out
     st = drive.status()
@@ -99,18 +122,42 @@ def find_model_docs(shipper_id: str, model: str) -> dict:
         if not docs:
             out["reason"] = f"'{shipper['name']}/{MODEL_DOCS_DIR}' 폴더 없음"
             return out
+        kids = drive.list_children(docs["id"], h)
         hit = next(
             (
                 k
-                for k in drive.list_children(docs["id"], h)
-                if k.get("mimeType") == drive.FOLDER_MIME
+                for k in kids
+                if model
+                and k.get("mimeType") == drive.FOLDER_MIME
                 and same_model(str(k.get("name", "")), model)
             ),
             None,
         )
-        out["path"] = f"{shipper['name']}/{MODEL_DOCS_DIR}/{hit['name'] if hit else model}"
+        base = f"{shipper['name']}/{MODEL_DOCS_DIR}"
+        if not hit and rec:
+            # B사: 실적번호 폴더(자료 폴더 안, 없으면 화주 폴더 바로 아래)
+            def _rec_folder(items: list[dict]) -> dict | None:
+                return next(
+                    (
+                        k
+                        for k in items
+                        if k.get("mimeType") == drive.FOLDER_MIME
+                        and record_key(str(k.get("name", ""))) == rec
+                    ),
+                    None,
+                )
+
+            hit = _rec_folder(kids)
+            where = base
+            if not hit:  # 자료 폴더 안에 없을 때만 화주 폴더를 한 번 더 읽는다(API 호출 줄이기)
+                hit, where = _rec_folder(drive.list_children(shipper["id"], h)), shipper["name"]
+            if hit:
+                base, out["basis"] = where, "record"
+        out["path"] = f"{base}/{hit['name'] if hit else (model or rec)}"
         if not hit:
-            out["reason"] = "이 모델의 자료 폴더 없음"
+            out["reason"] = "이 모델의 자료 폴더 없음" + (
+                f"(실적번호 {rec} 폴더도 없음)" if rec else ""
+            )
             return out
         names = all_names()
         raw = drive.list_children(hit["id"], h)
@@ -120,9 +167,24 @@ def find_model_docs(shipper_id: str, model: str) -> dict:
                 "id": f["id"],
                 "name": mask_text(f["name"], names) if names else f["name"],
                 "kind": _kind(f),
+                "score": name_score(str(f.get("name", "")), name_en),
+                "chosen": False,
             }
             for f in raw
         ]
+        if out["basis"] == "record":
+            from app.a3_judge.model_docs import photo_memory
+
+            picked = photo_memory.recall(shipper_id, model)
+            for f in files:
+                f["chosen"] = f["id"] in picked
+            # 고른 것 → 낱말 많이 겹치는 것 → 나머지 순서
+            files.sort(key=lambda f: (not f["chosen"], -f["score"]))
+        if not raw:
+            out["reason"] = (
+                "실적번호 폴더가 비어 있음" if out["basis"] == "record" else "자료 폴더가 비어 있음"
+            )
+            return out
         originals = {f["id"]: f for f in raw}
     except httpx.HTTPError as e:
         out["reason"] = f"드라이브를 읽지 못함: {type(e).__name__}"

@@ -3,13 +3,19 @@
 // showReasons: 한 신고건이 아니라 막혔을 때 이유를 버튼 아래에 바로 보여 준다(시연 피드백 11/27)
 import { DownloadIcon } from "@/components/judge/DownloadIcon";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { fmtDate } from "@/lib/format";
-import { createItemGoogleSheet, createItemSheet, downloadItemSheet, previewItemSheet } from "@/lib/api/judge";
+import {
+  createItemGoogleSheet,
+  createItemSheet,
+  downloadItemSheet,
+  previewItemSheet,
+} from "@/lib/api/judge";
 import { HOME } from "@/lib/text/home";
 import { JUDGE } from "@/lib/text/judge";
 import type { ItemSheetPreview } from "@/lib/types/judge";
@@ -59,7 +65,11 @@ export function ItemSheetButton({
   }, [key, shipperId, lazy && open]);
 
   const disabled = !selectedRowIds.length || (check !== null && !check.ok);
-  const title = !selectedRowIds.length ? T.noneSelected : check && !check.ok ? `${T.notOne}\n${check.reasons.join("\n")}` : "";
+  const title = !selectedRowIds.length
+    ? T.noneSelected
+    : check && !check.ok
+      ? `${T.notOne}\n${check.reasons.join("\n")}`
+      : "";
 
   const make = async () => {
     setBusy(true);
@@ -72,11 +82,18 @@ export function ItemSheetButton({
       if (declarationId) {
         setSheet(JUDGE.itemSheetPage.sheetMaking);
         createItemGoogleSheet(shipperId, declarationId)
-          .then((g) => setSheet(g.ok ? JUDGE.itemSheetPage.googleDone(g.title ?? "") : JUDGE.itemSheetPage.googleFail(g.reason ?? "")))
+          .then((g) =>
+            setSheet(
+              g.ok
+                ? JUDGE.itemSheetPage.googleDone(g.title ?? "")
+                : JUDGE.itemSheetPage.googleFail(g.reason ?? ""),
+            ),
+          )
           .catch(() => setSheet(JUDGE.itemSheetPage.googleFail("")));
       }
     } catch (e) {
       setError(e);
+      setOpen(true); // 바로 받기에서 실패하면 창으로 이유를 보여 줌
     } finally {
       setBusy(false);
     }
@@ -84,109 +101,193 @@ export function ItemSheetButton({
 
   return (
     <>
-      <span title={title} style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-end", gap: space.xs }}>
+      <span
+        title={title}
+        style={{
+          display: "inline-flex",
+          flexDirection: "column",
+          alignItems: "flex-end",
+          gap: space.xs,
+        }}
+      >
         <Button
           variant="primary"
           small={compact}
-          style={compact ? { padding: 0, width: 26, height: 26, minWidth: 26, display: "inline-flex", alignItems: "center", justifyContent: "center", lineHeight: 1 } : undefined}
-          disabled={disabled}
-          aria-label={compact ? `${HOME.buttons.itemSheet} (${selectedRowIds.length})` : undefined}
-          title={compact ? `${HOME.buttons.itemSheet} (${selectedRowIds.length}행)` : undefined}
+          style={
+            compact
+              ? {
+                  padding: 0,
+                  width: 26,
+                  height: 26,
+                  minWidth: 26,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  lineHeight: 1,
+                }
+              : undefined
+          }
+          disabled={disabled || busy}
+          aria-label={
+            compact
+              ? `${HOME.buttons.itemSheet} (${selectedRowIds.length})`
+              : undefined
+          }
+          title={
+            compact
+              ? `${HOME.buttons.itemSheet} (${selectedRowIds.length}행)`
+              : undefined
+          }
           onClick={() => {
-            setOpen(true);
             setDone("");
             setError(null);
+            if (!lazy) {
+              setOpen(true);
+              return;
+            }
+            // 신고건 바로 받기(12/03): 먼저 검사 → 문제 없으면 창 없이 바로 만들고 내려받기, 문제 있을 때만 창에 이유
+            setBusy(true);
+            previewItemSheet(selectedRowIds)
+              .then(async (p) => {
+                setCheck(p);
+                if (!p.ok) {
+                  setOpen(true);
+                  return;
+                }
+                await make();
+              })
+              .catch((e) => {
+                setError(e);
+                setOpen(true);
+              })
+              .finally(() => setBusy(false));
           }}
         >
           {compact ? <DownloadIcon /> : HOME.buttons.itemSheet}
-          {!compact && selectedRowIds.length ? ` (${selectedRowIds.length})` : ""}
+          {!compact && selectedRowIds.length
+            ? ` (${selectedRowIds.length})`
+            : ""}
         </Button>
         {showReasons && check && !check.ok && (
-          <span role="status" style={{ color: colors.mismatch, fontSize: font.sm, textAlign: "right", maxWidth: 460 }}>
+          <span
+            role="status"
+            style={{
+              color: colors.mismatch,
+              fontSize: font.sm,
+              textAlign: "right",
+              maxWidth: 460,
+            }}
+          >
             {T.blocked} {check.reasons.join(" / ")}
           </span>
         )}
       </span>
-      {open && (
-        <Modal
-          title={T.title}
-          width={860}
-          onClose={() => setOpen(false)}
-          footer={
-            <>
-              <Button onClick={() => setOpen(false)}>{done ? "닫기" : "취소"}</Button>
-              <Button variant="primary" disabled={busy || !check?.ok} onClick={make}>
-                {busy ? T.making : error ? T.retry : T.make}
-              </Button>
-            </>
-          }
-        >
-          {!check && <Skeleton lines={3} />}
-          {check && !check.ok && (
-            <div role="alert" style={{ color: colors.mismatch }}>
-              ■ {T.notOne}
-              <ul>
-                {check.reasons.map((r) => (
-                  <li key={r}>{r}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {check?.ok && (
-            <>
-              <div style={{ fontSize: font.md, marginBottom: space.sm }}>
-                <div>{T.declaration(check.key.vessel_key, check.key.factory_code, check.key.material)}</div>
-                <div style={{ color: colors.muted }}>
-                  {check.arrival_date ? T.arrival(fmtDate(check.arrival_date), check.bl_count) : ""}
-                  {check.record_nos.length ? ` · ${T.records(check.record_nos.join(", "))}` : ""}
-                </div>
+      {open &&
+        createPortal(
+          <Modal
+            title={T.title}
+            width={860}
+            onClose={() => setOpen(false)}
+            footer={
+              <>
+                <Button onClick={() => setOpen(false)}>
+                  {done ? "닫기" : "취소"}
+                </Button>
+                <Button
+                  variant="primary"
+                  disabled={busy || !check?.ok}
+                  onClick={make}
+                >
+                  {busy ? T.making : error ? T.retry : T.make}
+                </Button>
+              </>
+            }
+          >
+            {!check && <Skeleton lines={3} />}
+            {check && !check.ok && (
+              <div role="alert" style={{ color: colors.mismatch }}>
+                ■ {T.notOne}
+                <ul>
+                  {check.reasons.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
               </div>
-              {!check.arrival_date && <Notice tone="warn">{T.noArrival}</Notice>}
-              {check.missing_record_rows.length > 0 && (
-                <Notice tone="warn">
-                  {T.noRecord} {check.missing_record_rows.join(", ")}
-                </Notice>
-              )}
-              <div style={{ overflowX: "auto" }}>
-                <table className="grid">
-                  <thead>
-                    <tr>
-                      {SHOW_COLS.map((i) => (
-                        <th key={i}>{check.headers[i]}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {check.rows.map((r, idx) => (
-                      <tr key={idx}>
+            )}
+            {check?.ok && (
+              <>
+                <div style={{ fontSize: font.md, marginBottom: space.sm }}>
+                  <div>
+                    {T.declaration(
+                      check.key.vessel_key,
+                      check.key.factory_code,
+                      check.key.material,
+                    )}
+                  </div>
+                  <div style={{ color: colors.muted }}>
+                    {check.arrival_date
+                      ? T.arrival(fmtDate(check.arrival_date), check.bl_count)
+                      : ""}
+                    {check.record_nos.length
+                      ? ` · ${T.records(check.record_nos.join(", "))}`
+                      : ""}
+                  </div>
+                </div>
+                {!check.arrival_date && (
+                  <Notice tone="warn">{T.noArrival}</Notice>
+                )}
+                {check.missing_record_rows.length > 0 && (
+                  <Notice tone="warn">
+                    {T.noRecord} {check.missing_record_rows.join(", ")}
+                  </Notice>
+                )}
+                <div style={{ overflowX: "auto" }}>
+                  <table className="grid">
+                    <thead>
+                      <tr>
                         {SHOW_COLS.map((i) => (
-                          <td key={i}>{r[i]}</td>
+                          <th key={i}>{check.headers[i]}</th>
                         ))}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {check.rows.map((r, idx) => (
+                        <tr key={idx}>
+                          {SHOW_COLS.map((i) => (
+                            <td key={i}>{r[i]}</td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p style={{ fontSize: font.sm, color: colors.muted }}>
+                  {T.note}
+                </p>
+                {check.warnings.length > 0 && (
+                  <details>
+                    <summary style={{ fontSize: font.sm }}>
+                      {T.warnings} ({check.warnings.length})
+                    </summary>
+                    <ul style={{ fontSize: font.sm }}>
+                      {check.warnings.map((w) => (
+                        <li key={w}>{w}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </>
+            )}
+            {error !== null && <ErrorLine error={error} onRetry={make} />}
+            {done && <Notice>{done}</Notice>}
+            {done && sheet && (
+              <div style={{ fontSize: font.sm, color: colors.muted }}>
+                {sheet}
               </div>
-              <p style={{ fontSize: font.sm, color: colors.muted }}>{T.note}</p>
-              {check.warnings.length > 0 && (
-                <details>
-                  <summary style={{ fontSize: font.sm }}>
-                    {T.warnings} ({check.warnings.length})
-                  </summary>
-                  <ul style={{ fontSize: font.sm }}>
-                    {check.warnings.map((w) => (
-                      <li key={w}>{w}</li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-            </>
-          )}
-          {error !== null && <ErrorLine error={error} onRetry={make} />}
-          {done && <Notice>{done}</Notice>}
-          {done && sheet && <div style={{ fontSize: font.sm, color: colors.muted }}>{sheet}</div>}
-        </Modal>
-      )}
+            )}
+          </Modal>,
+          document.body, // 표의 고정 칸 안에 갇히면 표 머리줄이 모달 위로 올라옴 → body로 뺌
+        )}
     </>
   );
 }

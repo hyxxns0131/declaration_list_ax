@@ -34,8 +34,6 @@ def preview(row_ids: list[str]) -> dict:
     shipper_id = rows[0].shipper_id
     settings = get_rules(shipper_id)
     reasons = check_one_declaration(rows, settings)
-    if len({r.shipper_id for r in rows}) > 1:
-        reasons.append("화주가 다른 행이 섞여 있습니다.")
     sheet = build_item_sheet(rows)
     key = row_key(rows[0], settings)
     arrivals = sorted({r.text(C_ARRIVAL) for r in rows if r.text(C_ARRIVAL)})
@@ -46,10 +44,12 @@ def preview(row_ids: list[str]) -> dict:
         "reasons": reasons,
         "headers": [h for h, _ in HEADERS],
         "rows": sheet.rows,
+        "row_ids": [r.row_id for r in rows],  # rows와 같은 순서(품목사항 칸 수정 → 그 행, 12/02)
         "warnings": sheet.warnings,
         "key": key.model_dump(),
         "arrival_date": arrivals[-1] if arrivals else None,
         "bl_count": len(bls),
+        "bl_nos": bls,  # 품목사항 공통정보 B/L번호(필수기재, UNIPASS 매뉴얼 2020.8 Ⅰ-2) — 공통사항 칩(12/03)
         "record_nos": records,
         "missing_record_rows": [
             f"{r.text(C_BL)} {r.model}".strip() for r in rows if not r.text(C_RECORD)

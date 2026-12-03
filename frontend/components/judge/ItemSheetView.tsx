@@ -27,7 +27,11 @@ const P = JUDGE.page;
 const I = JUDGE.itemSheetPage;
 const BASES: ItemGroupBasis[] = ["material", "factory", "product", "record"];
 
-export function ItemSheetView() {
+/**
+ * embedded: 다른 탭(12/03 PM 계획 '검역 신고 작성' ③ 검토 및 다운로드)에 끼울 때 — 페이지 제목·설명·지금 화주 글자를 빼고
+ * 버튼 줄만 보인다. 화주는 사이드바에서 고른 공용 값(useShipper)을 그대로 쓴다.
+ */
+export function ItemSheetView({ embedded = false }: { embedded?: boolean } = {}) {
   const { shipperId, shipperName, error: shipperError } = useShipper();
   const [decls, setDecls] = useState<Declaration[] | null>(null);
   const [basis, setBasis] = useState<ItemGroupBasis>("material");
@@ -111,14 +115,14 @@ export function ItemSheetView() {
 
   return (
     <div>
-      <PageHeader
-        title={I.title}
-        sub={I.sub}
-        actions={
+      {(() => {
+        const actions = (
           <>
-            <span style={{ fontSize: font.sm, color: colors.muted }}>
-              {T.shipperPick.current}: {shipperName}
-            </span>
+            {!embedded && (
+              <span style={{ fontSize: font.sm, color: colors.muted }}>
+                {T.shipperPick.current}: {shipperName}
+              </span>
+            )}
             <Button disabled={!shipperId || busy || !decls?.length} onClick={review} title={I.reviewHint}>
               <WithDownload>{I.review}</WithDownload>
             </Button>
@@ -126,8 +130,13 @@ export function ItemSheetView() {
               <WithDownload>{busy ? I.making : I.all}</WithDownload>
             </Button>
           </>
-        }
-      />
+        );
+        return embedded ? (
+          <div style={{ display: "flex", gap: space.xs, justifyContent: "flex-end", flexWrap: "wrap", marginBottom: space.sm }}>{actions}</div>
+        ) : (
+          <PageHeader title={I.title} sub={I.sub} actions={actions} />
+        );
+      })()}
       {(shipperError ?? error) !== null && <ErrorLine error={shipperError ?? error} onRetry={load} />}
 
       {/* 내려받은 결과는 한 줄로(12/01: 카드가 자리를 많이 차지함). 제외된 신고건이 있을 때만 이유 목록 */}

@@ -18,12 +18,12 @@ from datetime import date
 import httpx
 
 from app.a3_judge.item_sheet.alias_mask import alias_values
-from app.a3_judge.item_sheet.build import HEADERS, build_item_sheet
+from app.a3_judge.item_sheet.build import FORM_HEADERS, build_item_sheet
 from app.a3_judge.item_sheet.bulk import _declarations, _problems
 from app.a4_settings.engine.service import get_rules
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.core.storage import google_auth
+from app.core.storage import drive, google_auth
 
 DRIVE_FILES = "https://www.googleapis.com/drive/v3/files"
 SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets"
@@ -89,7 +89,7 @@ def sheet_title(shipper_id: str, number: int, on: date | None = None) -> str:
 
 def _call(method: str, url: str, headers: dict[str, str], **kw) -> dict:
     try:
-        r = httpx.request(method, url, headers=headers, timeout=30, **kw)
+        r = drive.google_request(method, url, split=False, headers=headers, timeout=30, **kw)  # 한도면 재시도(12/03)
     except httpx.HTTPError as e:
         raise AppError(
             "google_unreachable", f"구글에 접속하지 못했습니다: {type(e).__name__}", 502
@@ -125,7 +125,7 @@ def create_item_sheet(shipper_id: str, declaration_id: str) -> dict:
         return {"ok": False, "reason": "구글 로그인 필요(token.json 없음 또는 만료)."}
     title = sheet_title(shipper_id, number)
     # 화주명은 별칭(A사·B사)으로만(공유용 시트, 12/01). 유니패스용 신고 엑셀은 원래 값 그대로
-    values = alias_values([[name for name, _ in HEADERS], *build_item_sheet(rows).rows])
+    values = alias_values([list(FORM_HEADERS), *build_item_sheet(rows).rows])
     folder = shipper_folder(folder, shipper_id, h)
     sid, url = _reuse(declaration_id, folder, title, h)
     if sid:

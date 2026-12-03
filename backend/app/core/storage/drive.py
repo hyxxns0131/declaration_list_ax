@@ -10,6 +10,7 @@
 
 import json
 import mimetypes
+import time
 from pathlib import Path
 
 import httpx
@@ -22,6 +23,64 @@ UPLOAD = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&
 FOLDER_MIME = "application/vnd.google-apps.folder"
 # 공유 드라이브(팀 KITA 협업 폴더) 항목도 보이게 하는 조회 옵션
 ALL_DRIVES = {"supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}
+
+
+# ── 구글 API 한도 재시도(LSY 12/03, 기업 질문 12/02) ──
+# 구글은 분당·사용자별 호출 수를 제한한다(정확한 숫자는 Google Cloud 콘솔 → API → 할당량에서 확인 필요).
+# 한도(429, 403 rateLimitExceeded·userRateLimitExceeded)나 구글 쪽 일시 오류(500·502·503·504)·접속 끊김이면
+# 1초 → 2초 → 4초 → 8초 기다렸다 다시 시도한다(최대 4번). Retry-After가 오면 그 값(최대 30초)을 따른다.
+# 그래도 안 되면 마지막 응답/오류를 그대로 돌려줘 원래 오류 처리를 탄다(프로그램 값은 그대로, 시트만 늦게 반영).
+RETRY_DELAYS = (1.0, 2.0, 4.0, 8.0)
+RETRY_STATUS = {429, 500, 502, 503, 504}
+RATE_REASONS = ("rateLimitExceeded", "userRateLimitExceeded")
+_sleep = time.sleep  # 테스트에서 바꿔 끼움
+_calls: dict[str, int] = {}  # 날짜별 호출 수(사용량 확인용, 프로그램이 켜져 있는 동안만)
+
+
+def _should_retry(r: httpx.Response) -> bool:
+    status = getattr(r, "status_code", 200)
+    if status in RETRY_STATUS:
+        return True
+    if status == 403:
+        try:
+            errs = r.json().get("error", {}).get("errors", [])
+        except ValueError:
+            return False
+        return any(e.get("reason") in RATE_REASONS for e in errs if isinstance(e, dict))
+    return False
+
+
+def _wait(r: httpx.Response | None, i: int) -> float:
+    if r is not None:
+        ra = getattr(r, "headers", {}).get("retry-after", "")
+        if ra.strip().isdigit():
+            return min(float(ra), 30.0)
+    return RETRY_DELAYS[i]
+
+
+def google_request(method: str, url: str, split: bool = True, **kw) -> httpx.Response:
+    """httpx.request와 같지만 구글 한도·일시 오류면 기다렸다 다시 시도한다. 드라이브·시트 호출 공용."""
+    for i in range(len(RETRY_DELAYS) + 1):
+        day = time.strftime("%Y-%m-%d")
+        _calls[day] = _calls.get(day, 0) + 1
+        try:
+            # httpx.get/post/patch로 나눠 부름(기존 테스트가 그 함수를 바꿔 끼움)
+            fn = getattr(httpx, method.lower(), None) if split and method.upper() in ("GET", "POST", "PATCH") else None
+            r = fn(url, **kw) if fn else httpx.request(method, url, **kw)
+        except httpx.TransportError:
+            if i == len(RETRY_DELAYS):
+                raise
+            _sleep(_wait(None, i))
+            continue
+        if i == len(RETRY_DELAYS) or not _should_retry(r):
+            return r
+        _sleep(_wait(r, i))
+    raise AssertionError("unreachable")
+
+
+def call_counts() -> dict[str, int]:
+    """날짜별 구글 API 호출 수(재시도 포함). 하루 사용량을 숫자로 확인할 때."""
+    return dict(_calls)
 
 
 def status() -> dict:
@@ -49,8 +108,7 @@ def _find_or_create(name: str, parent: str, h: dict[str, str]) -> str:
     found = _find_either(name, parent, h)
     if found:
         return found
-    r = httpx.post(
-        API,
+    r = google_request("POST", API,
         params={"fields": "id", "supportsAllDrives": "true"},  # 연습용 드라이브가 공유 드라이브여도
         json={"name": practice_name(name), "mimeType": FOLDER_MIME, "parents": [parent]},
         headers=h,
@@ -109,7 +167,7 @@ def upload(local: Path, name: str, parts: list[str]) -> dict:
             "metadata": ("metadata", meta, "application/json; charset=UTF-8"),
             "file": (name, local.read_bytes(), mime),
         }
-        r = httpx.post(UPLOAD, files=files, headers=h, timeout=120)
+        r = google_request("POST", UPLOAD, files=files, headers=h, timeout=120)
         r.raise_for_status()
         return {"ok": True, "file_id": r.json()["id"]}
     except httpx.HTTPError as e:
@@ -135,8 +193,7 @@ def move_folder(name_parts: list[str], to_parts: list[str]) -> dict:
             else get_settings().drive_write_folder_id
         )
         dst = folder_path(to_parts)
-        r = httpx.patch(
-            f"{API}/{src}",
+        r = google_request("PATCH", f"{API}/{src}",
             params={
                 "addParents": dst,
                 "removeParents": cur,
@@ -159,8 +216,7 @@ INBOX_DONE = "가져옴"  # 가져온 B/L 폴더는 {화주}/가져옴/ 으로 �
 
 def list_children(folder_id: str, h: dict[str, str]) -> list[dict]:
     """폴더 안 항목 [{id, name, mimeType}] (휴지통 제외)."""
-    r = httpx.get(
-        API,
+    r = google_request("GET", API,
         params={
             "q": f"'{folder_id}' in parents and trashed = false",
             "fields": "files(id,name,mimeType)",
@@ -176,8 +232,7 @@ def list_children(folder_id: str, h: dict[str, str]) -> list[dict]:
 
 
 def download(file_id: str, h: dict[str, str]) -> bytes:
-    r = httpx.get(
-        f"{API}/{file_id}",
+    r = google_request("GET", f"{API}/{file_id}",
         params={"alt": "media", "supportsAllDrives": "true"},
         headers=h,
         timeout=120,
@@ -190,7 +245,7 @@ def find_child(name: str, parent: str, h: dict[str, str]) -> str | None:
     """parent 안에서 이름이 name인 폴더 id. 없으면 None(만들지 않는다 — 목록 보기는 읽기만)."""
     safe = name.replace("'", "\\'")
     q = f"name = '{safe}' and '{parent}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"
-    r = httpx.get(API, params={"q": q, "fields": "files(id)", **ALL_DRIVES}, headers=h, timeout=30)
+    r = google_request("GET", API, params={"q": q, "fields": "files(id)", **ALL_DRIVES}, headers=h, timeout=30)
     r.raise_for_status()
     files = r.json().get("files", [])
     return files[0]["id"] if files else None
@@ -262,8 +317,7 @@ def shipping_folder_id(h: dict[str, str] | None = None) -> str:
         return ""
     q = f"name = '{SHIPPING_FOLDER_NAME}' and mimeType = '{FOLDER_MIME}' and trashed = false"
     try:
-        r = httpx.get(
-            API,
+        r = google_request("GET", API,
             params={"q": q, "fields": "files(id)", "corpora": "allDrives", **ALL_DRIVES},
             headers=h,
             timeout=30,
@@ -303,7 +357,7 @@ def _children(folder_id: str, h: dict[str, str]) -> list[dict]:
         }
         if token:
             params["pageToken"] = token
-        r = httpx.get(API, params=params, headers=h, timeout=30)
+        r = google_request("GET", API, params=params, headers=h, timeout=30)
         r.raise_for_status()
         body = r.json()
         out += body.get("files", [])
@@ -368,8 +422,7 @@ def download_doc(f: dict) -> tuple[str, bytes] | None:
     if not h:
         return None
     if f.get("mimeType") == SHEET_MIME:
-        r = httpx.get(
-            f"{API}/{f['id']}/export",
+        r = google_request("GET", f"{API}/{f['id']}/export",
             params={"mimeType": XLSX_MIME, "supportsAllDrives": "true"},
             headers=h,
             timeout=120,

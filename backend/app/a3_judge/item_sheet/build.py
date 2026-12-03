@@ -40,6 +40,23 @@ HEADERS: tuple[tuple[str, int], ...] = (
 )
 
 
+# 빈 필수값을 어디서 채우는지(12/02 기업 피드백: 시연 때 막힌 이유가 바로 안 보였음). 화면·묶음 내려받기가 같이 씀
+WHERE: dict[str, str] = {
+    "material": "탭 2에 수입신고필증·시험성적서 등록, 또는 탭 4에서 재질 직접 입력·라벨 값 반영",
+    "record": "탭 2 실적 등록 확인(유효 실적이 없으면 정밀검사 대상)",
+    "cargo": "탭 3 새로고침(유니패스 조회) 또는 직접 입력",
+    "arrival": "탭 3 새로고침(유니패스 반입 조회) — 아직 반입 전이면 반입 뒤 다시",
+    "price": "탭 3에서 CI 금액·통화 확인(가격(USD)은 관세환율로 자동 계산)",
+}
+
+# 신고용 엑셀 머리글: 기업이 공유한 유니패스 품목사항 양식과 글자까지 같게(12/02 양식 대조).
+# 이름 뒤 괄호 = 최대 글자 수, 대표품목여부만 '(Y or N)'. 시트 이름은 양식대로 '시트1'.
+FORM_SHEET = "시트1"
+FORM_HEADERS: tuple[str, ...] = tuple(
+    f"{name}(Y or N)" if name == "대표품목여부" else f"{name}({limit})" for name, limit in HEADERS
+)
+
+
 # 담당자가 영문 제품명 뒤에 붙이는 수기 표시. 품목사항 제품명에서는 뗀다(11/25 결정, 기존 MANUAL_MARKS)
 MANUAL_MARKS: tuple[str, ...] = ("정밀검사",)
 
@@ -95,12 +112,12 @@ def build_item_sheet(rows: list[HistoryRow]) -> ItemSheet:
             if len(v) > limit:
                 out.warnings.append(f"{label}: {name} {len(v)}자 (최대 {limit}자)")
         if not values[5]:
-            out.warnings.append(f"{label}: 가격(USD)이 비어 있음")
+            out.warnings.append(f"{label}: 가격(USD)이 비어 있음 → {WHERE['price']}")
         if not c1:
-            out.warnings.append(f"{label}: 화물관리번호가 비어 있음")
+            out.warnings.append(f"{label}: 화물관리번호가 비어 있음 → {WHERE['cargo']}")
         if not r.text(C_RECORD):
-            out.warnings.append(f"{label}: 실적접수번호가 비어 있음")
+            out.warnings.append(f"{label}: 실적접수번호가 비어 있음 → {WHERE['record']}")
         out.rows.append(values)
     if rows and not any(r.text(C_ARRIVAL) for r in rows):
-        out.warnings.append("반입일이 없습니다.")
+        out.warnings.append(f"반입일이 없습니다. → {WHERE['arrival']}")
     return out

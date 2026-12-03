@@ -202,13 +202,14 @@ export default function JudgePage() {
               return (
                 <Fragment key={d.declaration_id}>
                   <tr style={{ background: colors.bgSubtle }}>
-                    <td {...cell(i, 0)}>
+                    <td {...cell(i, 0)} style={{ ...cell(i, 0).style, whiteSpace: "nowrap" }}>
                       <Button small variant="ghost" onClick={() => toggle(d.declaration_id)}>
                         {isOpen ? "▾" : "▸"} {P.group(n)}
                       </Button>
                       {flagged > 0 && (
-                        <span title={P.flaggedRows(flagged)} style={{ color: colors.mismatch, fontWeight: 700, fontSize: font.sm }}>
-                          ⚠ {flagged}
+                        // 숫자만 있으면 뜻을 몰라서(12/03) 글자로: '확인할 행 N개'
+                        <span title={P.flaggedRows(flagged)} style={{ color: colors.mismatch, fontWeight: 700, fontSize: font.sm, marginLeft: 4 }}>
+                          ⚠ {P.flaggedRows(flagged)}
                         </span>
                       )}
                     </td>

@@ -144,3 +144,53 @@ def test_new_shipper_folder_by_alias(monkeypatch):
     from app.a3_judge.item_sheet.google_sheet import folder_name
 
     assert folder_name("S0001") == "C" and folder_name("A") == "A"
+
+
+# --- 12/02 B사: 모델 폴더 대신 실적번호 폴더, 파일 이름 제각각 ---
+B_TREE = {
+    "ROOT": [{"id": "b", "name": "B기업", "mimeType": DIR}],
+    "b": [{"id": "bdocs", "name": "현품사진 및 한글표시 사항", "mimeType": DIR}],
+    "bdocs": [
+        {"id": "r1", "name": "202500000205", "mimeType": DIR},
+        {"id": "r2", "name": "202500000202", "mimeType": DIR},
+    ],
+    "r1": [
+        {"id": "j1", "name": "202500000205 수입신고서.json", "mimeType": "application/json"},
+        {"id": "p1", "name": "BOWL 6 SET.pdf", "mimeType": "application/pdf"},
+        {"id": "p2", "name": "MIST GREY BOWL-D 정밀(2).jpg", "mimeType": "image/jpeg"},
+    ],
+    "r2": [],
+}
+
+
+@pytest.fixture()
+def fake_b(monkeypatch, tmp_path):
+    monkeypatch.setenv("DRIVE_INBOX_FOLDER_ID", "ROOT")
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    monkeypatch.setattr(drive, "status", lambda: {"ok": True, "reason": ""})
+    monkeypatch.setattr(google_auth, "headers", lambda: {"Authorization": "Bearer fake"})
+    monkeypatch.setattr(drive, "list_children", lambda fid, h: B_TREE.get(fid, []))
+    yield
+    get_settings.cache_clear()
+
+
+def test_record_folder_ranks_by_name_then_memory(fake_b):
+    from app.a3_judge.model_docs import photo_memory
+
+    out = service.find_model_docs("B", "", "202500000205 (2025.03.10)", "MIST GREY BOWL-D")
+    assert out["ok"] and out["basis"] == "record"
+    assert out["files"][0]["id"] == "p2"  # 영문 제품명 낱말이 겹치는 것 먼저
+    photo_memory.toggle("B", "", "p1", True)  # 담당자가 다른 파일을 고르면
+    out = service.find_model_docs("B", "", "202500000205", "MIST GREY BOWL-D")
+    assert out["files"][0]["id"] == "p1" and out["files"][0]["chosen"]
+
+
+def test_record_folder_empty_or_missing(fake_b):
+    assert (
+        service.find_model_docs("B", "", "202500000202", "")["reason"]
+        == "실적번호 폴더가 비어 있음"
+    )
+    got = service.find_model_docs("B", "", "202599999999", "")
+    assert not got["ok"] and "실적번호 202599999999 폴더도 없음" in got["reason"]
+    assert service.record_key("없음") == ""
