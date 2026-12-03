@@ -53,6 +53,7 @@ export interface ItemSheetPreview {
   arrival_date: string | null;
   bl_count: number;
   record_nos: string[];
+  bl_nos?: string[]; // 품목사항 공통정보 B/L번호(12/03)
   missing_record_rows: string[];
 }
 

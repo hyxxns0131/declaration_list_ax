@@ -1,6 +1,6 @@
 "use client";
 // 신고건 하나의 '수입신고서 입력용' 품목사항 — 검역이력 표에서 신고건의 [품목사항]을 누르면 표 위에 펼침(12/02 기업 피드백 B안).
-// 위: 공통사항(제조업소 코드·실적번호·재질, 모선·반입일은 12/03 뺌 — 신고 화면 캡처 받으면 실제 칸만 남기기) 칸을 누르면 복사. 아래: 유니패스 품목사항 15칸 순서 표.
+// 위: 공통사항 — UNIPASS 수입신고서 입력 순서(매뉴얼 2020.8): 해외제조업소(공통사항) → 접수번호(실적, 여러 개면 콤마) → B/L번호(품목사항 공통정보) → 재질(성분·재질 탭) 칸을 누르면 복사. 아래: 유니패스 품목사항 15칸 순서 표.
 // 표는 엑셀처럼 — 칸 고르기·방향키·Tab·Enter 이동, Shift 범위, Ctrl+C 복사, F2·더블클릭·바로 입력으로 수정(제품명·한글명·수량·순중량만).
 // 고친 값은 검역이력 같은 칸의 확정 값(final_value)이 된다 → 검역이력 표·엑셀·드라이브 시트에 같은 값. 담당: LSY
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -186,7 +186,8 @@ export function ItemSheetPanel({
           <div style={{ display: "flex", gap: space.xs, flexWrap: "wrap", margin: `${space.xs}px 0` }}>
             <span style={{ color: colors.muted, fontSize: font.sm, alignSelf: "center" }}>{P.common}</span>
             <CopyChip label={P.factory} value={k.factory_code} />
-            <CopyChip label={P.records} value={data.record_nos.join(", ")} />
+            <CopyChip label={P.records} value={data.record_nos.join(",")} />
+            <CopyChip label={P.bl} value={(data.bl_nos ?? []).join(",")} />
             <CopyChip label={P.material} value={k.material} />
           </div>
           {data.missing_record_rows.length > 0 && (

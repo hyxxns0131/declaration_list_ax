@@ -49,6 +49,7 @@ def preview(row_ids: list[str]) -> dict:
         "key": key.model_dump(),
         "arrival_date": arrivals[-1] if arrivals else None,
         "bl_count": len(bls),
+        "bl_nos": bls,  # 품목사항 공통정보 B/L번호(필수기재, UNIPASS 매뉴얼 2020.8 Ⅰ-2) — 공통사항 칩(12/03)
         "record_nos": records,
         "missing_record_rows": [
             f"{r.text(C_BL)} {r.model}".strip() for r in rows if not r.text(C_RECORD)
