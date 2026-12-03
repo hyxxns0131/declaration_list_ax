@@ -71,7 +71,9 @@ export const TABS: readonly Tab[] = [
     side: [
       { href: "/judge/", label: T.side.judge.groups, icon: "▦" },
       // 품목사항 내려받기·최종 확인 표(예전 탭 5). 탭 5는 중복이라 없앰(HS 요청 12/02)
-      { href: "/judge/item-sheet/", label: T.side.itemSheet.all, icon: "⇩" },
+      { href: "/judge/item-sheet/", label: T.side.itemSheet.all, icon: "▤" },
+      // 검역이력에서 체크한 같은 신고건 행 → 품목사항(유니패스 양식). 사이드바 수정 PM 허락(12/03)
+      { href: "/judge/items/", label: T.side.judge.items, icon: "⇩" },
     ],
   },
   {

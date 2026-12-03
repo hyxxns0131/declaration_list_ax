@@ -18,8 +18,8 @@ export const T = {
     registry: { records: "실적 현황", factories: "해외제조업소 코드", alerts: "만료 알림" },
     // 검역 리스트 탭 사이드바 = 업무 순서 3단계 (검역 리스트 탭 0단계, HS 요청 11/26)
     list: { upload: "서류 올리기·추출", review: "서류 대조·검수", table: "완성된 검역 리스트" },
-    judge: { groups: "신고건 묶음", evidence: "판단 근거" },
-    itemSheet: { all: "품목사항 내려받기" },
+    judge: { groups: "판단·수정", evidence: "판단 근거", items: "품목사항" },
+    itemSheet: { all: "검역이력" },
     settings: { shippers: "화주 선택·관리", rules: "규칙 설정" },
     connections: { all: "전체 연결", ai: "AI 모델" },
   },
