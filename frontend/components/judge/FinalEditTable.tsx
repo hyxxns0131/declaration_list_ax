@@ -34,6 +34,7 @@ const th = {
   textAlign: "left",
   padding: "6px 8px",
   borderBottom: `1px solid ${colors.border}`,
+  borderRight: `1px solid ${colors.border}`,
   fontSize: font.sm,
   whiteSpace: "nowrap",
   position: "sticky",
@@ -42,12 +43,13 @@ const th = {
   zIndex: 2,
 } as const;
 // 왼쪽 고정 칸: 신고건·B/L (가로로 넘겨도 어느 행인지 보이게)
-const STICKY_LEFT = [0, 150];
+const STICKY_LEFT = [0, 210]; // 신고건 칸은 '신고건 10 [품목사항] [⬇]'이 잘리지 않게 넓게(12/03)
 const stickyCol = (c: number, bg: string) =>
-  c < STICKY_LEFT.length ? ({ position: "sticky", left: STICKY_LEFT[c], background: bg, zIndex: 1, minWidth: c === 0 ? 150 : 120 } as const) : {};
+  c < STICKY_LEFT.length ? ({ position: "sticky", left: STICKY_LEFT[c], background: bg, zIndex: 1, minWidth: c === 0 ? 210 : 120, maxWidth: c === 0 ? 210 : undefined, ...(c === STICKY_LEFT.length - 1 ? { boxShadow: `inset -2px 0 0 ${colors.border}` } : {}) } as const) : {};
 const tdBase = {
   padding: "4px 8px",
   borderBottom: `1px solid ${colors.border}`,
+  borderRight: `1px solid ${colors.border}`, // 연한 세로 구분선(엑셀 격자)
   fontSize: font.sm,
   whiteSpace: "nowrap",
   maxWidth: 260,
@@ -158,8 +160,8 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
               ""
             ) : c === 0 && line.declId ? (
               // 신고건 첫 행: 이 신고건 품목사항 엑셀 바로 받기(안 되면 창에서 이유, 12/01 '신고건별 만들기' 카드 대신)
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                {v}
+              <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                <span style={{ minWidth: 64 }}>{v}</span>
                 <button
                   type="button"
                   onClick={() => onItems(line)}
@@ -169,9 +171,11 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                     border: `1px solid ${colors.primary}`,
                     background: itemsOpen ? colors.primary : colors.bg,
                     color: itemsOpen ? "#fff" : colors.primary,
-                    borderRadius: 6,
+                    borderRadius: 4,
                     fontSize: font.sm,
-                    padding: "2px 6px",
+                    lineHeight: 1.2,
+                    padding: "1px 6px",
+                    whiteSpace: "nowrap",
                     cursor: "pointer",
                   }}
                 >
