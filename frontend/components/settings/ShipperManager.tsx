@@ -1,6 +1,7 @@
 "use client";
 // 화주관리 본문(공용): 왼쪽 화주 목록(＋ 추가) · 오른쪽 규칙 묶음(현품사진·재질 순서·드라이브 자동 표시 포함) · 시험 실행 · 저장 · 삭제.
-// 규칙 설정 페이지(/settings/rules)와 사이드바 '화주관리' 팝업이 같이 쓴다(피드백 12/02). 예전 rules/page.tsx 본문을 옮김. 담당: JUJ
+// 규칙 설정 페이지(/settings/rules)와 사이드바 화주 목록의 [⚙ 화주설정] 팝업이 같이 쓴다(피드백 12/02·12/03). 담당: JUJ
+// shipperId를 주면 '한 화주 모드': 그 화주만 보이고(왼쪽 목록 없음) 공통 작업 화주는 바꾸지 않는다. 삭제하면 onDeleted.
 import { useCallback, useEffect, useState } from "react";
 
 import { DryRunCompare } from "@/components/settings/DryRunCompare";
@@ -13,7 +14,7 @@ import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
-import { SHIPPER_KEY, forgetShipper, rememberShipper } from "@/lib/hooks/useShipper";
+import { SHIPPER_KEY, forgetShipper, notifyShippersChanged, rememberShipper } from "@/lib/hooks/useShipper";
 import { deleteShipper, dryRun, getRules, getShipper, listShippers, saveShipper } from "@/lib/api/settings";
 import { SETTINGS } from "@/lib/text/settings";
 import type { Shipper } from "@/lib/types/core";
@@ -21,9 +22,20 @@ import type { Catalog, DryRunOut, RuleValue, ShipperException, ShipperValues } f
 
 const P = SETTINGS.pick;
 
-export function ShipperManager({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
+export function ShipperManager({
+  onDirtyChange,
+  shipperId,
+  onDeleted,
+}: {
+  onDirtyChange?: (dirty: boolean) => void;
+  /** 한 화주 모드: 이 화주의 설정만 연다(공통 작업 화주는 그대로) */
+  shipperId?: string;
+  /** 한 화주 모드에서 그 화주를 삭제한 뒤(팝업 닫기 등) */
+  onDeleted?: (id: string) => void;
+}) {
+  const single = Boolean(shipperId);
   const [shippers, setShippers] = useState<Shipper[]>([]);
-  const [current, setCurrent] = useState("");
+  const [current, setCurrent] = useState(shipperId ?? "");
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [defaults, setDefaults] = useState<ShipperValues>({});
   const [saved, setSaved] = useState<ShipperValues | null>(null);
@@ -49,6 +61,7 @@ export function ShipperManager({ onDirtyChange }: { onDirtyChange?: (dirty: bool
       setShippers(list);
       const saved = window.localStorage.getItem(SHIPPER_KEY);
       const remembered = list.find((x) => x.shipper_id === saved)?.shipper_id;
+      if (single) return; // 한 화주 모드: 열린 화주를 바꾸지 않는다(이름만 목록에서 찾음)
       setCurrent((cur) => {
         const keep = cur && list.some((x) => x.shipper_id === cur) ? cur : "";
         return pick ?? (keep || remembered || list[0]?.shipper_id || "");
@@ -56,7 +69,7 @@ export function ShipperManager({ onDirtyChange }: { onDirtyChange?: (dirty: bool
     } catch (e) {
       setError(e);
     }
-  }, []);
+  }, [single]);
 
   useEffect(() => {
     getRules()
@@ -167,6 +180,11 @@ export function ShipperManager({ onDirtyChange }: { onDirtyChange?: (dirty: bool
       await deleteShipper(gone);
       setRemoving(false);
       if (window.localStorage.getItem(SHIPPER_KEY) === gone) forgetShipper(); // 작업 중이던 화주면 선택을 지운다
+      else notifyShippersChanged(); // 사이드바 등 공통 화주 목록을 바로 다시 읽게
+      if (single) {
+        onDeleted?.(gone);
+        return;
+      }
       setCurrent("");
       setAdded("");
       await loadList();
@@ -184,9 +202,11 @@ export function ShipperManager({ onDirtyChange }: { onDirtyChange?: (dirty: bool
   return (
     <>
       <div style={{ display: "flex", flexWrap: "wrap", gap: space.lg - 4, alignItems: "flex-start" }}>
-        <div style={{ flex: "0 0 210px", maxWidth: "100%" }}>
-          <ShipperList shippers={shippers} current={current} onPick={pick} onAdd={openAdd} />
-        </div>
+        {!single && (
+          <div style={{ flex: "0 0 210px", maxWidth: "100%" }}>
+            <ShipperList shippers={shippers} current={current} onPick={pick} onAdd={openAdd} />
+          </div>
+        )}
         <div style={{ flex: "1 1 480px", minWidth: 0 }}>
           <Card>
             <div
