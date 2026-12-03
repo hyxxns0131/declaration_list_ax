@@ -62,7 +62,7 @@ SAMC 기존 도구의 AGENTS.md 1장 규칙을 그대로 이어받는다.
 - 기존 도구의 드라이브 폴더 ID·시트 ID를 문서나 코드에 옮기지 않는다. 이 저장소는 **공개 저장소**다. ID는 `.env`에만 둔다.
 
 ### 0-4. 데이터·보안
-- 저장 3구분을 지킨다(5-1). Supabase에는 공개 정보와 PM이 올린 고객사 자료(`samc_*`, 로그인해야 읽기)만 있다. 프로그램 코드는 Supabase에 쓰지 않는다(쓰기는 PM 스크립트만).
+- 저장 3구분을 지킨다(5-1). Supabase에는 공개 정보와 PM이 올린 고객사 자료(`samc_*`, 로그인해야 읽기)만 있다. 프로그램 코드는 Supabase에 쓰지 않는다(쓰기는 PM 스크립트만). **예외 1개:** 기업 설정 버전 기록 `rule_versions`에 '추가'만 한다(`core/storage/rule_versions.py` 한 곳, 5-6, PM 결정 12/03).
 - LLM 호출은 `backend/app/core/llm.py` 한 곳에서만 한다. 보내기 전에 `core/masking.py`로 화주명을 가린다. `LLM_ENABLED=false`면 AI 없이 규칙만으로 동작해야 한다.
 - `.env`, `credentials.json`, `token.json`, 실제 화주 서류, `data/`는 커밋하지 않는다. 테스트는 `samples/`의 가상·비식별 자료(A사·B사)만 쓴다.
 - 유니패스는 계정을 받기 전까지 `UNIPASS_MODE=mock`(가짜 데이터)으로 개발한다. 실제 신청서 전송 코드는 만들지 않는다.
@@ -498,7 +498,7 @@ a3_judge/                                  (LSY)
 ### 5-2. DB 관리 권한 (PM만)
 - Supabase 쓰기 키(`SUPABASE_SERVICE_ROLE_KEY` = 대시보드의 secret 키)는 PM만 갖는다. 팀원 `.env`에는 `SUPABASE_URL`과 `SUPABASE_ANON_KEY`(= publishable 키, 읽기)만 넣는다.
 - 키 확인 위치: [Supabase 대시보드](https://supabase.com/dashboard/project/cqxmndycpbozjfrtlvbi) → Project Settings → API Keys. publishable 키(`sb_publishable_…`)는 팀원용, secret 키(`sb_secret_…`)는 PM만 본다.
-- 모든 Supabase 테이블은 RLS를 켜고 `select` 정책만 둔다. 쓰기 정책을 만들지 않는다. 공개 정보 표는 `anon`도 읽고, `samc_*` 표와 `samc-originals` 버킷은 `authenticated`(프로그램 계정 로그인)만 읽는다.
+- 모든 Supabase 테이블은 RLS를 켜고 `select` 정책만 둔다. 쓰기 정책을 만들지 않는다. 예외: `rule_versions`는 `authenticated`에 `insert` 정책만 더 둔다(고치기·지우기 없음, 5-6). 공개 정보 표는 `anon`도 읽고, `samc_*` 표와 `samc-originals` 버킷은 `authenticated`(프로그램 계정 로그인)만 읽는다.
 - 테이블 추가·변경은 `supabase/migrations/`에 PM이 마이그레이션 파일로만 한다.
 - SAMC_DATA 적재 순서(PM만): ① `build_local_seed.py <SAMC_DATA>` → PM PC `data/app.db` ② `build_public_seed.py` → `data/public_seed.sql` ③ `push_supabase.py` → Supabase(계정 생성, 원본 Storage, `samc_*` 표, `law_documents`). 2026-11-25 로컬 적재: 파일 283, 텍스트 268개 파일(스캔 PDF는 OCR), 시트 행 56,694, JSON 86. 재질 코드 135·약어 40도 `push_supabase.py`가 함께 올린다(2026-11-25 새 프로젝트로 옮김).
 - 팀원은 `data/app.db`를 받지 않는다. Supabase에서 읽는다(`core/storage/public_db.py`).
@@ -515,6 +515,7 @@ a3_judge/                                  (LSY)
 | `samc_json` | path, category, shipper, body(jsonb) | 검역 데이터·회사 프로그램 JSON / **로그인만** |
 | `samc_sheet_rows` | workbook, sheet, row_no, cells(jsonb) | 검역 이력·품목사항·선적서류 엑셀 행 / **로그인만** |
 | Storage `samc-originals` | `<sha256><확장자>` 원본 파일 | `samc_files.storage_path`로 찾음 / **로그인만** |
+| `rule_versions` | shipper(A사·B사 가명), version_no, name, valid_from, valid_to, changed(jsonb), rules(jsonb), snapshot(jsonb, 검역이력·품목사항 결과물), created_at | 기업 설정 저장 시 프로그램이 추가 / **로그인만 읽기·추가**, 고치기·지우기 없음(5-6) |
 
 ### 5-4. 로컬 SQLite 테이블
 | 테이블 | 내용 | 담당 |
@@ -617,6 +618,15 @@ B사 탭은 `색상` 열이 재질 다음에 있다. 행에는 추가로 `row_id
 | status | 유효 · 만료 임박 · 만료(취소선 표시) |
 
 **화주 설정 (ShipperSettings)** — A4 소유. 형식은 [RULES.md 11-11](RULES.md#11-11-화주별-특이-규칙).
+
+### 5-6. 기업 설정 버전 기록 (PM 결정 12/03, A안)
+기업 설정(화주 규칙)을 저장할 때 그 규칙 기간의 규칙과 그 시점 결과물을 Supabase `rule_versions`에 한 줄씩 쌓는다.
+- **저장 내용:** 규칙 전체 + 바뀐 설정 + 결과물(검역이력·품목사항)만. 선적서류 원본·추출 글자는 넣지 않는다. 화주는 가명(A사·B사), 보내기 전에 `masking.mask_screen`으로 한 번 더 가린다.
+- **권한:** 프로그램(로그인 계정)은 '새 버전 추가'만 한다. 이미 쌓인 버전은 고치거나 지울 수 없다. 표·정책 변경, 잘못 쌓인 기록 정리는 PM만. secret 키는 PM만 보관(팀원 PC·exe에 넣지 않음). 추가한 기록은 로컬 `audit_log`(`rule_version_saved`)에 남긴다.
+- **역할:** KHS = 표·insert 정책 마이그레이션(`supabase/migrations/20261203000000_rule_versions.sql`), 저장 코드(`core/storage/rule_versions.py`: `save_version` `list_versions` `get_version` `next_valid_from` `default_name`) · JUJ = 설정 저장 때 부르기, 바뀐 설정 뽑기, 버전 이름 규칙·날짜 입력, 버전 목록 화면 · LSY = 결과물 묶음(`a3_judge/snapshot`).
+- **버전 기간:** 적용 시작일은 바로 전 규칙을 저장한 날로 자동으로 들어간다. 적용 마지막 날은 담당자가 적는다. 버전 이름은 시작일 자동 + 마지막 날 입력으로 만들고, 이름 규칙은 기업 설정(JUJ)에서 고친다. 날짜 기준은 화주 규칙 설정 날짜다(신고일·반입일·서류 등록일이 아님).
+- **재판단:** 이전 규칙 기간의 행은 새 규칙으로 다시 판단하지 않는다. 다시 판단할 때도 담당자 확정 값(`final_value`)은 그대로 둔다(0-5).
+- **실패해도:** 버전 기록을 못 남겨도(오프라인·로그인 만료) 기업 설정 저장은 그대로 끝나고, 화면에 이유만 보여 준다.
 
 ---
 
