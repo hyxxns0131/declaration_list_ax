@@ -43,6 +43,9 @@ export function ShipperManager({
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<"" | "save" | "dry" | "delete">("");
   const [msg, setMsg] = useState("");
+  // 지금 규칙 기간의 종료 날짜(규칙 버전 기록용, 선택). 화주를 바꾸면 비운다
+  const [validTo, setValidTo] = useState("");
+  useEffect(() => setValidTo(""), [current]);
   const [dry, setDry] = useState<DryRunOut | null>(null);
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(""); // 등록 완료 문구(다른 화주를 고르면 지움)
@@ -140,10 +143,22 @@ export function ShipperManager({
     setBusy("save");
     setError(null);
     try {
-      const out = await saveShipper(current, editable(values));
+      const out = await saveShipper(current, editable(values), validTo);
       setSaved(out.settings);
       setValues(out.settings);
-      setMsg(SETTINGS.saved(out.rebuilt?.bls ?? 0));
+      const rv = out.rule_version;
+      const versionNote =
+        !rv || rv.status === "unchanged"
+          ? ""
+          : rv.status === "saved"
+            ? SETTINGS.ruleVersion.saved(rv.version_no)
+            : rv.status === "queued"
+              ? SETTINGS.ruleVersion.queued(rv.message)
+              : rv.status === "held"
+                ? SETTINGS.ruleVersion.held(rv.message)
+                : SETTINGS.ruleVersion.other(rv.message);
+      if (rv && rv.status !== "unchanged") setValidTo(""); // 기록에 들어갔으면 비움(다음 기간은 새로 적음)
+      setMsg([SETTINGS.saved(Boolean(rv && rv.status !== "unchanged")), versionNote].filter(Boolean).join(" "));
       await loadList(current);
     } catch (e) {
       setError(e); // 입력값은 지우지 않는다(DESIGN 7장)
@@ -231,6 +246,19 @@ export function ShipperManager({
                     {P.remove}
                   </Button>
                 )}
+                <label
+                  title={SETTINGS.ruleVersion.endHelp}
+                  style={{ display: "flex", alignItems: "center", gap: space.xs, fontSize: font.sm, color: colors.muted }}
+                >
+                  {SETTINGS.ruleVersion.endLabel}
+                  <input
+                    type="date"
+                    value={validTo}
+                    onChange={(e) => setValidTo(e.target.value)}
+                    disabled={busy !== ""}
+                    style={{ padding: 2, borderColor: colors.border }}
+                  />
+                </label>
                 <Button onClick={runDry} disabled={!values || busy !== ""}>
                   {busy === "dry" ? SETTINGS.running : SETTINGS.dryRun}
                 </Button>
