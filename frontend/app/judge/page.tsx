@@ -5,11 +5,9 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 
 import { AppliedRules } from "@/components/judge/AppliedRules";
 import { DeclarationRowsTable } from "@/components/judge/DeclarationRowsTable";
-import { JudgeDetailPanel } from "@/components/judge/JudgeDetailPanel";
 import { RowFilter, emptyFilter, needsCheck, passes } from "@/components/judge/RowFilter";
 import type { RowFilterState } from "@/components/judge/RowFilter";
 import { scheduleHistorySync } from "@/components/judge/historySync";
-import { materialColorMap } from "@/components/judge/materialColors";
 import { useSheetGrid } from "@/components/judge/useSheetGrid";
 import { JUDGE_COLUMNS, JudgeEvidence } from "@/components/judge/JudgeEvidence";
 import { Badge } from "@/components/ui/Badge";
@@ -19,7 +17,7 @@ import { ShipperSelect } from "@/components/ui/ShipperSelect";
 import { EmptyState, ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { shippers as getShippers } from "@/lib/api/core";
-import { getHistory } from "@/lib/api/history";
+import { getColumns, getHistory } from "@/lib/api/history";
 import { getDeclarations, rejudgeShipper } from "@/lib/api/judge";
 import { fmtDate, shown } from "@/lib/format";
 import { T } from "@/lib/text/common";
@@ -39,16 +37,6 @@ function attention(row: HistoryRow): string {
   return why.join(" · ");
 }
 
-const th = {
-  textAlign: "left",
-  padding: space.xs,
-  borderBottom: `1px solid ${colors.border}`,
-  fontSize: font.sm,
-  position: "sticky",
-  top: 0,
-  background: colors.bg,
-  zIndex: 1,
-} as const;
 const td = { padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.md, verticalAlign: "top" } as const;
 
 export default function JudgePage() {
@@ -61,9 +49,21 @@ export default function JudgePage() {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [evidence, setEvidence] = useState<{ row: HistoryRow; column: string } | null>(null);
-  const [active, setActive] = useState<HistoryRow | null>(null);
   // 행이 많을 때(화주당 100~400행) 기본은 '확인할 것만'·승인 안 된 것만(12/01)
-  const [filter, setFilter] = useState<RowFilterState>(emptyFilter("check"));
+  // 12/03 회의: 판단·수정에도 검역이력의 모든 행(승인 안 된 것), 칸은 검역이력 시트 순서
+  const [filter, setFilter] = useState<RowFilterState>(emptyFilter("active"));
+  const [cols, setCols] = useState<string[]>([]);
+  useEffect(() => {
+    if (!shipperId) return;
+    getColumns(shipperId)
+      .then((c) => {
+        const show = c.columns.filter((x) => !c.hidden.includes(x));
+        const i = show.findIndex((x) => x.startsWith("재질 ("));
+        if (i >= 0 && !show.includes(c.color_column)) show.splice(i + 1, 0, c.color_column);
+        setCols(show);
+      })
+      .catch(() => setCols([]));
+  }, [shipperId]);
 
   useEffect(() => {
     getShippers()
@@ -94,7 +94,6 @@ export default function JudgePage() {
     setDecls(null);
     setOpen(new Set());
     opened.current = false;
-    setActive(null);
     if (!shipperId) return;
     rememberShipper(shipperId);
     // 버튼 줄이기(12/01): [다시 판단]·[신고건 다시 계산]을 없애고 탭을 열 때 자동으로(확정 값·승인 행·수동 신고건은 그대로)
@@ -132,8 +131,6 @@ export default function JudgePage() {
     d.warnings.join(" / "),
   ]);
   const sumGrid = useSheetGrid(sumValues);
-  // 재질 칸 색: 재질이 완전히 같으면 같은 색(원본 시트처럼, 12/01)
-  const matColors = materialColorMap(all.map(({ d }) => d.key.material));
   const cell = (r: number, c: number) => ({
     ...sumGrid.cellProps(r, c),
     style: {
@@ -181,17 +178,7 @@ export default function JudgePage() {
           style={{ width: "100%", borderCollapse: "collapse" }}
           aria-label={P.sumGridLabel}
         >
-          <thead>
-            <tr>
-              <th style={th} />
-              <th style={th}>{P.cols.vessel}</th>
-              <th style={th}>{P.cols.factory}</th>
-              <th style={th}>{P.cols.material}</th>
-              <th style={th}>{P.cols.records}</th>
-              <th style={th}>{P.cols.rows}</th>
-              <th style={th}>{P.cols.warnings}</th>
-            </tr>
-          </thead>
+          {/* 12/03: 신고건 요약 칸(모선·제조업소·재질·실적·행 수)은 펼친 표에 같은 값이 있어 뺌 — 신고건 줄 + 경고만 */}
           <tbody>
             {vis.map(({ d, n }, i) => {
               const isOpen = open.has(d.declaration_id);
@@ -213,19 +200,7 @@ export default function JudgePage() {
                         </span>
                       )}
                     </td>
-                    <td {...cell(i, 1)}>
-                      {d.key.vessel_key.replace(/^모선명:/, "") || "-"}
-                      {d.arrival_date && (
-                        <div style={{ color: colors.muted, fontSize: font.sm }}>반입 {fmtDate(d.arrival_date)}</div>
-                      )}
-                    </td>
-                    <td {...cell(i, 2)}>{d.key.factory_code || "-"}</td>
-                    <td {...cell(i, 3)} style={{ ...cell(i, 3).style, background: matColors.get(d.key.material.trim()) }}>
-                      {d.key.material || "-"} {d.key.color && <Badge>{d.key.color}</Badge>}
-                    </td>
-                    <td {...cell(i, 4)}>{d.record_nos.join(", ") || <span style={{ color: colors.needCheck }}>{T.noData}</span>}</td>
-                    <td {...cell(i, 5)}>{d.row_ids.length}</td>
-                    <td {...cell(i, 6)}>
+                    <td colSpan={6} style={{ padding: space.xs }}>
                       {d.warnings.map((w) => (
                         <Badge key={w} tone="mismatch" title={w}>
                           ⚠ {w.replace(/^\?\s*/, "")}
@@ -238,11 +213,11 @@ export default function JudgePage() {
                       <td colSpan={7} style={{ padding: `${space.xs}px ${space.lg}px ${space.md}px` }}>
                         <DeclarationRowsTable
                           rows={d.row_ids.map((id) => byId.get(id)).filter((r): r is HistoryRow => !!r)}
-                          activeId={active?.row_id ?? null}
-                          onOpen={(row) => setActive(active?.row_id === row.row_id ? null : row)}
+                          activeId={null}
                           onEdit={(row, column) => setEvidence({ row, column })}
                           attention={attention}
                           decl={{ factoryCode: d.key.factory_code, material: d.key.material, recordNos: d.record_nos }}
+                          columns={cols}
                         />
                         {d.row_ids.some((id) => !byId.get(id)) && (
                           <div style={{ color: colors.muted, fontSize: font.sm }}>{P.rowMissing}</div>
@@ -262,7 +237,6 @@ export default function JudgePage() {
         </Card>
       )}
 
-      {active && <JudgeDetailPanel row={active} onClose={() => setActive(null)} />}
 
       {evidence && (
         <JudgeEvidence

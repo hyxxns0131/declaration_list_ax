@@ -16,7 +16,7 @@ export const MODEL_COLUMN = "한글 제품명(모델넘버)";
 // 위 신고건 요약표(제조업소 · 재질 · 실적)와 같은 흐름으로(12/01 A안)
 export const COLOR_COLUMN = "색상";
 // 색상 칸은 늘 보임(12/01, B사 시트 모양). 값만 보여 주고 [근거]는 없음
-const COLS = [MODEL_COLUMN, JUDGE_COLUMNS.maker, JUDGE_COLUMNS.material, COLOR_COLUMN, JUDGE_COLUMNS.record];
+const BASIC = [MODEL_COLUMN, JUDGE_COLUMNS.maker, JUDGE_COLUMNS.material, COLOR_COLUMN, JUDGE_COLUMNS.record];
 const EDITABLE = new Set<string>([JUDGE_COLUMNS.material, JUDGE_COLUMNS.record, JUDGE_COLUMNS.maker]);
 
 const th = { textAlign: "left", padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.sm } as const;
@@ -34,15 +34,20 @@ export function DeclarationRowsTable({
   onEdit,
   attention,
   decl,
+  columns,
 }: {
   rows: HistoryRow[];
   activeId: string | null;
-  onOpen: (row: HistoryRow) => void;
+  /** 없으면 제품명은 글자만(12/03: 아래 상세 패널 없앰 — 근거는 칸의 [근거] 창에서) */
+  onOpen?: (row: HistoryRow) => void;
   onEdit: (row: HistoryRow, column: string) => void;
   attention: (row: HistoryRow) => string;
   /** 이 행들이 속한 신고건의 묶음 값. 같은 값은 흐리게, 다를 때만 진하게(12/01 B안) */
   decl?: { factoryCode: string; material: string; recordNos: string[] };
+  /** 보여 줄 칸(검역이력 시트 순서, 12/03 회의). 없으면 예전 5칸 */
+  columns?: string[];
 }) {
+  const COLS = columns?.length ? columns : BASIC;
   const sameAsDecl = (column: string, value: string): boolean => {
     if (!decl || !value) return false;
     if (column === JUDGE_COLUMNS.material) return !!decl.material && value.trim() === decl.material.trim();
@@ -66,11 +71,11 @@ export function DeclarationRowsTable({
         <thead>
           <tr>
             <th style={{ ...th, width: 28 }} />
-            <th style={th}>{P.rowCols.model}</th>
-            <th style={th}>{P.rowCols.maker}</th>
-            <th style={th}>{P.rowCols.material}</th>
-            <th style={th}>{P.rowCols.color}</th>
-            <th style={th}>{P.rowCols.record}</th>
+            {COLS.map((c) => (
+              <th key={c} style={{ ...th, whiteSpace: "nowrap" }} title={c}>
+                {c.split(" (")[0]}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
@@ -107,7 +112,12 @@ export function DeclarationRowsTable({
                         cursor: "cell",
                       }}
                     >
-                      {column === MODEL_COLUMN ? (
+                      {column === MODEL_COLUMN && !onOpen ? (
+                        <>
+                          <span style={{ fontWeight: 700, whiteSpace: "nowrap" }}>{value}</span>
+                          {row.is_part && <Badge>{P.part}</Badge>}
+                        </>
+                      ) : column === MODEL_COLUMN && onOpen ? (
                         <>
                           <button
                             type="button"
@@ -134,8 +144,12 @@ export function DeclarationRowsTable({
                         </>
                       ) : column === COLOR_COLUMN ? (
                         <span>{value || "-"}</span>
+                      ) : !EDITABLE.has(column) ? (
+                        <span title={value} style={{ display: "inline-block", maxWidth: 260, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "bottom" }}>
+                          {value}
+                        </span>
                       ) : (
-                        <span style={{ display: "inline-flex", gap: space.xs, alignItems: "baseline", flexWrap: "wrap" }}>
+                        <span style={{ display: "inline-flex", gap: space.xs, alignItems: "baseline", flexWrap: "wrap", minWidth: 180 }}>
                           <span
                             style={{ color: sameAsDecl(column, value) ? colors.muted : undefined }}
                             title={sameAsDecl(column, value) ? P.sameAsDecl : undefined}
