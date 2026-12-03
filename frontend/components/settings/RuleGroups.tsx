@@ -3,6 +3,7 @@
 // 묶음마다 흰 카드 + 규칙 사이 구분선, 재질 근거 순서는 세로 행(UI 개편 11/26). 규칙 값·로직은 그대로.
 import type { ReactNode } from "react";
 
+import { DriveFolderAuto } from "@/components/settings/DriveFolderAuto";
 import { PhotoSettings } from "@/components/settings/PhotoSettings";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -217,17 +218,10 @@ export function RuleGroups({
           </h3>
 
           {g.id === "intake" && (
-            // 표시 전용: 폴더 선택 기능 없음(폴더 ID는 .env). 저장 값이 아니다
+            // 드라이브 접수 폴더: 화주를 고르면 자기 가명 폴더를 자동 연결·표시(12/02). 저장 값이 아니라 규칙 [저장]과 무관
+            // key = 화주: 화주를 바꾸면 새로 그려 그 화주의 폴더를 다시 불러온다
             <Row>
-              <label style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
-                <span>{SETTINGS.driveFolder}</span>
-                <select disabled aria-describedby="drive-folder-note" style={disabledSelect}>
-                  <option>{SETTINGS.driveFolderUnset}</option>
-                </select>
-              </label>
-              <Note id="drive-folder-note">
-                {SETTINGS.driveFolderNote} {SETTINGS.driveFolderNoSelect}
-              </Note>
+              <DriveFolderAuto key={String(values.shipper_id ?? "")} shipperId={String(values.shipper_id ?? "")} />
             </Row>
           )}
 
@@ -296,15 +290,6 @@ export function RuleGroups({
     </div>
   );
 }
-
-const disabledSelect = {
-  padding: `${space.xs + 1}px ${space.sm}px`,
-  border: `1px solid ${colors.border}`,
-  borderRadius: 4,
-  background: colors.bgSubtle,
-  color: colors.muted,
-  cursor: "not-allowed",
-} as const;
 
 /** 규칙 한 줄: 위쪽 얇은 구분선 + 여백 */
 function Row({ children }: { children: ReactNode }) {

@@ -43,6 +43,26 @@ export const checkNewShipper = (customsCode: string, alias: string, signal?: Abo
     signal,
   });
 
+/** 드라이브 접수 폴더 자동 연결 결과(12/02). 폴더·파일 ID는 오지 않는다. 이름은 서버가 화주명을 가린 값,
+ * 화주명 목록이 없으면 name=null(names_hidden=true). 화면 표기상 'A기업'은 'A사'로 바뀌어 온다(화면 마스킹). */
+export interface DriveItem {
+  name: string | null;
+  kind: "folder" | "pdf" | "excel" | "sheet" | "image" | "other";
+  depth: number; // 화주 폴더 기준 1=바로 아래 … 3=건별 폴더 안 서류. 폴더 바로 다음에 그 안 항목이 온다
+}
+
+export interface DriveFolderAuto {
+  status: "connected" | "not_found" | "ambiguous";
+  label: string;
+  items: DriveItem[];
+  truncated: boolean;
+  names_hidden: boolean;
+}
+
+/** 화주를 고르면 부른다(조회만). 오류 코드: google_login_required·folder_not_configured(409) · google_error(502) · not_found(404) */
+export const getDriveFolder = (id: string) =>
+  api<DriveFolderAuto>(`/settings/shippers/${encodeURIComponent(id)}/drive-folder`);
+
 export const dryRun = (id: string, settings: ShipperValues, blNo?: string) =>
   api<DryRunOut>(`/settings/shippers/${encodeURIComponent(id)}/dry-run`, {
     method: "POST",

@@ -18,6 +18,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from app.a4_settings.drive_folders import service as drive_folders
 from app.a4_settings.engine.service import NOT_OVERRIDABLE, RULES_DIR, base_layer, get_rules
 from app.a4_settings.shippers import identity, overrides, registry
 from app.core.config import get_settings
@@ -481,6 +482,12 @@ def delete_shipper(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
                     "백업(data/deleted_shippers)을 남겼으니 관리자 확인이 필요합니다.",
                     500,
                 ) from None
+            # 드라이브 폴더 연결 정보(DATA_DIR 파일)만 지운다. 실제 드라이브 폴더·파일은 건드리지 않는다.
+            # 정리에 실패해도 화주 삭제는 끝까지 진행한다(남은 항목은 화주가 없어 folder_id_for가 쓰지 않음).
+            try:
+                drive_folders.forget_locked(shipper_id)
+            except Exception:
+                log.warning("drive folder link cleanup failed: %s", shipper_id)
     except registry.LockTimeout:
         raise AppError(
             "busy", "다른 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.", 503

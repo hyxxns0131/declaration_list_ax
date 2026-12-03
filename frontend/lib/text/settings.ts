@@ -68,10 +68,45 @@ export const SETTINGS = {
   reasonDefault: "화주 요청에 따른 예외",
   noLimit: "제한 없음",
   driveFolder: "드라이브 접수 폴더",
-  driveFolderNote: "(폴더 ID는 .env에만 둡니다)",
-  // 규칙 설정 카드 화면 표시 전용(저장 값 아님, UI 개편 11/26)
-  driveFolderUnset: "미연결 (선택 기능 없음)",
-  driveFolderNoSelect: "이 화면에서 폴더를 고르는 기능은 아직 없습니다. 접수 폴더는 .env 설정으로만 정합니다.",
+  // 왼쪽 사이드바 '화주관리' 버튼과 팝업(피드백 12/02)
+  manager: {
+    button: "화주관리",
+    title: "화주관리 — 화주 선택·추가·삭제와 규칙 설정",
+  },
+  // 화주를 고르면 자기 가명 폴더(예: A기업)를 자동으로 찾아 연결·표시(12/02). 고르기·연결 버튼 없음, 폴더 ID는 서버에만
+  drive: {
+    loading: "접수 폴더를 찾는 중…",
+    connected: (label: string) => `${label} 폴더에 연결되어 있습니다.`,
+    notFound: (label: string) => `접수 폴더 아래에 '${label}' 폴더가 없습니다. 드라이브에 폴더를 만든 뒤 다시 불러오세요.`,
+    ambiguous: (label: string) => `'${label}' 이름의 폴더가 여러 개라 자동으로 연결하지 않았습니다. 하나만 남겨 주세요.`,
+    itemsTitle: "폴더 안 항목",
+    empty: "폴더가 비어 있습니다.",
+    hiddenName: "(이름 숨김)",
+    namesHidden:
+      "화주명 목록이 없어 실제 화주명을 가릴 수 없으므로 이름은 숨기고 종류만 보입니다. 목록은 서버가 DB에서 자동으로 만들며, 상태는 연결 설정에서 볼 수 있습니다.",
+    truncated: (n: number) => `항목이 많아 일부(${n}개)만 보입니다. 화주 폴더 안 3단계까지·하위 폴더 80개까지 조회합니다.`,
+    retry: "다시 불러오기",
+    note: "자동 연결이며 목록 조회만 합니다(드라이브 폴더·파일을 만들거나 옮기거나 내려받지 않음). 화주 폴더 안 3단계(건별 폴더 안 서류)까지 보입니다. 폴더명(B/L 번호 등)은 그대로 표시하고, 이름 속 실제 화주명만 가립니다. 폴더 ID는 서버 안에만 저장됩니다.",
+    kinds: {
+      folder: "폴더",
+      pdf: "PDF",
+      excel: "엑셀",
+      sheet: "구글 시트",
+      image: "이미지",
+      other: "기타",
+    } as Record<string, string>,
+    // 오류 코드(백엔드 a4_settings/drive_folders/service.py) → 고정 문구. 서버 메시지는 그대로 보이지 않는다
+    errors: {
+      google_login_required: "구글 로그인이 필요합니다. 연결 설정에서 구글 로그인을 확인하세요.",
+      folder_not_configured: "드라이브 접수 폴더가 설정되지 않았습니다.",
+      google_error: "드라이브 폴더 목록을 읽지 못했습니다.",
+      no_alias: "이 화주의 별칭이 없어 폴더를 찾을 수 없습니다.",
+      not_found: "화주 설정이 없습니다.",
+      busy: "다른 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.",
+      network: "서버에 연결하지 못했습니다.",
+    } as Record<string, string>,
+    errorDefault: "접수 폴더를 불러오지 못했습니다.",
+  },
   sameVessel: "동일 모선 필수",
   sameVesselNote: "공통 규칙이라 끌 수 없습니다(같은 모선만 한 신고).",
   // 재질 판단 근거 순서: 누른 순서대로 ①②③ (A3 resolve.py: 고른 자료만 그 순서로, 비우면 기본 순서)
