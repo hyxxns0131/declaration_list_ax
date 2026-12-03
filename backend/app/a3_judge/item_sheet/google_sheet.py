@@ -89,7 +89,9 @@ def sheet_title(shipper_id: str, number: int, on: date | None = None) -> str:
 
 def _call(method: str, url: str, headers: dict[str, str], **kw) -> dict:
     try:
-        r = drive.google_request(method, url, split=False, headers=headers, timeout=30, **kw)  # 한도면 재시도(12/03)
+        r = drive.google_request(
+            method, url, split=False, headers=headers, timeout=30, **kw
+        )  # 한도면 재시도(12/03)
     except httpx.HTTPError as e:
         raise AppError(
             "google_unreachable", f"구글에 접속하지 못했습니다: {type(e).__name__}", 502

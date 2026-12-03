@@ -3,6 +3,7 @@
 from app.a3_judge.grouping.arrival import latest_arrival
 from app.a3_judge.grouping.keys import NO_CARGO_PREFIX, key_tuple, material_key, row_key
 from app.a3_judge.grouping.order import sort_rows
+from app.a3_judge.grouping.period import row_since, with_since
 from app.core.schema.declaration import Declaration, DeclarationKey
 from app.core.schema.history import C_RECORD, HistoryRow
 from app.core.schema.shipper import ShipperSettings
@@ -24,11 +25,14 @@ def _record_nos(rows: list[HistoryRow]) -> list[str]:
 
 
 def group_rows(rows: list[HistoryRow], settings: ShipperSettings) -> list[Declaration]:
-    """rows는 표 순서. 화주 설정 sort_by로 먼저 정렬하고(비우면 표 순서), 같은 키의 첫 행 순서대로 신고건을 만든다."""
+    """rows는 표 순서. 화주 설정 sort_by로 먼저 정렬하고(비우면 표 순서), 같은 키의 첫 행 순서대로 신고건을 만든다.
+
+    규칙 기간(rule_since)이 다른 행은 키가 같아도 따로 묶는다(12/03 JUJ 요청). 신고건에는 그 기간을 적는다.
+    """
     buckets: dict[tuple[str, ...], tuple[DeclarationKey, list[HistoryRow]]] = {}
     for r in sort_rows(rows, list(getattr(settings, "sort_by", []) or [])):
         k = row_key(r, settings)
-        bucket = key_tuple(k)
+        bucket = (*key_tuple(k), row_since(r))
         if not material_key(r):
             # 재질이 정해지지 않은 행은 한 행씩 따로 둔다(재질 없는 행끼리 묶이지 않게, 11/26 LSY)
             bucket = (*bucket, "no-material", r.row_id)
@@ -55,14 +59,17 @@ def group_rows(rows: list[HistoryRow], settings: ShipperSettings) -> list[Declar
             if not arrival:
                 warnings.append(W_NO_ARRIVAL)
             out.append(
-                Declaration(
-                    declaration_id=f"{settings.shipper_id}-D{len(out) + 1:03d}",
-                    shipper_id=settings.shipper_id,
-                    key=k,
-                    row_ids=[r.row_id for r in chunk],
-                    record_nos=records,
-                    arrival_date=arrival,
-                    warnings=warnings,
+                with_since(
+                    Declaration(
+                        declaration_id=f"{settings.shipper_id}-D{len(out) + 1:03d}",
+                        shipper_id=settings.shipper_id,
+                        key=k,
+                        row_ids=[r.row_id for r in chunk],
+                        record_nos=records,
+                        arrival_date=arrival,
+                        warnings=warnings,
+                    ),
+                    row_since(chunk[0]),
                 )
             )
     return out
