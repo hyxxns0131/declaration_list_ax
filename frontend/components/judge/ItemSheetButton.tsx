@@ -93,6 +93,7 @@ export function ItemSheetButton({
       }
     } catch (e) {
       setError(e);
+      setOpen(true); // 바로 받기에서 실패하면 창으로 이유를 보여 줌
     } finally {
       setBusy(false);
     }
@@ -126,7 +127,7 @@ export function ItemSheetButton({
                 }
               : undefined
           }
-          disabled={disabled}
+          disabled={disabled || busy}
           aria-label={
             compact
               ? `${HOME.buttons.itemSheet} (${selectedRowIds.length})`
@@ -138,9 +139,28 @@ export function ItemSheetButton({
               : undefined
           }
           onClick={() => {
-            setOpen(true);
             setDone("");
             setError(null);
+            if (!lazy) {
+              setOpen(true);
+              return;
+            }
+            // 신고건 바로 받기(12/03): 먼저 검사 → 문제 없으면 창 없이 바로 만들고 내려받기, 문제 있을 때만 창에 이유
+            setBusy(true);
+            previewItemSheet(selectedRowIds)
+              .then(async (p) => {
+                setCheck(p);
+                if (!p.ok) {
+                  setOpen(true);
+                  return;
+                }
+                await make();
+              })
+              .catch((e) => {
+                setError(e);
+                setOpen(true);
+              })
+              .finally(() => setBusy(false));
           }}
         >
           {compact ? <DownloadIcon /> : HOME.buttons.itemSheet}
