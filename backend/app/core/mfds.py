@@ -77,23 +77,44 @@ def factory_status(f: dict) -> str:
     return ", ".join(bad) or "정상"
 
 
+def name_queries(company: str) -> list[str]:
+    """식약처 API는 회사명 글자를 그대로 찾는다 — 'CO., LTD.'와 'CO.,LTD.'를 다르게 본다(12/01 A사·B사).
+    원래 이름 → 쉼표·괄호 뒤 띄어쓰기를 없앤 이름 → 앞 낱말(4자 이상) 순서로 찾고, 결과는 norm_name이 같은 것만 쓴다."""
+    base = re.sub(r"\s+", " ", (company or "").strip())
+    tight = re.sub(r"\s*([,().])\s*", r"\1", base)
+    words = [w for w in re.split(r"[^A-Za-z0-9]+", base) if len(w) >= 4]
+    out: list[str] = []
+    for q in (base, tight, words[0] if words else ""):
+        if q and q not in out:
+            out.append(q)
+    return out
+
+
 def factories(company: str) -> list[dict]:
-    """회사명 → 등록 공장 [{code, name, address, status}] (이름이 정확히 같은 것만)."""
+    """회사명 → 등록 공장 [{code, name, address, status}] (띄어쓰기·문장부호만 다른 같은 이름까지)."""
     key = f"maker:{norm_name(company)}"
     hit = store.cache_get(key, CACHE_HOURS)
-    if isinstance(hit, list):
+    if (
+        isinstance(hit, list) and hit
+    ):  # 빈 결과는 다시 찾는다(예전 표기 차이로 못 찾은 것이 남지 않게)
         return hit
-    rows = _call(MAKER_PATH, get_settings().mfds_overseas_maker_api_key, OCTR_MNFT_BSSH_NM=company)
-    out = [
-        {
-            "code": r.get("OCTR_MNFT_BSSH_CD") or "",
-            "name": r.get("OCTR_MNFT_BSSH_NM") or "",
-            "address": r.get("OCTR_MNFT_BSSH_ADDR") or "",
-            "status": factory_status(r),
-        }
-        for r in rows
-        if norm_name(r.get("OCTR_MNFT_BSSH_NM") or "") == norm_name(company)
-    ]
+    api_key = get_settings().mfds_overseas_maker_api_key
+    want = norm_name(company)
+    out: list[dict] = []
+    for q in name_queries(company):
+        rows = _call(MAKER_PATH, api_key, OCTR_MNFT_BSSH_NM=q)
+        out = [
+            {
+                "code": r.get("OCTR_MNFT_BSSH_CD") or "",
+                "name": r.get("OCTR_MNFT_BSSH_NM") or "",
+                "address": r.get("OCTR_MNFT_BSSH_ADDR") or "",
+                "status": factory_status(r),
+            }
+            for r in rows
+            if norm_name(r.get("OCTR_MNFT_BSSH_NM") or "") == want
+        ]
+        if out:
+            break
     store.cache_put(key, out)
     return out
 

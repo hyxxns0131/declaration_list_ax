@@ -1,5 +1,6 @@
 "use client";
 // 판단 근거 팝오버 (DESIGN 5장): 근거 목록 + 다른 후보(만료 실적은 취소선), 고르면 PATCH. 담당: LSY
+// 12/01 팀 결정(기업 요청: 버튼 최소화·마지막 확인): 탭 4는 근거 확인 + 후보 고르기만. 직접 입력은 품목사항 내려받기의 최종 확인에서.
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
@@ -41,7 +42,7 @@ function options(kind: Kind, d: JudgeDetail, row: HistoryRow): Option[] {
     return (d.maker?.candidates ?? []).map((c) => ({
       value: `${name || c.name || ""} (${c.code})`.trim(),
       label: `${c.code}: ${c.address}`,
-      note: typeof c.score === "number" ? JUDGE.evidence.score(c.score) : c.status,
+      note: typeof c.score === "number" ? JUDGE.evidence.score(c.score, d.maker?.rule?.min_score) : c.status,
     }));
   }
   return (d.record?.candidates ?? []).map((c) => ({
@@ -72,7 +73,6 @@ export function JudgeEvidence({
   const [detail, setDetail] = useState<JudgeDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [choice, setChoice] = useState<string>("");
-  const [direct, setDirect] = useState("");
   const [busy, setBusy] = useState(false);
   const cell = row.cells[column];
   const current = String(shown(cell) ?? "");
@@ -84,8 +84,8 @@ export function JudgeEvidence({
   useEffect(() => setChoice(current), [current]);
 
   const apply = async () => {
-    const value = choice === "__direct__" ? direct.trim() : choice;
-    if (!value) return;
+    const value = choice;
+    if (!value || value === current) return;
     setBusy(true);
     try {
       await patchCell(row.row_id, { column, value });
@@ -109,7 +109,7 @@ export function JudgeEvidence({
       footer={
         <>
           <Button onClick={onClose}>닫기</Button>
-          <Button variant="primary" disabled={busy || row.status === "승인"} onClick={apply}>
+          <Button variant="primary" disabled={busy || row.status === "승인" || !choice || choice === current} onClick={apply}>
             {JUDGE.evidence.apply}
           </Button>
         </>
@@ -131,6 +131,12 @@ export function JudgeEvidence({
       {kind === "maker" && detail?.maker && (
         <div style={{ fontSize: font.sm, color: colors.muted }}>
           <div>{JUDGE.evidence.docAddress(detail.maker.address)}</div>
+          {detail.maker.rule && (
+            <div style={{ margin: "4px 0", padding: "6px 8px", background: colors.bgSubtle, borderRadius: 6, color: colors.text }}>
+              <div>{JUDGE.evidence.makerRule(detail.maker.rule.min_score, detail.maker.rule.min_gap)}</div>
+              <div>{JUDGE.evidence.makerPast(detail.maker.rule.prefer_past)}</div>
+            </div>
+          )}
           {detail.maker.notes.map((n) => (
             <div key={n}>· {n}</div>
           ))}
@@ -158,16 +164,8 @@ export function JudgeEvidence({
               {o.note && <span style={{ fontSize: font.sm, color: colors.muted }}>{o.note}</span>}
             </label>
           ))}
-          <label style={{ display: "flex", gap: space.sm, alignItems: "center" }}>
-            <input type="radio" name="cand" checked={choice === "__direct__"} onChange={() => setChoice("__direct__")} />
-            {JUDGE.evidence.direct}
-            <input
-              value={direct}
-              onFocus={() => setChoice("__direct__")}
-              onChange={(e) => setDirect(e.target.value)}
-              style={{ flex: 1, padding: space.xs }}
-            />
-          </label>
+          {opts.length === 0 && <p style={{ margin: 0, color: colors.needCheck }}>? {JUDGE.evidence.noCandidates}</p>}
+          <p style={{ margin: 0, fontSize: font.sm, color: colors.muted }}>{JUDGE.evidence.directInTab5}</p>
         </div>
       )}
     </Modal>

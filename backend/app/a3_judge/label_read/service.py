@@ -1,0 +1,130 @@
+"""모델 라벨 읽기 공개 함수. 담당: LSY [신규] (11/30, 뼈대)
+
+흐름: 모델 자료 목록(model_docs) → 서버 안에서 원본 받기(fetch_for_server) → 사진·글자 꺼내기(media)
+      → 사진 OCR(ocr) → 라벨 사진 고르기(label_score) → 항목 나누기·화주 정보 버리기(fields)
+돌려주는 것: 쓰는 항목(재질·제조자 등)과 이유뿐. 원본 파일·사진·OCR 전체 글자는 돌려주지 않는다(화면 노출 금지).
+다음 단계(규칙 확인 뒤): 재질 칸 → 재질 코드명 맞추기(material/codes·equiv), 못 맞춘 말만 AI 후보(ai_material).
+"""
+
+from pydantic import BaseModel
+from pydantic import Field as PField
+
+from app.a3_judge.label_read.fields import LabelFields, label_score, parse_fields
+from app.a3_judge.label_read.material_map import MaterialMap, map_label_materials
+from app.a3_judge.label_read.media import extract_media
+from app.a3_judge.label_read.ocr import read_lines
+from app.a3_judge.material.codes import load_aliases, load_known_names
+from app.a3_judge.model_docs import service as model_docs
+
+LABEL_KINDS = (
+    "excel",
+    "image",
+    "other",
+)  # 모델 자료 종류 중 라벨이 있을 수 있는 것(other = PDF 등)
+
+
+class LabelResult(BaseModel):
+    ok: bool = False
+    reason: str = ""
+    fields: LabelFields | None = None
+    materials: MaterialMap | None = None  # 재질 칸 → 재질 코드명(맞춘 것·못 맞춘 것)
+    source: str = ""  # 어느 파일(가린 이름)에서 읽었는지
+    notes: list[str] = PField(default_factory=list)
+
+
+def read_label_lines(files: list[tuple[str, bytes]]) -> tuple[list[str], str, list[str]]:
+    """(라벨로 보이는 글자 줄, 그 파일 이름, 메모). 글자 층을 먼저, 없으면 사진 OCR. 가장 라벨다운 것을 고른다."""
+    best: tuple[int, list[str], str] = (0, [], "")
+    notes: list[str] = []
+    ocr_failed = False
+    for name, data in files:
+        m = extract_media(name, data)
+        candidates = [m.texts] if m.texts else []
+        for img in m.images:
+            lines = read_lines(img)
+            if lines is None:
+                ocr_failed = True
+                continue
+            candidates.append(lines)
+        for lines in candidates:
+            s = label_score(lines)
+            if s > best[0]:
+                best = (s, lines, name)
+    if ocr_failed:
+        notes.append(
+            "이 PC에서 사진 글자를 읽지 못함(Windows OCR 필요) — 사진은 외부로 보내지 않음"
+        )
+    return best[1], best[2], notes
+
+
+def read_model_label(
+    shipper_id: str, model: str, record_no: str = "", name_en: str = ""
+) -> LabelResult:
+    docs = model_docs.find_model_docs(shipper_id, model, record_no, name_en)
+    if not docs.get("ok"):
+        return LabelResult(reason=docs.get("reason", "모델 자료 없음"))
+    targets = [
+        f for f in docs["files"] if f["kind"] in LABEL_KINDS or f["name"].lower().endswith(".pdf")
+    ]
+    if docs.get("basis") == "record":
+        # B사 실적번호 폴더: 다른 모델 자료가 섞여 있다 → 담당자가 고른 것, 없으면 제품명이 겹치는 것만 읽는다
+        chosen = [f for f in targets if f.get("chosen")]
+        named = [f for f in targets if f.get("score", 0) > 0]
+        targets = chosen or named
+        if not targets:
+            return LabelResult(
+                reason="실적번호 폴더에서 이 모델 자료를 정하지 못함 — 자료 목록에서 '이 모델 자료'를 골라 주세요"
+            )
+    files: list[tuple[str, bytes]] = []
+    shown: dict[str, str] = {}
+    for f in targets:
+        got = model_docs.fetch_for_server(f["id"])
+        if got:
+            files.append(got)
+            shown[got[0]] = f["name"]  # 받은 이름(구글 시트면 .xlsx가 붙음) → 화면용 가린 이름
+    if not files:
+        return LabelResult(reason="라벨·현품사진 파일 없음")
+    lines, src, notes = read_label_lines(files)
+    if not lines:
+        return LabelResult(reason="라벨로 보이는 글자를 찾지 못함", notes=notes)
+    fields = parse_fields(lines, expect_model=model)
+    if not fields.model_confirmed:
+        notes.append(f"라벨 글자에서 모델 {model}을(를) 찾지 못함 — 다른 모델 라벨인지 확인")
+    mats = map_label_materials(fields.material, load_known_names(), load_aliases())
+    if fields.material and mats.unknown:
+        notes.append(
+            f"재질 코드명으로 못 맞춘 표기: {', '.join(mats.unknown)} → 확인 필요(AI 후보 대상)"
+        )
+    return LabelResult(
+        ok=True, fields=fields, materials=mats, source=shown.get(src, ""), notes=notes
+    )
+
+
+def read_and_store(shipper_id: str, model: str, record_no: str = "", name_en: str = "") -> dict:
+    """[라벨 읽기] 버튼: 읽고 → 재질 관련 값만 저장 → 화면용 결과(제조자는 저장하지 않고 이번 응답에만)."""
+    from app.a3_judge.label_read.store import StoredLabel, save
+
+    res = read_model_label(shipper_id, model, record_no, name_en)
+    if not res.ok or not res.fields:
+        return {"ok": False, "reason": res.reason, "notes": res.notes}
+    mats = res.materials or MaterialMap()
+    stored = save(
+        shipper_id,
+        StoredLabel(
+            model=model,
+            model_confirmed=res.fields.model_confirmed,
+            material_text=res.fields.material,
+            code_names=mats.code_names,
+            unknown=mats.unknown,
+            terms=[t.model_dump() for t in mats.terms],
+            source=res.source,
+            notes=res.notes,
+        ),
+    )
+    return {
+        "ok": True,
+        "stored": stored.model_dump(),
+        # 저장하지 않는 값(이번 화면에만): 제조자 — 서류 제조사와 비교 표시용
+        "maker": res.fields.maker,
+        "dropped": res.fields.dropped,
+    }

@@ -15,7 +15,10 @@ PATCH /history/{row_id}                           담당자 수정(final_value)
 DELETE /history/{row_id}                          행 지우기(승인 행 금지)
 POST  /history/{row_id}/move                      행 이동
 GET   /history/{row_id}/review                    검수 패널 데이터
-POST  /history/{row_id}/confirm                   확인함 / 확인 취소
+POST  /history/{row_id}/confirm                   확인함 / 확인 취소(선택 사항, 11/30)
+POST  /history/groups/move                        ③ 행을 다른 신고건으로 옮기기·새 신고건으로 나누기(target="new") — HS 11/30
+POST  /history/groups/merge                       ③ 두 신고건 합치기
+POST  /history/groups/undo                        ③ 사람이 정한 신고건 되돌리기(자동 묶기로)
 """
 
 from typing import Any
@@ -24,6 +27,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel
 
 from app.a1_history.fill import service as fill_service
+from app.a1_history.groups import service as groups_service
 from app.a1_history.review import service as review_service
 from app.a1_history.rows import service
 from app.a1_history.rows.steps import steps as compute_steps
@@ -40,8 +44,9 @@ DEFAULT_VIEW = (
     "모선명",
     "반입일",
     "한글 제품명(모델넘버)",
-    "재질 (재질 코드명으로 작성, 가나다 순으로 기재)",
     "제조사",
+    "재질 (재질 코드명으로 작성, 가나다 순으로 기재)",
+    "재질 구분 (깊이·용량·용도)",  # 제품 정보 묶음(HS 요청 12/01)
     "영문 제품명",
     "입수",
     "카톤 수",
@@ -66,6 +71,40 @@ class ConfirmIn(BaseModel):
 
 class MoveIn(BaseModel):
     before_row_id: str | None = None
+
+
+# ── ③ 신고건 사람이 고치기(HS 결정 11/30). /{row_id}/... 보다 먼저 등록한다 ──
+class GroupMoveIn(BaseModel):
+    shipper_id: str
+    row_ids: list[str]
+    target: str  # 신고건 번호, 또는 "new"(새 신고건으로 나누기)
+
+
+class GroupMergeIn(BaseModel):
+    shipper_id: str
+    from_id: str
+    into_id: str
+
+
+class GroupUndoIn(BaseModel):
+    shipper_id: str
+    row_ids: list[str] = []
+    declaration_id: str = ""
+
+
+@router.post("/groups/move")
+def group_move(body: GroupMoveIn) -> dict:
+    return groups_service.move(body.shipper_id, body.row_ids, body.target)
+
+
+@router.post("/groups/merge")
+def group_merge(body: GroupMergeIn) -> dict:
+    return groups_service.merge(body.shipper_id, body.from_id, body.into_id)
+
+
+@router.post("/groups/undo")
+def group_undo(body: GroupUndoIn) -> dict:
+    return groups_service.undo(body.shipper_id, body.row_ids, body.declaration_id)
 
 
 @router.get("")
@@ -94,6 +133,36 @@ def mismatches(shipper_id: str, status: str | None = None) -> list[dict]:
     return review_service.list_mismatches(shipper_id, status)
 
 
+class ManualRowIn(BaseModel):
+    shipper_id: str
+    bl_no: str = ""
+    values: dict[str, Any] = {}
+
+
+@router.post("/rows")
+def manual_row(body: ManualRowIn) -> HistoryRow:
+    """③ [+ 행 직접 추가]: 서류에 없던 품목(넣은 칸은 final_value·근거 MANUAL, '직접 추가' 표시)."""
+    return service.create_manual_row(body.shipper_id, body.bl_no, body.values)
+
+
+@router.post("/rows/restore")
+def restore_row(row: HistoryRow) -> HistoryRow:
+    """지운 행 되돌리기(DELETE /history/{row_id} 응답의 row)."""
+    return service.restore_row(row)
+
+
+@router.get("/review-rows")
+def review_rows(shipper_id: str) -> dict:
+    """화면 ② 왼쪽 목록: 행·필터 숫자를 한 함수로(미해결·해결됨·전체 숫자 = 목록 개수)."""
+    return review_service.review_rows(shipper_id)
+
+
+@router.post("/fill-if-changed")
+def fill_if_changed(shipper_id: str) -> dict:
+    """③을 열 때: 2번 탭 등록 정보가 바뀌었으면 재질·제조사·실적을 자동으로 다시 채운다."""
+    return fill_service.fill_if_changed(shipper_id)
+
+
 @router.post("/fill")
 def fill(shipper_id: str) -> dict:
     return fill_service.fill(shipper_id)
@@ -101,7 +170,10 @@ def fill(shipper_id: str) -> dict:
 
 @router.get("/steps")
 def steps(shipper_id: str) -> dict:
-    return compute_steps(work_db.list_rows(shipper_id))
+    return compute_steps(
+        work_db.list_rows(shipper_id),
+        to_pick=review_service.open_conflicts(shipper_id)["items"],
+    )
 
 
 @router.get("/columns")
@@ -143,8 +215,9 @@ def patch(row_id: str, body: PatchIn) -> HistoryRow:
 
 @router.delete("/{row_id}")
 def delete(row_id: str) -> dict:
-    service.delete_row(row_id)
-    return {"ok": True}
+    """행 삭제. 응답의 row를 POST /history/rows/restore로 보내면 되돌린다."""
+    row = service.delete_row(row_id)
+    return {"ok": True, "row": row.model_dump(mode="json")}
 
 
 @router.post("/{row_id}/move")

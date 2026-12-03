@@ -19,6 +19,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import BinaryIO
 
+from app.a4_settings.shippers import overrides
 from app.core.config import get_settings
 
 FILE_NAME = "shipper_registry.json"
@@ -52,7 +53,8 @@ def load() -> dict:
     path = registry_path()
     if not path.exists():
         return empty()
-    data = json.loads(path.read_text(encoding="utf-8"))
+    # Windows: 다른 스레드의 교체 순간 PermissionError → 잠깐 다시 시도(overrides와 같은 방식)
+    data = json.loads(overrides.retry_permission(lambda: path.read_text(encoding="utf-8")))
     data.setdefault("version", 1)
     data.setdefault("last_seq", 0)
     data.setdefault("shippers", {})
@@ -69,7 +71,7 @@ def save(data: dict) -> None:
             f.write("\n")
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        overrides.retry_permission(lambda: os.replace(tmp, path))
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -128,10 +130,13 @@ def locked(timeout: float = 5.0) -> Iterator[None]:
 
 
 def reconcile(data: dict, rules_shippers_dir: Path) -> bool:
-    """강제 종료로 남은 pending 정리. 규칙 파일이 있으면 active, 없으면 abandoned(ID는 계속 예약)."""
+    """강제 종료로 남은 pending 정리. 설정이 만들어졌으면 active, 아니면 abandoned(ID는 계속 예약).
+    설정 = DATA_DIR/shipper_settings.json의 created 항목(팀 협의 11/30) 또는 예전 방식의 저장소 규칙 파일."""
+    created = set(overrides.created_ids())
     changed = False
     for sid, entry in data["shippers"].items():
         if entry.get("status") == PENDING:
-            entry["status"] = ACTIVE if (rules_shippers_dir / f"{sid}.json").exists() else ABANDONED
+            made = sid in created or (rules_shippers_dir / f"{sid}.json").exists()
+            entry["status"] = ACTIVE if made else ABANDONED
             changed = True
     return changed

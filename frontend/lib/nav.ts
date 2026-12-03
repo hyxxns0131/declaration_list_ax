@@ -1,5 +1,5 @@
-// 화면 길잡이: 상단 탭(홈 + 6개)과 탭별 사이드바 메뉴. 경로·순서는 이 파일 한 곳에서만 정한다. 담당: KHS
-// 탭 순서: 1 기업 설정(JUJ) → 2 서류 등록·만료 알림(YHS) → 3 검역 리스트(KHS) → 4 재질·실적 판단(LSY) → 5 품목사항 엑셀(LSY) → 6 연결 설정(KHS).
+// 화면 길잡이: 상단 탭(홈 + 5개)과 탭별 사이드바 메뉴. 경로·순서는 이 파일 한 곳에서만 정한다. 담당: KHS
+// 탭 순서: 1 기업 설정(JUJ) → 2 서류 등록·만료 알림(YHS) → 3 검역 리스트(KHS) → 4 재질·실적 판단(LSY) → 5 연결 설정(KHS). 예전 5 품목사항 엑셀은 탭 4 사이드바로 합침(HS 요청 12/02).
 // 데이터 흐름 순서(설정 → 실적 등록 → 검역이력 → 판단). 탭 순서 변경: 로직 점검 반영 11/25
 import { T } from "@/lib/text/common";
 
@@ -12,7 +12,7 @@ export interface SideItem {
 }
 
 export interface Tab {
-  key: "home" | "registry" | "list" | "judge" | "itemSheet" | "settings" | "connections";
+  key: "home" | "registry" | "list" | "judge" | "settings" | "connections";
   href: string;
   label: string;
   owner: string;
@@ -60,8 +60,7 @@ export const TABS: readonly Tab[] = [
     side: [
       // 업무 순서 ①②③ (탭을 누르면 ③ 완성된 검역 리스트가 열린다: 탭 href = /history/)
       { href: "/history/upload/", label: T.side.list.upload, icon: "⇪", step: 1 },
-      { href: "/history/review/", label: T.side.list.review, icon: "⇆", step: 2 },
-      { href: "/history/", label: T.side.list.table, icon: "▤", step: 3 },
+      { href: "/history/", label: T.side.list.table, icon: "▤", step: 2 },
     ],
   },
   {
@@ -71,19 +70,12 @@ export const TABS: readonly Tab[] = [
     owner: "LSY",
     side: [
       { href: "/judge/", label: T.side.judge.groups, icon: "▦" },
-      { href: "/judge/evidence/", label: T.side.judge.evidence, icon: "ⓘ" },
+      // 품목사항 내려받기·최종 확인 표(예전 탭 5). 탭 5는 중복이라 없앰(HS 요청 12/02)
+      { href: "/judge/item-sheet/", label: T.side.itemSheet.all, icon: "⇩" },
     ],
   },
   {
-    // 탭 5. 품목사항 엑셀: 판단 탭에서 분리 (HS 요청 11/26). 품목사항 로직(a3_judge/item_sheet)이 LSY라 화면도 LSY
-    key: "itemSheet",
-    href: "/item-sheet/",
-    label: T.tabs.itemSheet,
-    owner: "LSY",
-    side: [{ href: "/item-sheet/", label: T.side.itemSheet.all, icon: "⇩" }],
-  },
-  {
-    // 탭 6. 연결 설정: 가이드라인 밖, HS 요청 11/25 (번호 6: HS 요청 11/26)
+    // 탭 5. 연결 설정: 가이드라인 밖, HS 요청 11/25 (번호 5: 품목사항 탭을 없앰, HS 요청 12/02)
     key: "connections",
     href: "/connections/",
     label: T.tabs.connections,

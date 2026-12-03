@@ -44,17 +44,39 @@ def _first(docs: list[ParsedDocument], t: str) -> ParsedDocument | None:
     return next((d for d in reversed(docs) if d.doc_type == t), None)  # 가장 최근 서류
 
 
-def _lines_for(row: HistoryRow, doc: ParsedDocument | None) -> list[DocumentLine]:
+def _model_of(row: HistoryRow, doc_type: str) -> str:
+    return row.source_models.get(doc_type, row.model).upper()
+
+
+def _lines_for(
+    row: HistoryRow, doc: ParsedDocument | None, bl_rows: list[HistoryRow] | None = None
+) -> list[DocumentLine]:
     if not doc:
         return []
     if row.is_part and row.part_lines:  # 합친 부분품 행 = 부분품 줄 전부
         return [ln for ln in doc.lines if ln.is_part]
-    return [
-        ln
-        for ln in doc.lines
-        if ln.model.upper() == row.source_models.get(doc.doc_type, row.model).upper()
-        and ln.is_part == row.is_part
+    key = _model_of(row, doc.doc_type)
+    hits = [ln for ln in doc.lines if ln.model.upper() == key and ln.is_part == row.is_part]
+    # 같은 모델이 서류에 여러 줄이고 리스트에도 같은 수의 행이면 순서대로 한 줄씩(HS 11/27:
+    # 900박스 줄 + 1박스 줄을 합쳐 901로 비교하던 문제). 수가 다르면 전부 합쳐 비교한다.
+    twins = [
+        r
+        for r in (bl_rows or [])
+        if not r.manual and _model_of(r, doc.doc_type) == key and r.is_part == row.is_part
     ]
+    ids = [r.row_id for r in twins]
+    if len(hits) > 1 and len(twins) == len(hits) and row.row_id in ids:
+        return [hits[ids.index(row.row_id)]]
+    if len(hits) == 1 and len(twins) > 1:
+        # 서류(주로 B/L)는 한 줄에 합계로, 리스트는 여러 행: 한 행 값과 비교할 수 없다 → 이 서류는 비움
+        # (합계는 '총 포장 수'에서 본다, HS 11/27 900+1 행이 B/L 901과 각각 불일치로 뜨던 문제)
+        return []
+    return hits
+
+
+def _same_currency(cur: str, doc: ParsedDocument | None) -> bool:
+    other = ((doc.currency if doc else "") or "").strip().upper()
+    return not other or not cur or other == cur.strip().upper()
 
 
 def _sum(lines: list[DocumentLine], name: str) -> float | None:
@@ -79,11 +101,39 @@ def _num(v: object) -> float | None:
         return None
 
 
+_YMD = re.compile(r"^(\d{4})[-./](\d{1,2})[-./](\d{1,2})")
+_DMY = re.compile(r"^(\d{1,2})[-./](\d{1,2})[-./](\d{4})")
+
+
+def _date_keys(text: str) -> set[str] | None:
+    """날짜 표기를 YYYY-MM-DD 후보로(2026-11-06 = 2026.11.6 = 11/6/2026). 11/5/2026처럼 월·일 순서를 모르면
+    두 가지 다 후보로 둔다. 날짜가 아니면 None."""
+    t = text.strip()
+    m = _YMD.match(t)
+    if m:
+        y, mo, d = m.groups()
+        return {f"{y}-{int(mo):02d}-{int(d):02d}"}
+    m = _DMY.match(t)
+    if m:
+        a, b, y = m.groups()
+        out = set()
+        for mo, d in ((a, b), (b, a)):
+            if 1 <= int(mo) <= 12 and 1 <= int(d) <= 31:
+                out.add(f"{y}-{int(mo):02d}-{int(d):02d}")
+        return out or None
+    return None
+
+
 def _different(values: list[object]) -> bool:
     nums = [v for v in values if isinstance(v, int | float)]
     texts = [str(v).strip().upper() for v in values if isinstance(v, str) and v.strip()]
     if nums and max(nums) - min(nums) > TOLERANCE:
         return True
+    dates = [_date_keys(t) for t in texts]
+    if texts and all(dates):
+        # 표기만 다른 같은 날짜는 같다고 본다(11/30: '2026-11-06'과 '11/6/2026')
+        common = set.intersection(*[d for d in dates if d])
+        return not common
     return len(set(texts)) > 1
 
 
@@ -125,6 +175,15 @@ def vessel_item(ci: object, pl: object, bl: object, up: str | None, sheet: objec
 
 def item(name: str, ci: object, pl: object, bl: object, sheet: object, cell: str = "") -> dict:
     diff = _different([ci, pl, bl])
+    docs = [v for v in (ci, pl, bl) if isinstance(v, int | float)]
+    list_diff = bool(
+        cell
+        and not diff
+        and docs
+        and isinstance(sheet, int | float)
+        and _different([docs[0], sheet])
+    )
+    diff = diff or list_diff
     return {
         "item": name,
         "CI": ci,
@@ -136,6 +195,7 @@ def item(name: str, ci: object, pl: object, bl: object, sheet: object, cell: str
         "ai": None,  # OpenAI 분석(ai_check.analyze). None = 분석 안 함(꺼짐·키 없음)
         "different": diff,  # 최종: 코드와 AI 중 하나라도 다르면 True
         "status": "불일치" if diff else "일치",  # 일치 / 불일치 / 해결됨
+        "list_diff": list_diff,  # 서류끼리는 같고 완성된 리스트 값만 다름
     }
 
 
@@ -145,6 +205,18 @@ STATUS_EMPTY = "비어 있음"
 # 다른 값이 있지만 기준 값(유니패스 모선)을 쓰므로 막지 않고 알려만 준다(HS 결정 11/27)
 STATUS_REF = "참고"
 CI_TOTAL_ITEM = "CI 금액 TOTAL (시트 칸 = 줄 합)"
+
+
+def reference_only(items: list[dict]) -> None:
+    """검역이력 칸에 쓰지 않는 값(총중량·총 포장 수·인보이스 번호·서류 날짜·CI 합계 등, 시트 칸 없음)은 서류끼리
+    달라도 사람이 고를 것이 아니다 → '참고'로만 보인다(HS 결정 11/30: 상충하는 값만 고른다). ref_diff=True로 남긴다."""
+    for it in items:
+        if it.get("cell") or it.get(UNIPASS):
+            continue
+        if it.get("different") or it.get("status") == STATUS_BAD:
+            it["ref_diff"] = True
+            it["different"] = False
+            it["status"] = STATUS_REF
 
 
 def merge_ai(items: list[dict], ai: dict[str, dict] | None) -> None:
@@ -157,9 +229,14 @@ def merge_ai(items: list[dict], ai: dict[str, dict] | None) -> None:
             continue
         if it.get(UNIPASS):  # 유니패스 기준 값이 있는 항목은 AI가 다르다 해도 막지 않는다(참고만)
             continue
+        if it["item"] == CI_TOTAL_ITEM:
+            # 합계는 코드가 '본품 줄 합'과 '전체 줄 합' 둘 다 본다. AI는 한쪽만 보고 다르다고 해서(11/30 A사 실제 서류
+            # 3건 모두 본품 줄 합과 같음) 결론은 코드 판단만 쓰고 AI 설명은 참고로 남긴다
+            continue
         ai_diff = bool(a) and a.get("same") is False
         it["different"] = bool(it["code_different"] or ai_diff)
         it["status"] = STATUS_BAD if it["different"] else STATUS_OK
+    reference_only(items)
 
 
 def mark_resolved(row: HistoryRow, items: list[dict], previous: list[dict] | None = None) -> None:
@@ -183,7 +260,7 @@ def crosscheck_row(
     row: HistoryRow, docs: list[ParsedDocument], bl_rows: list[HistoryRow]
 ) -> list[dict]:
     ci, pl, bl = (_first(docs, t) for t in DOC_COLS)
-    ci_l, pl_l, bl_l = (_lines_for(row, doc) for doc in (ci, pl, bl))
+    ci_l, pl_l, bl_l = (_lines_for(row, doc, bl_rows) for doc in (ci, pl, bl))
     # B/L에도 한 품목만 있고 CI·PL 쪽도 한 품목일 때에는 모델 철자 자체를 비교한다.
     if bl and len(bl.lines) == 1 and len(bl_rows) == 1 and not row.part_lines:
         bl_l = bl.lines
@@ -248,8 +325,9 @@ def crosscheck_row(
         item(
             f"금액({cur})" if cur else "금액",
             _sum(ci_l, "amount"),
-            _sum(pl_l, "amount"),
-            _sum(bl_l, "amount"),
+            # 통화가 다른 서류의 금액은 비교하지 않는다(HS 11/27: CI는 KRW, PL은 USD인 건이 전부 불일치로 뜸)
+            _sum(pl_l, "amount") if _same_currency(cur, pl) else None,
+            _sum(bl_l, "amount") if _same_currency(cur, bl) else None,
             _num(row.val(C_PRICE)),
             C_PRICE,
         ),
@@ -281,7 +359,10 @@ def crosscheck_row(
             it["code_different"] = it["different"] = False
             it["status"] = STATUS_EMPTY
         else:
-            diff = abs(ci.total_amount - line_sum) > TOLERANCE
+            # 부분품 시트 줄을 CI에 합쳐 두므로, TOTAL이 '본품 줄 합'이나 '전체 줄 합' 중 하나와 맞으면 일치(HS 11/27)
+            main_sum = _sum([ln for ln in ci.lines if not ln.is_part], "amount")
+            sums = [v for v in (line_sum, main_sum) if v is not None]
+            diff = all(abs(ci.total_amount - v) > TOLERANCE for v in sums)
             it["code_different"] = it["different"] = diff
             it["status"] = STATUS_BAD if diff else STATUS_OK
         out.append(it)
@@ -310,6 +391,7 @@ def crosscheck_row(
                 C_CURRENCY,
             )
         )
+    reference_only(out)
     return out
 
 
@@ -368,7 +450,12 @@ def apply_flags(row: HistoryRow, items: list[dict]) -> None:
     row.set_note("서류 대조", " · ".join(parts) if parts else None)
     # 참고(막지 않음): 모선은 유니패스 값을 쓰고, 서류 모선과 다르면 비고에 알려만 준다(HS 결정 11/27)
     refs = [
-        f"{it['item']}: 유니패스 값 사용, 서류 "
+        f"{it['item']}: "
+        + (
+            "서류끼리 다름(검역이력에 쓰지 않는 값), "
+            if it.get("ref_diff")
+            else "유니패스 값 사용, 서류 "
+        )
         + ", ".join(f"{d} {it[d]}" for d in DOC_COLS if it.get(d) not in (None, ""))
         for it in items
         if it.get("status") == STATUS_REF

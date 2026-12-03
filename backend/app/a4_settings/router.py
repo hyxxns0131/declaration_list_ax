@@ -8,10 +8,7 @@ GET  /settings/shippers/{id}              화주 설정(기본값과 합친 값,
 PUT  /settings/shippers/{id}              저장(검증, 모르는 키 거절) → 그 화주 행 재판단
 POST /settings/shippers/{id}/dry-run      시험 실행(저장 없이 전/후)
 DELETE /settings/shippers/{id}            화주 삭제(기본 A·B 불가, 백업으로 옮김) — HS 요청 11/25
-GET  /settings/drive-folders              드라이브 접수 폴더 아래 폴더 목록(가명만, 조회만) — 팀 보안 기준 11/30
-                                          ?shipper_id= 를 주면 그 화주의 가명 폴더만 고를 수 있음
-GET  /settings/shippers/{id}/drive-folder 연결된 드라이브 폴더(가명만, 드라이브 호출 없음) — 팀 협의 11/30
-PUT  /settings/shippers/{id}/drive-folder 자기 가명 폴더만 연결(가명으로 받고 폴더 ID는 서버 파일에만) — 팀 협의 11/30
+GET  /settings/shippers/{id}/drive-folder 드라이브 접수 폴더 자동 연결·안의 항목(가명·가린 이름만, ID 없음, 조회만) — 12/02
 """
 
 from fastapi import APIRouter
@@ -44,22 +41,9 @@ class DryRunIn(BaseModel):
     bl_no: str | None = None
 
 
-class DriveFolderIn(BaseModel):
-    """가명만 받는다(예: "A기업"). 폴더 ID는 받지도 돌려주지도 않는다(다른 칸을 보내면 422)."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    label: str = PField(min_length=1, max_length=40)
-
-
 @router.get("/rules")
 def rules() -> dict:
     return {"catalog": service.catalog(), "default": service.default()}
-
-
-@router.get("/drive-folders")
-def drive_folder_list(shipper_id: str | None = None) -> dict:
-    return drive_folders.list_folders(shipper_id=shipper_id)
 
 
 @router.get("/shippers")
@@ -90,14 +74,8 @@ def save(shipper_id: str, body: SaveIn) -> dict:
 
 
 @router.get("/shippers/{shipper_id}/drive-folder")
-def drive_folder_get(shipper_id: str) -> dict:
-    return drive_folders.current_folder(shipper_id)
-
-
-@router.put("/shippers/{shipper_id}/drive-folder")
-def drive_folder_put(shipper_id: str, body: DriveFolderIn) -> dict:
-    # 규칙 저장과 달리 rebuild_all을 부르지 않는다(폴더 연결은 행 판단과 무관)
-    return drive_folders.select_folder(shipper_id, body.label)
+def drive_folder(shipper_id: str) -> dict:
+    return drive_folders.auto_folder(shipper_id)
 
 
 @router.post("/shippers/{shipper_id}/dry-run")

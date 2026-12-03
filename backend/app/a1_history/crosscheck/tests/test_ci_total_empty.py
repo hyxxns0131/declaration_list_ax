@@ -2,7 +2,6 @@
 
 from app.a1_history.crosscheck.service import (
     CI_TOTAL_ITEM,
-    STATUS_BAD,
     STATUS_EMPTY,
     apply_flags,
     crosscheck_row,
@@ -40,4 +39,5 @@ def test_ci_total_missing_shows_empty():
 def test_ci_total_still_checked_when_present():
     row = HistoryRow(row_id="r", shipper_id="A", model="RC-100")
     it = _item(row, _ci(2510, 1250))
-    assert it["status"] == STATUS_BAD and it["different"]
+    # 대조는 계속 하지만, 검역이력 칸에 쓰지 않는 값이라 고를 것이 아니라 "참고"(HS 결정 11/30)
+    assert it["status"] == "참고" and it["ref_diff"] and not it["different"]

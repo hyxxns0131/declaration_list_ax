@@ -6,7 +6,17 @@ from pydantic import BaseModel
 from pydantic import Field as PField
 
 DocType = Literal[
-    "CI", "PL", "BL", "CO", "INTAKE_LIST", "IMPORT_DECL", "TEST_REPORT", "PHOTO", "LABEL"
+    "CI",
+    "PL",
+    "BL",
+    "CO",
+    "INTAKE_LIST",
+    "IMPORT_DECL",
+    "TEST_REPORT",
+    "PHOTO",
+    "LABEL",
+    "OTHER",
+    "CI_REF",  # 참고 인보이스(예: 국내 원화 인보이스) — 대조·가격에 쓰지 않음(HS 11/30)
 ]
 
 

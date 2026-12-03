@@ -1,0 +1,646 @@
+"use client";
+// 최종 확인 표(탭 4 › 품목사항 내려받기) (12/01 팀 결정 — 기업 요청: 버튼 최소화, 담당자는 마지막에 확인).
+// - 검역이력 행 전체를 신고건 순서로 보여 주고, 칸에서 바로 고친다(글자 입력·두 번 클릭·F2 → Enter 저장, Esc 취소).
+// - 고친 값 = 담당자 확정 값(final_value, 근거 MANUAL). 저장은 기존 PATCH /history/{row_id} 그대로(재판단·신고건 재계산 포함).
+// - 버튼 없이: 고치고 몇 초 뒤 결과물 드라이브의 '검역이력_화주사' 시트에 자동 반영(한 방향). 상태는 한 줄로만.
+// - 승인된 행·계산 칸(가격(USD)·환율)은 고치지 않는다.
+// - 행이 많을 때(화주당 100~400행): 거르기(찾기·확인할 것만·승인 행), 머리글·왼쪽 두 칸 고정, 줄마다 따로 그림
+//   (칸을 옮길 때 바뀐 줄만 다시 그린다 — 400행에서 방향키가 느리던 것, 12/01). 담당: LSY
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ClipboardEvent, KeyboardEvent, MouseEvent } from "react";
+
+import { onHistorySync, scheduleHistorySync } from "@/components/judge/historySync";
+import { ItemSheetPanel } from "@/components/judge/ItemSheetPanel";
+import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
+import { materialColorMap } from "@/components/judge/materialColors";
+import { RowFilter, emptyFilter, passes } from "@/components/judge/RowFilter";
+import type { RowFilterState } from "@/components/judge/RowFilter";
+import { toTsv } from "@/components/judge/useSheetGrid";
+import { ErrorLine } from "@/components/ui/StateBox";
+import { colors, font, space } from "@/components/ui/tokens";
+import { patchCell } from "@/lib/api/history";
+import type { HistorySheetOut } from "@/lib/api/judge";
+import { fmtCell, shown } from "@/lib/format";
+import { JUDGE } from "@/lib/text/judge";
+import type { CellValue, Declaration, HistoryRow } from "@/lib/types/history";
+
+const F = JUDGE.finalEdit;
+const COMPUTED = new Set(["가격(USD)", "USD 환율", "CI 통화 환율"]);
+const NUM = new Set(["입수", "카톤 수", "순중량", "가격(수출국)"]);
+const CHECK = new Set(["need_check", "mismatch", "need_input"]);
+const MATERIAL_COL = "재질 (재질 코드명으로 작성, 가나다 순으로 기재)";
+
+const th = {
+  textAlign: "left",
+  padding: "6px 8px",
+  borderBottom: `1px solid ${colors.border}`,
+  borderRight: `1px solid ${colors.border}`,
+  fontSize: font.sm,
+  whiteSpace: "nowrap",
+  position: "sticky",
+  top: 0,
+  background: colors.bg,
+  zIndex: 2,
+} as const;
+// 왼쪽 고정 칸: 신고건·B/L (가로로 넘겨도 어느 행인지 보이게)
+const STICKY_LEFT = [0]; // 신고건 칸만 고정(B/L은 고정 안 함), 너비는 내용에 딱 맞게(12/03)
+const stickyCol = (c: number, bg: string) =>
+  c < STICKY_LEFT.length ? ({ position: "sticky", left: STICKY_LEFT[c], background: bg, zIndex: 1, ...(c === STICKY_LEFT.length - 1 ? { boxShadow: `inset -2px 0 0 ${colors.border}` } : {}) } as const) : {};
+const tdBase = {
+  padding: "4px 8px",
+  borderBottom: `1px solid ${colors.border}`,
+  borderRight: `1px solid ${colors.border}`, // 연한 세로 구분선(엑셀 격자)
+  fontSize: font.sm,
+  whiteSpace: "nowrap",
+  maxWidth: 260,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  outline: "none",
+} as const;
+
+type Pos = { r: number; c: number };
+type Line = { row: HistoryRow; group: string; newGroup: boolean; vals: string[]; declId: string; declRows: string[]; matColor?: string };
+
+function toValue(column: string, text: string): CellValue {
+  const t = text.trim();
+  if (NUM.has(column)) {
+    const n = Number(t.replace(/,/g, ""));
+    if (t && Number.isFinite(n)) return n;
+  }
+  return t;
+}
+
+const noop = () => undefined;
+const locked = (row: HistoryRow) => row.status === "승인";
+const editable = (row: HistoryRow, columns: string[], c: number) => c > 0 && !locked(row) && !COMPUTED.has(columns[c - 1]);
+
+type RowProps = {
+  shipperId: string;
+  line: Line;
+  r: number;
+  columns: string[];
+  selFrom: number; // 이 줄에서 고른 칸 범위(없으면 -1)
+  selTo: number;
+  curC: number; // 이 줄의 지금 칸(없으면 -1) — Tab으로 들어올 칸
+  firstRow: boolean;
+  editC: number;
+  editText: string;
+  onEditText: (t: string) => void;
+  onSave: (move?: boolean | "right" | "left") => void;
+  onCancel: () => void;
+  onDown: (r: number, c: number, shift: boolean) => void;
+  onStart: (r: number, c: number) => void;
+  onItems: (line: Line) => void;
+  itemsOpen: boolean;
+};
+
+const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, onItems, itemsOpen }: RowProps) {
+  const lock = locked(line.row);
+  // 확인할 칸 이름 — 가로로 넘기기 전에도 보이게 맨 앞(신고건 칸)에 ⚠ 표시(피드백 11월 '첫 열에 느낌표', 12/03)
+  const issues = columns.filter((col) => {
+    const f = line.row.cells[col];
+    return !!f && CHECK.has(f.flag) && f.final_value == null;
+  });
+  const warn = issues.length > 0 && (
+    <span title={F.rowIssues(issues)} aria-label={F.rowIssues(issues)} style={{ color: colors.mismatch, fontWeight: 700 }}>
+      ⚠
+    </span>
+  );
+  return (
+    <tr style={{ borderTop: line.newGroup && r > 0 ? `3px solid ${colors.border}` : undefined, background: lock ? colors.bgSubtle : undefined }}>
+      {line.vals.map((v, c) => {
+        const field = c > 0 ? line.row.cells[columns[c - 1]] : undefined;
+        const manual = field?.final_value != null;
+        const check = !!field && CHECK.has(field.flag) && !manual;
+        const canEdit = editable(line.row, columns, c);
+        const sel = c >= selFrom && c <= selTo;
+        return (
+          <td
+            key={c}
+            data-r={r}
+            data-c={c}
+            tabIndex={curC === c || (curC < 0 && firstRow && c === 0) ? 0 : -1}
+            aria-selected={sel}
+            onMouseDown={(e: MouseEvent<HTMLElement>) => {
+              if ((e.target as HTMLElement).closest("input,button,a")) return;
+              onDown(r, c, e.shiftKey);
+            }}
+            onDoubleClick={() => onStart(r, c)}
+            title={c === 0 ? undefined : [v, manual ? F.manual : "", check && field?.memo ? field.memo : ""].filter(Boolean).join(" · ")}
+            style={{
+              ...tdBase,
+              ...stickyCol(c, check ? colors.needCheckSoft : lock ? colors.bgSubtle : colors.bg),
+              cursor: canEdit ? "cell" : "default",
+              color: c === 0 || !canEdit ? colors.muted : colors.text,
+              fontWeight: c === 0 && line.newGroup ? 700 : 400,
+              background: check
+                ? colors.needCheckSoft
+                : c < STICKY_LEFT.length
+                  ? lock
+                    ? colors.bgSubtle
+                    : colors.bg
+                  : columns[c - 1] === MATERIAL_COL
+                    ? line.matColor // 원본 시트처럼 같은 재질 = 같은 색(12/01)
+                    : undefined,
+              boxShadow: sel ? `inset 0 0 0 2px ${colors.primary}` : manual ? `inset 3px 0 0 ${colors.edited}` : "none",
+            }}
+          >
+            {editC === c ? (
+              <input
+                autoFocus
+                value={editText}
+                aria-label={F.editLabel(columns[c - 1])}
+                onChange={(e) => onEditText(e.target.value)}
+                onKeyDown={(e) => {
+                  e.stopPropagation(); // 표의 이동 키와 섞이지 않게
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    onSave(true); // 엑셀처럼 저장하고 아래 칸으로
+                  } else if (e.key === "Tab") {
+                    e.preventDefault();
+                    onSave(e.shiftKey ? "left" : "right"); // 엑셀처럼 저장하고 옆 칸으로(12/02 피드백)
+                  } else if (e.key === "Escape") {
+                    onCancel();
+                  }
+                }}
+                onBlur={() => onSave()}
+                style={{ width: "100%", minWidth: 120, font: "inherit", padding: 2 }}
+              />
+            ) : c === 0 && !line.newGroup ? (
+              warn || ""
+            ) : c === 0 && line.declId ? (
+              // 신고건 첫 행: 이 신고건 품목사항 엑셀 바로 받기(안 되면 창에서 이유, 12/01 '신고건별 만들기' 카드 대신)
+              <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                <span style={{ minWidth: 58 }}>
+                  {v} {warn}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onItems(line)}
+                  title={JUDGE.itemPanel.openHint}
+                  aria-pressed={itemsOpen}
+                  style={{
+                    border: `1px solid ${colors.primary}`,
+                    background: itemsOpen ? colors.primary : colors.bg,
+                    color: itemsOpen ? "#fff" : colors.primary,
+                    borderRadius: 4,
+                    fontSize: font.sm,
+                    lineHeight: 1.2,
+                    padding: "1px 6px",
+                    whiteSpace: "nowrap",
+                    cursor: "pointer",
+                  }}
+                >
+                  {JUDGE.itemPanel.open}
+                </button>
+                <ItemSheetButton shipperId={shipperId} selectedRowIds={line.declRows} declarationId={line.declId} onCreated={noop} lazy compact />
+              </span>
+            ) : (
+              v
+            )}
+          </td>
+        );
+      })}
+    </tr>
+  );
+});
+
+export function FinalEditTable({
+  shipperId,
+  rows,
+  decls,
+  columns,
+}: {
+  shipperId: string;
+  rows: HistoryRow[];
+  decls: Declaration[];
+  columns: string[];
+}) {
+  const [data, setData] = useState<HistoryRow[]>(rows);
+  // 기본은 승인 안 된 행 전체(최종 확인은 전부 봐야 해서 '확인할 것만'은 끔)
+  const [filter, setFilter] = useState<RowFilterState>(emptyFilter("active"));
+  const [cur, setCur] = useState<Pos | null>(null);
+  const [anchor, setAnchor] = useState<Pos | null>(null);
+  const [editing, setEditing] = useState<{ r: number; c: number; text: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [sync, setSync] = useState<{ state: "idle" | "waiting" | "busy"; out: HistorySheetOut | null }>({ state: "idle", out: null });
+  const tableRef = useRef<HTMLTableElement | null>(null);
+  const keyMove = useRef(false);
+
+  useEffect(() => setData(rows), [rows]);
+
+  // 신고건 순서대로, 신고건 밖 행은 맨 뒤. 칸 글자는 행이 바뀔 때만 다시 만든다
+  const all = useMemo(() => {
+    const byId = new Map(data.map((r) => [r.row_id, r]));
+    const out: { row: HistoryRow; group: string; declId: string; declRows: string[] }[] = [];
+    const used = new Set<string>();
+    decls.forEach((d, i) =>
+      d.row_ids.forEach((id) => {
+        const r = byId.get(id);
+        if (r && !used.has(id)) {
+          out.push({ row: r, group: F.group(i + 1), declId: d.declaration_id, declRows: d.row_ids });
+          used.add(id);
+        }
+      }),
+    );
+    data.filter((r) => !used.has(r.row_id)).forEach((r) => out.push({ row: r, group: F.noGroup, declId: "", declRows: [] }));
+    return out;
+  }, [data, decls]);
+
+  // 칸 글자 기억: 칸 목록이 바뀌면 새로(행이 칸 목록보다 먼저 와서 첫 칸만 보이던 문제, 12/01)
+  const cache = useRef(new WeakMap<HistoryRow, { cols: string[]; vals: string[] }>());
+  const matColors = useMemo(() => materialColorMap(all.map((l) => String(shown(l.row.cells[MATERIAL_COL]) ?? ""))), [all]);
+  const lines: Line[] = useMemo(() => {
+    const shownRows = all.filter((l) => passes(l.row, filter, l.group));
+    return shownRows.map((l, i) => {
+      const hit = cache.current.get(l.row);
+      let vals = hit && hit.cols === columns ? hit.vals : undefined;
+      if (!vals) {
+        vals = [l.group, ...columns.map((c) => fmtCell(c, shown(l.row.cells[c])))];
+        cache.current.set(l.row, { cols: columns, vals });
+      }
+      const matColor = matColors.get(String(shown(l.row.cells[MATERIAL_COL]) ?? "").trim());
+      return { ...l, vals, matColor, newGroup: i === 0 || shownRows[i - 1].group !== l.group };
+    });
+  }, [all, filter, columns, matColors]);
+  const nRows = lines.length;
+  const nCols = columns.length + 1;
+
+  // 거르기를 바꾸면 고른 칸을 처음으로
+  useEffect(() => {
+    setCur(null);
+    setAnchor(null);
+    setEditing(null);
+  }, [filter]);
+
+  // 키보드로 옮긴 칸에 초점
+  useEffect(() => {
+    if (!cur || !keyMove.current) return;
+    keyMove.current = false;
+    tableRef.current?.querySelector<HTMLElement>(`:scope > tbody > tr > td[data-r="${cur.r}"][data-c="${cur.c}"]`)?.focus();
+  }, [cur]);
+
+  const a = anchor ?? cur;
+  const range = cur && a ? { r1: Math.min(a.r, cur.r), r2: Math.max(a.r, cur.r), c1: Math.min(a.c, cur.c), c2: Math.max(a.c, cur.c) } : null;
+
+  const linesRef = useRef(lines);
+  useEffect(() => {
+    linesRef.current = lines;
+  }, [lines]);
+  // 되돌리기(Ctrl+Z): 고치기 한 번(입력·붙여넣기·지우기)마다 고치기 전 확정 값을 쌓아 둔다
+  const undoRef = useRef<{ rowId: string; column: string; prev: CellValue | null }[][]>([]);
+  const remember = (batch: { row: HistoryRow; column: string }[]) => {
+    if (!batch.length) return;
+    undoRef.current.push(batch.map((b) => ({ rowId: b.row.row_id, column: b.column, prev: (b.row.cells[b.column]?.final_value ?? null) as CellValue | null })));
+    if (undoRef.current.length > 50) undoRef.current.shift();
+  };
+  const dragRef = useRef(false);
+  useEffect(() => {
+    const up = () => {
+      dragRef.current = false;
+    };
+    window.addEventListener("mouseup", up);
+    return () => window.removeEventListener("mouseup", up);
+  }, []);
+  const onDown = useCallback((r: number, c: number, shift: boolean) => {
+    dragRef.current = true;
+    setCur({ r, c });
+    if (!shift) setAnchor({ r, c });
+  }, []);
+  const onStart = useCallback(
+    (r: number, c: number, text?: string) => {
+      const line = linesRef.current[r];
+      if (!line || !editable(line.row, columns, c)) return;
+      setEditing({ r, c, text: text ?? String(shown(line.row.cells[columns[c - 1]]) ?? "") });
+    },
+    [columns],
+  );
+
+  // 시트 반영은 공용 예약(historySync): 탭을 옮겨도 예약이 취소되지 않고, 탭 4에서 고른 값도 같은 방식으로 반영(12/01)
+  const schedule = useCallback(() => scheduleHistorySync(shipperId), [shipperId]);
+  useEffect(
+    () =>
+      onHistorySync((sid, s) => {
+        if (sid === shipperId) setSync((old) => ({ state: s.state, out: s.out ?? (s.state === "idle" ? null : old.out) }));
+      }),
+    [shipperId],
+  );
+
+  const editRef = useRef(editing);
+  useEffect(() => {
+    editRef.current = editing;
+  }, [editing]);
+  const onSave = useCallback(async (move?: boolean | "right" | "left") => {
+    const ed = editRef.current;
+    if (!ed) return;
+    editRef.current = null; // Enter 뒤 blur로 두 번 저장하지 않게
+    setEditing(null);
+    if (move) {
+      const nc = columns.length; // 0번 = 신고건 칸, 1..nc = 값 칸
+      const next =
+        move === true
+          ? { r: Math.min(linesRef.current.length - 1, ed.r + 1), c: ed.c }
+          : { r: ed.r, c: Math.max(0, Math.min(nc, ed.c + (move === "right" ? 1 : -1))) };
+      keyMove.current = true;
+      setCur(next);
+      setAnchor(next);
+    } else {
+      keyMove.current = true; // 저장 뒤 표로 초점을 돌려 방향키가 바로 먹게
+      setCur({ r: ed.r, c: ed.c });
+    }
+    const line = linesRef.current[ed.r];
+    if (!line) return;
+    const column = columns[ed.c - 1];
+    const before = String(shown(line.row.cells[column]) ?? "");
+    if (ed.text.trim() === before.trim()) return;
+    setError(null);
+    try {
+      const body =
+        ed.text.trim() === "" && line.row.cells[column]?.final_value != null ? { column, clear: true } : { column, value: toValue(column, ed.text) };
+      remember([{ row: line.row, column }]);
+      const updated = await patchCell(line.row.row_id, body);
+      setData((d) => d.map((x) => (x.row_id === updated.row_id ? updated : x)));
+      schedule();
+    } catch (e) {
+      setError(e);
+    }
+  }, [columns, schedule]);
+  const onCancel = useCallback(() => {
+    editRef.current = null;
+    setEditing(null);
+  }, []);
+  const onEditText = useCallback((text: string) => setEditing((e) => (e ? { ...e, text } : e)), []);
+
+  const go = (p: Pos, extend: boolean) => {
+    const next = { r: Math.max(0, Math.min(nRows - 1, p.r)), c: Math.max(0, Math.min(nCols - 1, p.c)) };
+    keyMove.current = true;
+    setCur(next);
+    if (!extend) setAnchor(next);
+  };
+
+  // 엑셀에서 복사한 칸(탭·줄바꿈)을 고른 칸부터 붙여 넣기(12/01). 고칠 수 없는 칸(승인 행·계산 칸)은 건너뜀
+  const [pasteNote, setPasteNote] = useState("");
+  // 신고건 [품목사항] 펼침(12/02 B안): 같은 신고건을 다시 누르면 닫힘
+  const [items, setItems] = useState<{ declId: string; group: string; rows: string[] } | null>(null);
+  const onItems = useCallback((line: Line) => {
+    setItems((cur) => (cur?.declId === line.declId ? null : { declId: line.declId, group: line.group, rows: line.declRows }));
+  }, []);
+  const onItemRowChanged = useCallback(
+    (updated: HistoryRow) => {
+      setData((d) => d.map((x) => (x.row_id === updated.row_id ? updated : x)));
+      schedule();
+    },
+    [schedule],
+  );
+  const onPaste = async (e: ClipboardEvent<HTMLTableElement>) => {
+    if (!cur || editing) return;
+    const text = e.clipboardData.getData("text/plain");
+    if (!text) return;
+    e.preventDefault();
+    const grid = text.replace(/\r/g, "").replace(/\n$/, "").split("\n").map((line) => line.split("\t"));
+    const jobs: { row: HistoryRow; column: string; value: string }[] = [];
+    let skipped = 0;
+    grid.forEach((vals, dr) => {
+      const line = lines[cur.r + dr];
+      vals.forEach((v, dc) => {
+        const c = cur.c + dc;
+        if (!line || c >= nCols) return;
+        if (!editable(line.row, columns, c)) {
+          skipped += 1;
+          return;
+        }
+        const column = columns[c - 1];
+        if (String(shown(line.row.cells[column]) ?? "").trim() !== v.trim()) jobs.push({ row: line.row, column, value: v });
+      });
+    });
+    if (!jobs.length) {
+      setPasteNote(F.pasted(0, skipped));
+      return;
+    }
+    setError(null);
+    setPasteNote(F.pasting(jobs.length));
+    let done = 0;
+    remember(jobs);
+    try {
+      for (const j of jobs) {
+        const body = j.value.trim() === "" && j.row.cells[j.column]?.final_value != null ? { column: j.column, clear: true } : { column: j.column, value: toValue(j.column, j.value) };
+        const updated = await patchCell(j.row.row_id, body);
+        setData((d) => d.map((x) => (x.row_id === updated.row_id ? updated : x)));
+        done += 1;
+      }
+    } catch (err) {
+      setError(err);
+    }
+    setPasteNote(F.pasted(done, skipped));
+    if (done) schedule();
+  };
+
+  const copy = async () => {
+    if (!range) return;
+    // 신고 사이트 숫자 칸에 바로 붙도록 숫자의 천 단위 쉼표는 빼고 복사(화면 표시는 그대로, 12/02 기업 피드백)
+    const plain = (v: string) => (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(v) ? v.replace(/,/g, "") : v);
+    const text = toTsv(lines.slice(range.r1, range.r2 + 1).map((l) => l.vals.slice(range.c1, range.c2 + 1).map(plain)));
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1200);
+  };
+
+  const runBatch = async (items: { rowId: string; column: string; body: Parameters<typeof patchCell>[1] }[]) => {
+    setError(null);
+    try {
+      for (const it of items) {
+        const updated = await patchCell(it.rowId, it.body);
+        setData((d) => d.map((x) => (x.row_id === updated.row_id ? updated : x)));
+      }
+    } catch (err) {
+      setError(err);
+    }
+    if (items.length) schedule();
+  };
+  // Delete·Backspace: 고른 범위에서 고칠 수 있는 칸의 확정 값을 지운다 → 프로그램 값(ai_value)으로 돌아감(빈 값 저장은 history PATCH가 받지 않음)
+  const clearRange = () => {
+    if (!range) return;
+    const batch: { row: HistoryRow; column: string }[] = [];
+    for (let r = range.r1; r <= range.r2; r++) {
+      const line = lines[r];
+      if (!line) continue;
+      for (let c = Math.max(1, range.c1); c <= range.c2; c++) {
+        if (!editable(line.row, columns, c)) continue;
+        const column = columns[c - 1];
+        if (String(shown(line.row.cells[column]) ?? "").trim() === "") continue;
+        batch.push({ row: line.row, column });
+      }
+    }
+    remember(batch);
+    void runBatch(
+      batch.map((b) => ({
+        rowId: b.row.row_id,
+        column: b.column,
+        body: b.row.cells[b.column]?.final_value != null ? { column: b.column, clear: true } : { column: b.column, value: "" },
+      })),
+    );
+  };
+  const undo = () => {
+    const last = undoRef.current.pop();
+    if (!last) return;
+    void runBatch(
+      [...last].reverse().map((u) => ({ rowId: u.rowId, column: u.column, body: u.prev == null ? { column: u.column, clear: true } : { column: u.column, value: u.prev } })),
+    );
+  };
+  const onOver = (e: MouseEvent<HTMLTableElement>) => {
+    if (!dragRef.current || e.buttons !== 1 || editing) return;
+    const td = (e.target as HTMLElement).closest<HTMLElement>("td[data-r]");
+    if (!td || td.closest("table") !== tableRef.current) return;
+    const r = Number(td.dataset.r);
+    const c = Number(td.dataset.c);
+    if (cur && cur.r === r && cur.c === c) return;
+    setCur({ r, c });
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLTableElement>) => {
+    if (!cur || editing) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      undo();
+      return;
+    }
+    if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      clearRange();
+      return;
+    }
+    if (mod && e.key.toLowerCase() === "c") {
+      e.preventDefault();
+      void copy();
+      return;
+    }
+    if (mod && e.key.toLowerCase() === "a") {
+      e.preventDefault();
+      setAnchor({ r: 0, c: 0 });
+      setCur({ r: nRows - 1, c: nCols - 1 });
+      return;
+    }
+    if (e.key === "F2" || (e.key.length === 1 && !mod && !e.altKey)) {
+      // 칸을 고른 상태에서 글자를 치면 바로 고치기 시작(엑셀처럼)
+      e.preventDefault();
+      onStart(cur.r, cur.c, e.key === "F2" ? undefined : e.key);
+      return;
+    }
+    const moves: Record<string, Pos> = {
+      ArrowUp: { r: cur.r - 1, c: cur.c },
+      ArrowDown: { r: cur.r + 1, c: cur.c },
+      ArrowLeft: { r: cur.r, c: cur.c - 1 },
+      ArrowRight: { r: cur.r, c: cur.c + 1 },
+    };
+    if (moves[e.key]) {
+      e.preventDefault();
+      go(moves[e.key], e.shiftKey);
+    } else if (e.key === "Tab") {
+      const last = cur.r === nRows - 1 && cur.c === nCols - 1;
+      const first = cur.r === 0 && cur.c === 0;
+      if ((!e.shiftKey && last) || (e.shiftKey && first)) return;
+      e.preventDefault();
+      let { r, c } = cur;
+      c += e.shiftKey ? -1 : 1;
+      if (c >= nCols) [r, c] = [r + 1, 0];
+      if (c < 0) [r, c] = [r - 1, nCols - 1];
+      go({ r, c }, false);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      go({ r: cur.r + (e.shiftKey ? -1 : 1), c: cur.c }, false);
+    } else if (e.key === "Escape") {
+      setAnchor(cur);
+    }
+  };
+
+  const status = (() => {
+    if (sync.state === "waiting") return { text: F.waiting, color: colors.muted };
+    if (sync.state === "busy") return { text: F.syncing, color: colors.muted };
+    if (!sync.out) return { text: F.notYet, color: colors.muted };
+    if (sync.out.ok && sync.out.unchanged) return { text: F.unchanged(sync.out.title ?? ""), color: colors.muted };
+    if (sync.out.ok) return { text: F.synced(sync.out.title ?? "", sync.out.at ?? ""), color: colors.ok };
+    return { text: F.syncFail(sync.out.reason ?? ""), color: colors.needCheck };
+  })();
+
+  return (
+    <div style={{ display: "grid", gap: space.xs }}>
+      <div style={{ fontSize: font.sm, color: status.color }} aria-live="polite">
+        {status.text}{" "}
+        {sync.out?.ok && sync.out.url && (
+          <a href={sync.out.url} target="_blank" rel="noreferrer">
+            {F.open}
+          </a>
+        )}
+      </div>
+      {error !== null && <ErrorLine error={error} />}
+      <RowFilter value={filter} onChange={setFilter} columns={columns} shown={nRows} total={all.length} unit="행" />
+      {nRows === 0 && <div style={{ fontSize: font.sm, color: colors.muted }}>{JUDGE.rowFilter.none}</div>}
+      {items && (
+        <ItemSheetPanel
+          key={items.declId}
+          title={items.group}
+          rowIds={items.rows}
+          onRowChanged={onItemRowChanged}
+          onClose={() => setItems(null)}
+        />
+      )}
+      <div style={{ overflow: "auto", maxHeight: "70vh" }}>
+        <table ref={tableRef} onKeyDown={onKeyDown} onMouseOver={onOver} onPaste={(e) => void onPaste(e)} style={{ borderCollapse: "collapse", minWidth: "100%" }} aria-label={F.label}>
+          <thead>
+            <tr>
+              <th style={{ ...th, ...stickyCol(0, colors.bg), zIndex: 3 }}>{F.groupCol}</th>
+              {columns.map((c, j) => (
+                <th
+                  key={c}
+                  style={{ ...th, ...(j === 0 ? { ...stickyCol(1, colors.bg), zIndex: 3 } : {}), color: COMPUTED.has(c) ? colors.muted : colors.text }}
+                  title={c}
+                >
+                  {c.split(" (")[0]}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((l, r) => {
+              const inSel = !!range && r >= range.r1 && r <= range.r2;
+              return (
+                <Row
+                  key={l.row.row_id}
+                  shipperId={shipperId}
+                  line={l}
+                  r={r}
+                  columns={columns}
+                  selFrom={inSel && range ? range.c1 : -1}
+                  selTo={inSel && range ? range.c2 : -2}
+                  curC={cur?.r === r ? cur.c : -1}
+                  firstRow={r === 0 && !cur}
+                  editC={editing?.r === r ? editing.c : -1}
+                  editText={editing?.r === r ? editing.text : ""}
+                  onEditText={onEditText}
+                  onSave={onSave}
+                  onCancel={onCancel}
+                  onDown={onDown}
+                  onStart={onStart}
+                  onItems={onItems}
+                  itemsOpen={!!items && items.declId === l.declId && l.newGroup}
+                />
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div style={{ fontSize: font.sm, color: colors.muted }}>{copied ? JUDGE.page.gridCopied : pasteNote || F.hint}</div>
+    </div>
+  );
+}

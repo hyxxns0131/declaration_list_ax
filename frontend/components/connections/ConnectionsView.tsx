@@ -1,5 +1,5 @@
 "use client";
-// 탭 6. 연결 설정 화면 본문. part="external" → 전체 연결 표(/connections), part="ai" → AI 모델 카드(/connections/ai).
+// 탭 5. 연결 설정 화면 본문. part="external" → 전체 연결 표(/connections), part="ai" → AI 모델 카드(/connections/ai).
 // 두 화면이 같은 상태·[연결 검사] 동작을 쓰므로 한 파일에 둔다. 담당: KHS (HS 요청 11/25)
 import { useCallback, useEffect, useState } from "react";
 
@@ -14,6 +14,10 @@ import { T } from "@/lib/text/common";
 import type { AiModelOption, ConnRow, Connections } from "@/lib/types/core";
 
 function stateOf(row: ConnRow): { tone: Tone; text: string; detail: string } {
+  if (!row.configured && (row.need === "optional" || row.need === "later")) {
+    const n = CONN.need[row.need];
+    return { tone: "neutral", text: n.text, detail: n.detail };
+  }
   if (row.last) {
     const tone: Tone = row.last.state === "ok" ? "ok" : row.last.state === "fail" ? "mismatch" : "needInput";
     return { tone, text: CONN.state[row.last.state], detail: row.last.message };

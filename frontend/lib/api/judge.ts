@@ -8,12 +8,42 @@ import type {
   ItemSheetOut,
   ItemSheetPreview,
   JudgeDetail,
+  ModelDocs,
 } from "@/lib/types/judge";
 
-export const getJudge = (rowId: string) => api<JudgeDetail>(`/judge/${encodeURIComponent(rowId)}`);
+export const getJudge = (rowId: string) =>
+  api<JudgeDetail>(`/judge/${encodeURIComponent(rowId)}`);
 
 export const computeDeclarations = (shipperId: string) =>
-  api<Declaration[]>(`/judge/declarations${qs({ shipper_id: shipperId })}`, { method: "POST" });
+  api<Declaration[]>(`/judge/declarations${qs({ shipper_id: shipperId })}`, {
+    method: "POST",
+  });
+
+/** 기업 설정을 바꾼 뒤 재질·제조사·실적 다시 판단(확정 값 유지) */
+/** 다시 판단. onlyIfChanged면 행·등록·설정·라벨·날짜가 그대로일 때 건너뜀(탭 4를 열 때, 12/01) */
+export const rejudgeShipper = (shipperId: string, onlyIfChanged = false) =>
+  api<{ rejudged: number; skipped?: boolean }>(
+    `/judge/rejudge${qs({ shipper_id: shipperId, only_if_changed: onlyIfChanged ? "true" : null })}`,
+    { method: "POST" },
+  );
+
+export interface GoogleSheetOut {
+  ok: boolean;
+  reason?: string;
+  title?: string;
+  url?: string;
+  rows?: number;
+}
+
+/** 신고건 1건 → 공유 폴더에 구글 시트 새로 만들기(ITEM_SHEET_FOLDER_ID). 로그인·폴더 없으면 ok=false + reason */
+export const createItemGoogleSheet = (
+  shipperId: string,
+  declarationId: string,
+) =>
+  api<GoogleSheetOut>(
+    `/judge/item-sheet/google?shipper_id=${encodeURIComponent(shipperId)}&declaration_id=${encodeURIComponent(declarationId)}`,
+    { method: "POST" },
+  );
 
 export const getDeclarations = (shipperId: string) =>
   api<Declaration[]>(`/judge/declarations${qs({ shipper_id: shipperId })}`);
@@ -25,20 +55,35 @@ export const previewItemSheet = (rowIds: string[]) =>
   });
 
 export const createItemSheet = (rowIds: string[]) =>
-  api<ItemSheetOut>("/judge/item-sheet", { method: "POST", body: JSON.stringify({ row_ids: rowIds }) });
+  api<ItemSheetOut>("/judge/item-sheet", {
+    method: "POST",
+    body: JSON.stringify({ row_ids: rowIds }),
+  });
 
-export async function downloadItemSheet(fileId: string, filename: string): Promise<void> {
-  saveBlob(await apiBlob(`/judge/item-sheet/${encodeURIComponent(fileId)}`), filename);
+export async function downloadItemSheet(
+  fileId: string,
+  filename: string,
+): Promise<void> {
+  saveBlob(
+    await apiBlob(`/judge/item-sheet/${encodeURIComponent(fileId)}`),
+    filename,
+  );
 }
 
 /** 같은 품목끼리 묶음(재질·제조업소·품목·실적번호). 고르기만 하고 신고건을 합치지 않는다. HS 요청 11/26 */
 export const getItemGroups = (shipperId: string, groupBy: ItemGroupBasis) =>
-  api<ItemGroup[]>(`/judge/item-sheet-groups${qs({ shipper_id: shipperId, group_by: groupBy })}`);
+  api<ItemGroup[]>(
+    `/judge/item-sheet-groups${qs({ shipper_id: shipperId, group_by: groupBy })}`,
+  );
 
-/** 전체(아무것도 안 주면) / 고른 신고건 / 고른 묶음 → ZIP(신고건마다 xlsx + 검토용 합본 + 제외됨.txt) */
+/** 전체(아무것도 안 주면) / 고른 신고건 / 고른 묶음 → ZIP(신고건마다 xlsx + 검토용 전체 + 제외됨.txt) */
 export const createItemBulk = (
   shipperId: string,
-  opts: { declarationIds?: string[]; groupBy?: ItemGroupBasis; groups?: string[] } = {},
+  opts: {
+    declarationIds?: string[];
+    groupBy?: ItemGroupBasis;
+    groups?: string[];
+  } = {},
 ) =>
   api<ItemBulkOut>("/judge/item-sheet/bulk", {
     method: "POST",
@@ -50,7 +95,131 @@ export const createItemBulk = (
     }),
   });
 
-export async function downloadItemBulk(fileId: string, filename: string): Promise<void> {
-  saveBlob(await apiBlob(`/judge/item-sheet/bulk/${encodeURIComponent(fileId)}`), filename);
+export async function downloadItemBulk(
+  fileId: string,
+  filename: string,
+): Promise<void> {
+  saveBlob(
+    await apiBlob(`/judge/item-sheet/bulk/${encodeURIComponent(fileId)}`),
+    filename,
+  );
 }
 
+/** 검토용 전체 엑셀 1개: 시트 1장에 신고건 사이 빈 행, 막힌 신고건도 이유와 함께. 신고용이 아님(시연 피드백 11/27) */
+export async function downloadItemReview(
+  shipperId: string,
+  filename: string,
+  declarationIds: string[] = [],
+): Promise<void> {
+  const q = qs({
+    shipper_id: shipperId,
+    declaration_ids: declarationIds.join(",") || null,
+  });
+  saveBlob(await apiBlob(`/judge/item-sheet/review${q}`), filename);
+}
+
+export interface LabelTerm {
+  raw: string;
+  code_name: string;
+  how: string;
+}
+export interface StoredLabel {
+  model: string;
+  model_confirmed: boolean;
+  material_text: string;
+  code_names: string[];
+  unknown: string[];
+  terms: LabelTerm[];
+  source: string;
+  read_at: string;
+  notes: string[];
+}
+export interface LabelView {
+  ok?: boolean;
+  reason?: string;
+  notes?: string[];
+  stored: StoredLabel | null;
+  maker?: string; // 저장하지 않는 값(읽은 그때만)
+  dropped?: number;
+  material_now: string;
+  label_warning: string;
+  maker_doc: string;
+}
+
+/** 저장된 라벨 읽기 결과(재질 관련 값만) */
+export const getLabel = (rowId: string) =>
+  api<LabelView>(`/judge/${encodeURIComponent(rowId)}/label`);
+/** [라벨 읽기]: 서버가 모델 폴더 라벨을 읽음(OCR은 Windows PC만). 원본·OCR 글자는 오지 않음 */
+export const readLabel = (rowId: string) =>
+  api<LabelView>(`/judge/${encodeURIComponent(rowId)}/label/read`, {
+    method: "POST",
+  });
+
+/** 모델 자료 목록(드라이브 읽기만). 드라이브가 연결되지 않았으면 ok=false + 이유 */
+/** 실적번호 폴더(B사)에서 '이 모델 자료' 고르기/빼기 — 파일 id만 PC 안에 기억(12/02) */
+export const pickModelDoc = (rowId: string, fileId: string, keep: boolean) =>
+  api<{ chosen: string[] }>(`/judge/${encodeURIComponent(rowId)}/model-docs/pick`, {
+    method: "POST",
+    body: JSON.stringify({ file_id: fileId, keep }),
+  });
+
+export const getModelDocs = (rowId: string) =>
+  api<ModelDocs>(`/judge/${encodeURIComponent(rowId)}/model-docs`);
+
+/** 재질 근거 카드 [자세히]: 근거 1건의 원래 값(읽기만, 11/30). */
+export type SourceDetail = {
+  ok: boolean;
+  reason?: string;
+  title?: string;
+  items?: { label: string; value: string }[];
+  table?: { head: string[]; rows: string[][] } | null;
+};
+export const getSourceDetail = (rowId: string, source: string, ref: string) =>
+  api<SourceDetail>(
+    `/judge/${encodeURIComponent(rowId)}/source${qs({ source, ref })}`,
+  );
+
+/** 검역이력 → 결과물 드라이브 구글 시트(화주별 1개, 한 방향). 최종 확인 표에서 고친 뒤 버튼 없이 부른다(12/01). */
+export type HistorySheetOut = {
+  ok: boolean;
+  reason?: string;
+  title?: string;
+  url?: string;
+  rows?: number;
+  at?: string;
+  /** 값이 그대로라 시트에 다시 쓰지 않음(12/01) */
+  unchanged?: boolean;
+};
+export const syncHistorySheet = (shipperId: string) =>
+  api<HistorySheetOut>(`/judge/history-sheet/sync${qs({ shipper_id: shipperId })}`, { method: "POST" });
+
+/** 신고용 ZIP을 받을 때: 들어간 신고건마다 구글 시트(같은 신고건은 덮어씀, 12/01). */
+export type GoogleBulkOut = { ok: boolean; made: number; failed: { declaration_id: string; reason: string }[] };
+export const createItemGoogleSheets = (shipperId: string, declarationIds: string[]) =>
+  api<GoogleBulkOut>(`/judge/item-sheet/google-bulk`, {
+    method: "POST",
+    body: JSON.stringify({ shipper_id: shipperId, declaration_ids: declarationIds }),
+  });
+
+/** 라벨에서 못 맞춘 표기 → 후보(전에 고른 값, useAi면 AI 후보). 재질 칸은 안 바꿈(12/01) */
+export type TermSuggest = {
+  term: string;
+  remembered: string;
+  candidates: { code_name: string; reason: string; how: string }[];
+  note: string;
+};
+export const suggestLabelTerm = (shipperId: string, term: string, useAi = false) =>
+  api<TermSuggest>(`/judge/label-term/suggest`, {
+    method: "POST",
+    body: JSON.stringify({ shipper_id: shipperId, term, use_ai: useAi }),
+  });
+export const rememberLabelTerm = (shipperId: string, term: string, codeName: string) =>
+  api<{ ok: boolean }>(`/judge/label-memory`, {
+    method: "POST",
+    body: JSON.stringify({ shipper_id: shipperId, term, code_name: codeName }),
+  });
+export const forgetLabelTerm = (shipperId: string, term: string) =>
+  api<{ ok: boolean }>(`/judge/label-memory${qs({ shipper_id: shipperId, term })}`, { method: "DELETE" });
+
+/** 공식 재질 코드명 목록(라벨 표기를 담당자가 직접 고를 때, 12/01) */
+export const getMaterialNames = () => api<string[]>(`/judge/material-names`);

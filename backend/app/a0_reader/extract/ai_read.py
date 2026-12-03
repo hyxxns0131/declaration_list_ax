@@ -12,7 +12,7 @@ from app.core.schema.document import DocumentLine
 Grid = list[list[object]]
 
 PROMPT = "a0_reader/read_shipping_docs"
-VERSION = 3
+VERSION = 4  # v4: C/O에 생산자 칸이 없으면 1번 칸 수출자(12/01 B사 FORM AK)
 MAX_CHARS = 20000  # 보내는 글자 상한(비용). 원문은 로그에 남기지 않는다
 
 
@@ -23,6 +23,9 @@ class AiDocument(BaseModel):
     vessel: str = ""
     manufacturer_name: str = ""
     manufacturer_address: str = ""
+    manufacturer_basis: str = (
+        ""  # CO만: producer(생산자 칸) / exporter(생산자 칸 없는 양식의 1번 칸 수출자)
+    )
     currency: str = ""
     total_amount: float | None = None
     total_cartons: float | None = None

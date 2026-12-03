@@ -62,7 +62,7 @@ def choose_factory(
         out.code, out.address, out.how = code, f.get("address", ""), "past"
         score = addr_score(doc_address, f.get("address", "")) if doc_address else 0.0
         if score >= min_score:  # 이전 신고 공장이 서류 주소와도 맞음 → 확인 필요 아님
-            out.notes.append(f"이전 신고 공장 {code} = 서류 주소 공장 (유사도 {score:.2f})")
+            out.notes.append(f"이전 신고 공장 {code} = 서류 주소 공장 (주소 일치 {score:.0%})")
             return out
         out.notes.append(
             f"같은 모델 이전 신고 공장 {code} 사용 → 서류 주소로 확인되지 않았으니 확인 필요"
@@ -86,10 +86,10 @@ def choose_factory(
                 )
                 out.need_check = True
             else:
-                out.notes.append(f"C/O 생산자 주소와 등록 주소 유사도 {best['score']:.2f}")
+                out.notes.append(f"C/O 생산자 주소와 등록 주소 일치 {best['score']:.0%}")
             return out
         out.notes.append(
-            f"서류 주소가 등록 공장 주소와 뚜렷하게 맞지 않음 (가장 비슷한 {best['code']}, {best['score']:.2f})"
+            f"서류 주소가 등록 공장 주소와 뚜렷하게 맞지 않음 (가장 비슷한 {best['code']}, 주소 일치 {best['score']:.0%})"
         )
         return None
 

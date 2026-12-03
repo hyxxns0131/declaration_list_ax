@@ -11,6 +11,7 @@ import os
 import tempfile
 from pathlib import Path
 
+from app.a4_settings.shippers.overrides import retry_permission
 from app.core.config import get_settings
 
 FILE_NAME = "shipper_drive_folders.json"
@@ -28,7 +29,7 @@ def load() -> dict:
     p = path()
     if not p.exists():
         return empty()
-    data = json.loads(p.read_text(encoding="utf-8"))
+    data = json.loads(retry_permission(lambda: p.read_text(encoding="utf-8")))
     data.setdefault("version", 1)
     data.setdefault("folders", {})
     return data
@@ -44,7 +45,7 @@ def save(data: dict) -> None:
             f.write("\n")
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, p)
+        retry_permission(lambda: os.replace(tmp, p))
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise

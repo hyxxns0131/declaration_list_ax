@@ -14,7 +14,7 @@ from pydantic import ValidationError
 
 from app.a4_settings.engine.service import RULES_DIR, get_rules
 from app.a4_settings.router import NewShipper
-from app.a4_settings.shippers import registry, service
+from app.a4_settings.shippers import overrides, registry, service
 from app.core.errors import AppError
 
 
@@ -62,8 +62,11 @@ def test_register_ok(env):
     out = service.create_shipper("TEST000000003", "C", env)
     sid = out["settings"]["shipper_id"]
     assert sid == "S0003" and out["settings"]["display_name"] == "C사"
-    body = json.loads((env / "shippers" / f"{sid}.json").read_text(encoding="utf-8"))
-    assert body == {"shipper_id": "S0003", "display_name": "C사"}  # 부호 없음, 나머지는 default
+    # 저장소 rules 폴더에 만들지 않음(팀 협의 11/30)
+    assert not (env / "shippers" / f"{sid}.json").exists()
+    body = overrides.entry(sid)
+    assert body["created"] is True and body["display_name"] == "C사" and body["values"] == {}
+    assert "customs_code" not in body  # 부호 없음, 나머지는 default
     entry = registry.load()["shippers"][sid]
     assert entry["status"] == registry.ACTIVE and entry["customs_code"] == "TEST000000003"
     assert [s["display_name"] for s in service.list_shippers(env)][-1] == "C사"
@@ -96,6 +99,7 @@ def test_bad_input_400(env, code, alias):
     e = _err(service.create_shipper, code, alias, env)
     assert e.status == 400
     assert not list((env / "shippers").glob("S*.json"))
+    assert overrides.load()["shippers"] == {}
 
 
 def test_duplicate_code_409(env):
@@ -127,7 +131,7 @@ def test_ids_auto_and_not_reused(env, tmp_path):
     assert (s3, s4) == ("S0003", "S0004")
     service.delete_shipper(s3, env)
     assert service.create_shipper("TEST000000005", "E", env)["settings"]["shipper_id"] == "S0005"
-    # 등록부가 사라져도 규칙 파일·삭제 백업 이름으로 순번을 이어 간다
+    # 등록부가 사라져도 DATA_DIR 설정·삭제 백업 이름으로 순번을 이어 간다
     registry.registry_path().unlink()
     assert service.create_shipper("TEST000000006", "F", env)["settings"]["shipper_id"] == "S0006"
     assert not any("TEST" in p.name for p in (env / "shippers").iterdir())
@@ -155,7 +159,8 @@ def test_concurrent_same_code(env):
     with ThreadPoolExecutor(max_workers=8) as ex:
         results = list(ex.map(go, aliases))
     assert results.count(200) == 1 and results.count(409) == 7
-    assert len(list((env / "shippers").glob("S*.json"))) == 1
+    assert len(overrides.created_ids()) == 1
+    assert not list((env / "shippers").glob("S*.json"))
 
 
 def test_save_failure_rolls_back(env, monkeypatch):
@@ -174,6 +179,7 @@ def test_save_failure_rolls_back(env, monkeypatch):
     e = _err(service.create_shipper, "TEST000000004", "D", env)
     assert e.status == 500
     assert not (env / "shippers" / "S0004.json").exists()
+    assert "S0004" not in overrides.load()["shippers"]  # DATA_DIR 설정도 되돌림
     assert registry.load() == before
 
 
@@ -251,7 +257,7 @@ def test_no_code_exposure(env, tmp_path):
         json.dumps(service.get_shipper(sid, env)),
         json.dumps(service.check_new_shipper(code, "D", env)),
         _err(service.create_shipper, code, "D", env).message,
-        (env / "shippers" / f"{sid}.json").read_text(encoding="utf-8"),
+        overrides.path().read_text(encoding="utf-8"),  # DATA_DIR 화주 설정 파일 전체
     ]
     with sqlite3.connect(tmp_path / "t.db") as conn:
         texts += [

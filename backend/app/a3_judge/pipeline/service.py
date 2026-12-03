@@ -65,8 +65,20 @@ def judge_rows(
     extra_docs: list[ParsedDocument] | None = None,
 ) -> list[HistoryRow]:
     """재질·제품명·제조사·실적을 채운 새 행 목록(저장은 호출한 쪽). extra_docs = 저장 안 한 서류(시험 실행)."""
-    ctx = build_context(shipper_id, history, targets, today, settings, extra_docs)
-    return _judge_rows(targets, ctx)
+    # 여러 화주 행이 섞여 오면(12/03, 여러 화주를 한 표에서 보기) 행마다 그 행의 shipper_id로 설정·이력·실적을 읽는다.
+    # settings 인자(시험 실행)는 행이 모두 인자 화주일 때만 쓴다.
+    owners = {r.shipper_id for r in targets if r.shipper_id}
+    if len(owners) <= 1:
+        sid = next(iter(owners), shipper_id) or shipper_id
+        ctx = build_context(sid, history, targets, today, settings if sid == shipper_id else None, extra_docs)
+        return _judge_rows(targets, ctx)
+    done: dict[str, HistoryRow] = {}
+    for sid in sorted(owners):
+        part = [r for r in targets if r.shipper_id == sid]
+        own_history = [h for h in history if h.shipper_id == sid]
+        ctx = build_context(sid, own_history, part, today, None, extra_docs)
+        done.update({r.row_id: r for r in _judge_rows(part, ctx)})
+    return [done.get(r.row_id, r) for r in targets]
 
 
 def judge_detail(row: HistoryRow, history: list[HistoryRow]) -> dict:

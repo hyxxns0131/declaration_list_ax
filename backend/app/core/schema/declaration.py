@@ -19,3 +19,4 @@ class Declaration(BaseModel):
     record_nos: list[str] = PField(default_factory=list)
     arrival_date: str | None = None  # 묶인 B/L 중 가장 최근 반입일
     warnings: list[str] = PField(default_factory=list)
+    manual: bool = False  # 담당자가 ③에서 옮기기·나누기·합치기로 정한 신고건(화면 '수동 조정' 배지, HS 결정 11/30)
