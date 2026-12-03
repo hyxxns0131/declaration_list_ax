@@ -185,7 +185,7 @@ export const HOME = {
     recordSoon: "실적 만료 임박",
     connections: "연결",
     settingsTitle: "기업 설정 › 규칙 설정",
-    itemSheetLink: "품목사항 엑셀(탭 5) →",
+    itemSheetLink: "품목사항 엑셀(4번 탭) →",
   },
   closePanel: "검수 패널 닫기",
   buttons: {
