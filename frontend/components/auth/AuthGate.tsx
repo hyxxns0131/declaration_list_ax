@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { UserMenu } from "@/components/auth/UserMenu";
 import { ShipperBadge, ShipperGate } from "@/components/home/CurrentShipper";
+import { ShipperManagerButton } from "@/components/settings/ShipperManagerButton";
 import { SideStepMark } from "@/components/review/ListStepper";
 import { colors, font, homeCardRadius, panelRadius, space } from "@/components/ui/tokens";
 import { ApiError, tokenStore } from "@/lib/api/client";
@@ -256,6 +257,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
                 {open ? tab.label : tab.label.split(".")[0] || "⌂"}
               </Link>
               <ShipperBadge open={open} />
+              {/* 화주관리 팝업(화주 선택·추가·삭제 + 규칙 설정) — JUJ 부품, 피드백 12/02 */}
+              <ShipperManagerButton open={open} />
               <nav aria-label={tab.label} style={{ display: "flex", flexDirection: "column", gap: space.xs }}>
                 {tab.side.map((s) => {
                   const on = isSideActive(pathname, tab, s.href);

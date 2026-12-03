@@ -8,6 +8,7 @@ GET  /settings/shippers/{id}              화주 설정(기본값과 합친 값,
 PUT  /settings/shippers/{id}              저장(검증, 모르는 키 거절) → 그 화주 행 재판단
 POST /settings/shippers/{id}/dry-run      시험 실행(저장 없이 전/후)
 DELETE /settings/shippers/{id}            화주 삭제(기본 A·B 불가, 백업으로 옮김) — HS 요청 11/25
+GET  /settings/shippers/{id}/drive-folder 드라이브 접수 폴더 자동 연결·안의 항목(가명·가린 이름만, ID 없음, 조회만) — 12/02
 """
 
 from fastapi import APIRouter
@@ -15,6 +16,7 @@ from pydantic import BaseModel, ConfigDict
 from pydantic import Field as PField
 
 from app.a1_history.rows import service as rows_service
+from app.a4_settings.drive_folders import service as drive_folders
 from app.a4_settings.dry_run.service import dry_run
 from app.a4_settings.shippers import service
 
@@ -69,6 +71,11 @@ def save(shipper_id: str, body: SaveIn) -> dict:
     out = service.save_shipper(shipper_id, body.settings)
     out["rebuilt"] = rows_service.rebuild_all(shipper_id)  # 설정 변경 → 행·판단 재계산(AGENTS 3장)
     return out
+
+
+@router.get("/shippers/{shipper_id}/drive-folder")
+def drive_folder(shipper_id: str) -> dict:
+    return drive_folders.auto_folder(shipper_id)
 
 
 @router.post("/shippers/{shipper_id}/dry-run")

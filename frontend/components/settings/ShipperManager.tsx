@@ -1,0 +1,258 @@
+"use client";
+// 화주관리 본문(공용): 왼쪽 화주 목록(＋ 추가) · 오른쪽 규칙 묶음(현품사진·재질 순서·드라이브 자동 표시 포함) · 시험 실행 · 저장 · 삭제.
+// 규칙 설정 페이지(/settings/rules)와 사이드바 '화주관리' 팝업이 같이 쓴다(피드백 12/02). 예전 rules/page.tsx 본문을 옮김. 담당: JUJ
+import { useCallback, useEffect, useState } from "react";
+
+import { DryRunCompare } from "@/components/settings/DryRunCompare";
+import { NewShipperDialog } from "@/components/settings/NewShipperDialog";
+import { RuleGroups } from "@/components/settings/RuleGroups";
+import { DEFAULT_SHIPPERS } from "@/components/settings/ShipperPicker";
+import { ShipperList } from "@/components/settings/ShipperList";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Modal } from "@/components/ui/Modal";
+import { ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
+import { colors, font, space } from "@/components/ui/tokens";
+import { SHIPPER_KEY, forgetShipper, rememberShipper } from "@/lib/hooks/useShipper";
+import { deleteShipper, dryRun, getRules, getShipper, listShippers, saveShipper } from "@/lib/api/settings";
+import { SETTINGS } from "@/lib/text/settings";
+import type { Shipper } from "@/lib/types/core";
+import type { Catalog, DryRunOut, RuleValue, ShipperException, ShipperValues } from "@/lib/types/settings";
+
+const P = SETTINGS.pick;
+
+export function ShipperManager({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
+  const [shippers, setShippers] = useState<Shipper[]>([]);
+  const [current, setCurrent] = useState("");
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [defaults, setDefaults] = useState<ShipperValues>({});
+  const [saved, setSaved] = useState<ShipperValues | null>(null);
+  const [values, setValues] = useState<ShipperValues | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState<"" | "save" | "dry" | "delete">("");
+  const [msg, setMsg] = useState("");
+  const [dry, setDry] = useState<DryRunOut | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState(""); // 등록 완료 문구(다른 화주를 고르면 지움)
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<unknown>(null);
+
+  const dirty = values !== null && saved !== null && JSON.stringify(values) !== JSON.stringify(saved);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
+  const loadList = useCallback(async (pick?: string) => {
+    try {
+      const list = await listShippers();
+      setShippers(list);
+      const saved = window.localStorage.getItem(SHIPPER_KEY);
+      const remembered = list.find((x) => x.shipper_id === saved)?.shipper_id;
+      setCurrent((cur) => {
+        const keep = cur && list.some((x) => x.shipper_id === cur) ? cur : "";
+        return pick ?? (keep || remembered || list[0]?.shipper_id || "");
+      });
+    } catch (e) {
+      setError(e);
+    }
+  }, []);
+
+  useEffect(() => {
+    getRules()
+      .then((r) => {
+        setCatalog(r.catalog);
+        setDefaults(r.default);
+      })
+      .catch(setError);
+    void loadList();
+  }, [loadList]);
+
+  useEffect(() => {
+    if (!current) return;
+    setValues(null);
+    setMsg("");
+    getShipper(current)
+      .then((d) => {
+        setSaved(d.settings);
+        setValues(d.settings);
+      })
+      .catch(setError);
+  }, [current]);
+
+  useEffect(() => {
+    const warn = (e: BeforeUnloadEvent) => {
+      if (dirty) e.preventDefault();
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const pick = (id: string) => {
+    if (dirty && !window.confirm(SETTINGS.leaveConfirm)) return;
+    setAdded("");
+    setCurrent(id);
+    rememberShipper(id); // 모든 탭이 같은 화주(useShipper)
+  };
+
+  const openAdd = () => {
+    if (dirty && !window.confirm(SETTINGS.leaveConfirm)) return; // 등록 뒤 새 화주로 바뀌므로 먼저 묻는다
+    setAdding(true);
+  };
+
+  const onCreated = async (id: string) => {
+    setAdding(false);
+    await loadList(id); // 목록 다시 읽고 새 화주를 고른다 → 오른쪽에 기본 규칙
+    rememberShipper(id); // 다른 탭도 같은 화주
+    setAdded(id);
+  };
+
+  const change = (key: string, value: RuleValue, exception?: ShipperException) => {
+    if (!values) return;
+    const next: ShipperValues = { ...values, [key]: value };
+    if (exception) {
+      const list = (Array.isArray(values.exceptions) ? values.exceptions : []) as ShipperException[];
+      next.exceptions = [...list.filter((e) => e.key !== key), exception];
+    }
+    setValues(next);
+  };
+
+  const editable = (v: ShipperValues): ShipperValues => {
+    const keys = new Set([...(catalog?.groups.flatMap((g) => g.rules.map((r) => r.key)) ?? []), ...(catalog?.meta_keys ?? [])]);
+    return Object.fromEntries(Object.entries(v).filter(([k]) => keys.has(k) && k !== "group_by_maker"));
+  };
+
+  const save = async () => {
+    if (!values) return;
+    setBusy("save");
+    setError(null);
+    try {
+      const out = await saveShipper(current, editable(values));
+      setSaved(out.settings);
+      setValues(out.settings);
+      setMsg(SETTINGS.saved(out.rebuilt?.bls ?? 0));
+      await loadList(current);
+    } catch (e) {
+      setError(e); // 입력값은 지우지 않는다(DESIGN 7장)
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const runDry = async () => {
+    if (!values) return;
+    setBusy("dry");
+    setError(null);
+    try {
+      setDry(await dryRun(current, editable(values)));
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const openRemove = () => {
+    if (dirty && !window.confirm(SETTINGS.leaveConfirm)) return;
+    setRemoveError(null); // 새로 여는 삭제 창에 이전 오류를 남기지 않는다
+    setRemoving(true);
+  };
+
+  const remove = async () => {
+    const gone = current;
+    const goneName = name;
+    setBusy("delete");
+    setRemoveError(null);
+    try {
+      await deleteShipper(gone);
+      setRemoving(false);
+      if (window.localStorage.getItem(SHIPPER_KEY) === gone) forgetShipper(); // 작업 중이던 화주면 선택을 지운다
+      setCurrent("");
+      setAdded("");
+      await loadList();
+      setMsg(P.removed(goneName));
+    } catch (e) {
+      setRemoveError(e);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const name = shippers.find((s) => s.shipper_id === current)?.display_name ?? current;
+  const locked = DEFAULT_SHIPPERS.includes(current.toUpperCase());
+
+  return (
+    <>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: space.lg - 4, alignItems: "flex-start" }}>
+        <div style={{ flex: "0 0 210px", maxWidth: "100%" }}>
+          <ShipperList shippers={shippers} current={current} onPick={pick} onAdd={openAdd} />
+        </div>
+        <div style={{ flex: "1 1 480px", minWidth: 0 }}>
+          <Card>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: space.sm,
+                flexWrap: "wrap",
+                marginBottom: space.md,
+              }}
+            >
+              <h2 style={{ margin: 0, fontSize: font.xl, fontWeight: 700, color: colors.text, minWidth: 0 }}>{name}</h2>
+              <div style={{ marginLeft: "auto", display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
+                {dirty && <span style={{ color: colors.edited, fontSize: font.sm }}>✎ {SETTINGS.unsaved}</span>}
+                {current && (
+                  <Button
+                    variant="danger"
+                    onClick={openRemove}
+                    disabled={locked || busy !== ""}
+                    title={locked ? P.defaultLocked : undefined}
+                  >
+                    {P.remove}
+                  </Button>
+                )}
+                <Button onClick={runDry} disabled={!values || busy !== ""}>
+                  {busy === "dry" ? SETTINGS.running : SETTINGS.dryRun}
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={save}
+                  disabled={!dirty || busy !== ""}
+                  style={dirty ? { boxShadow: `0 0 0 3px ${colors.primarySoft}` } : undefined}
+                >
+                  {busy === "save" ? "저장 중…" : SETTINGS.save}
+                </Button>
+              </div>
+            </div>
+            {error !== null && <ErrorLine error={error} />}
+            {added && added === current && <Notice>{P.added(name)}</Notice>}
+            {msg && <Notice>{msg}</Notice>}
+            {(!catalog || !values) && error === null && <Skeleton lines={6} />}
+            {catalog && values && <RuleGroups catalog={catalog} values={values} defaults={defaults} onChange={change} />}
+          </Card>
+        </div>
+      </div>
+      {dry && <DryRunCompare result={dry} onClose={() => setDry(null)} />}
+      {adding && <NewShipperDialog onClose={() => setAdding(false)} onCreated={(id) => void onCreated(id)} />}
+      {removing && (
+        <Modal
+          title={P.removeTitle}
+          onClose={() => setRemoving(false)}
+          width={440}
+          footer={
+            <>
+              <Button onClick={() => setRemoving(false)}>{SETTINGS.newShipper.cancel}</Button>
+              <Button variant="danger" onClick={() => void remove()} disabled={busy !== ""}>
+                {busy === "delete" ? P.removing : P.remove}
+              </Button>
+            </>
+          }
+        >
+          <p style={{ marginTop: 0, fontWeight: 600 }}>{P.removeAsk(name)}</p>
+          <p style={{ fontSize: font.sm, color: colors.muted }}>{P.removeNote}</p>
+          {removeError !== null && <ErrorLine error={removeError} />}
+        </Modal>
+      )}
+    </>
+  );
+}
