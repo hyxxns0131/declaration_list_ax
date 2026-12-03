@@ -130,7 +130,7 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 - [ ] 화주 실명 없음 (코드·주석·테스트·스크린샷)
 - [ ] 실제 화주 서류·API 키·.env·드라이브/시트 ID 없음
 - [ ] LLM 호출은 core/llm.py 경유, 마스킹 적용
-- [ ] 프로그램 코드에서 Supabase에 쓰지 않음(쓰기는 PM 스크립트만), 화주 실명 없음
+- [ ] 프로그램 코드에서 Supabase에 쓰지 않음(쓰기는 PM 스크립트만, 예외: `core/storage/rule_versions.py`의 버전 기록 추가), 화주 실명 없음
 
 ## 업무 규칙 점검 (해당 시)
 - [ ] final_value(담당자 확정 값)를 덮어쓰지 않음
@@ -253,13 +253,13 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 ### 7-2. Supabase에 두는 것과 권한 (PM 결정 11/25)
 - **공개 표**(`material_codes`, `material_aliases`, `law_documents`, `fx_rates`): publishable 키만으로 누구나 읽는다.
 - **고객사 자료**(`samc_*` 표, Storage `samc-originals`): 프로그램 계정으로 로그인해야 읽는다. publishable 키만으로는 0건이 나온다.
-- 쓰기는 PM의 secret 키(`push_supabase.py`, 마이그레이션)로만 한다. 팀원이 Supabase에 쓰는 코드를 만들지 않는다.
+- 쓰기는 PM의 secret 키(`push_supabase.py`, 마이그레이션)로만 한다. 팀원이 Supabase에 쓰는 코드를 만들지 않는다. 예외: 기업 설정 버전 기록은 `core/storage/rule_versions.save_version`만 불러 `rule_versions` 표에 추가한다(AGENTS 5-6).
 - 아직 Supabase에 두지 않는 것: 프로그램이 만드는 작업 데이터(검역이력 행, 담당자 수정 기록, 신고건, 알림 기록). 로컬 SQLite에 둔다.
 - 화주 실명은 Supabase에도 쓰지 않는다(A기업·B기업 가명 폴더 그대로).
 - 기업 보안 조건(SAMC 확인)이 나오면 이 절을 다시 본다.
 
 ### 7-3. DB 규칙
-- **Supabase:** 테이블 추가·변경은 `supabase/migrations/<날짜시간>_<이름>.sql` 파일로만, PM만 한다. 모든 테이블 RLS 켜고 `select` 정책만 둔다.
+- **Supabase:** 테이블 추가·변경은 `supabase/migrations/<날짜시간>_<이름>.sql` 파일로만, PM만 한다. 모든 테이블 RLS 켜고 `select` 정책만 둔다(예외: `rule_versions`는 `insert`도, AGENTS 5-6).
 - **로컬 SQLite:** 테이블 생성·변경은 `core/storage/local_db.py`의 버전 순서 마이그레이션으로만 한다(PM). 기능 폴더에서 `CREATE TABLE`·`ALTER`를 쓰지 않는다.
 - 새 테이블·칸이 필요하면 PR 설명에 "DB 변경 요청: 테이블, 칸, 이유"를 쓴다.
 - 테이블 이름은 영어 `snake_case` 복수형(`history_rows`). 담당 칸 구성은 [AGENTS.md 5장](AGENTS.md#5장-데이터).
