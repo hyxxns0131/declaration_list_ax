@@ -1,7 +1,7 @@
 "use client";
 // 표를 엑셀처럼 (피드백 11/30): 칸 고르기, Tab·Enter·방향키 이동, Shift로 범위, Ctrl+C로 복사(엑셀에 그대로 붙여 넣기 = 탭·줄바꿈).
 // 값을 바꾸지는 않는다(값 수정은 칸의 [근거·수정] → JudgeEvidence). F2 = 그 칸의 [근거·수정] 열기. 담당: LSY
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 
 type Pos = { r: number; c: number };
@@ -16,6 +16,14 @@ export function useSheetGrid(values: string[][], onEdit?: (pos: Pos) => void) {
   const [cur, setCur] = useState<Pos | null>(null);
   const [anchor, setAnchor] = useState<Pos | null>(null);
   const [copied, setCopied] = useState(false);
+  const dragging = useRef(false); // 마우스로 끌어 범위 고르기(12/03)
+  useEffect(() => {
+    const up = () => {
+      dragging.current = false;
+    };
+    window.addEventListener("mouseup", up);
+    return () => window.removeEventListener("mouseup", up);
+  }, []);
   const moving = useRef(false); // 키보드로 옮길 때 focus 이벤트가 범위 시작점을 다시 잡지 않게
   const rows = values.length;
   const cols = rows ? Math.max(...values.map((r) => r.length)) : 0;
@@ -123,6 +131,7 @@ export function useSheetGrid(values: string[][], onEdit?: (pos: Pos) => void) {
     onMouseDown: (e: MouseEvent<HTMLElement>) => {
       // 칸 안의 버튼(근거·수정, 제품명)은 그대로 동작
       if ((e.target as HTMLElement).closest("button,input,a")) return;
+      dragging.current = true;
       if (e.shiftKey && cur) {
         e.preventDefault();
         setCur({ r, c });
@@ -130,6 +139,10 @@ export function useSheetGrid(values: string[][], onEdit?: (pos: Pos) => void) {
         setCur({ r, c });
         setAnchor({ r, c });
       }
+    },
+    onMouseEnter: (e: MouseEvent<HTMLElement>) => {
+      if (!dragging.current || e.buttons !== 1) return;
+      if (!cur || cur.r !== r || cur.c !== c) setCur({ r, c });
     },
     onFocus: () => {
       if (moving.current) return;

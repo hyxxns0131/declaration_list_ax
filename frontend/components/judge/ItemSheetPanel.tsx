@@ -3,7 +3,7 @@
 // 위: 공통사항(제조업소 코드·실적번호·재질, 모선·반입일은 12/03 뺌 — 신고 화면 캡처 받으면 실제 칸만 남기기) 칸을 누르면 복사. 아래: 유니패스 품목사항 15칸 순서 표.
 // 표는 엑셀처럼 — 칸 고르기·방향키·Tab·Enter 이동, Shift 범위, Ctrl+C 복사, F2·더블클릭·바로 입력으로 수정(제품명·한글명·수량·순중량만).
 // 고친 값은 검역이력 같은 칸의 확정 값(final_value)이 된다 → 검역이력 표·엑셀·드라이브 시트에 같은 값. 담당: LSY
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { ErrorLine, Skeleton } from "@/components/ui/StateBox";
@@ -82,6 +82,27 @@ export function ItemSheetPanel({
   const [saving, setSaving] = useState(false);
   const [copiedAll, setCopiedAll] = useState(false);
   const key = rowIds.join(",");
+  // Ctrl+Z 되돌리기(12/03): 고치기 전 화면 값을 쌓아 둔다. 그 값이 프로그램 값과 같으면 확정 값을 지워 되돌림
+  const undoRef = useRef<{ rowId: string; column: string; prev: string; num: boolean }[]>([]);
+  const undo = async () => {
+    const u = undoRef.current.pop();
+    if (!u) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const t = u.prev.trim().replace(/,/g, "");
+      const value = u.num && t && Number.isFinite(Number(t)) ? Number(t) : u.prev.trim();
+      let updated = await patchCell(u.rowId, { column: u.column, value });
+      const ai = updated.cells[u.column]?.ai_value;
+      if (ai != null && String(ai).trim() === String(value).trim()) updated = await patchCell(u.rowId, { column: u.column, clear: true });
+      onRowChanged(updated);
+      load();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const load = useCallback(() => {
     setError(null);
@@ -109,6 +130,8 @@ export function ItemSheetPanel({
       try {
         const t = text.trim().replace(/,/g, "");
         const value = target.num && t && Number.isFinite(Number(t)) ? Number(t) : text.trim();
+        undoRef.current.push({ rowId, column: target.column, prev: values[r]?.[c] ?? "", num: target.num });
+        if (undoRef.current.length > 50) undoRef.current.shift();
         const updated = await patchCell(rowId, { column: target.column, value });
         onRowChanged(updated);
         load();
@@ -172,7 +195,15 @@ export function ItemSheetPanel({
             </div>
           )}
           <div style={{ overflowX: "auto" }}>
-            <table ref={grid.ref} onKeyDown={(e) => !edit && grid.onKeyDown(e)} aria-label={P.gridLabel} style={{ borderCollapse: "collapse", minWidth: "100%", fontSize: font.sm }}>
+            <table ref={grid.ref} onKeyDown={(e) => {
+                if (edit) return;
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+                  e.preventDefault();
+                  void undo();
+                  return;
+                }
+                grid.onKeyDown(e);
+              }} aria-label={P.gridLabel} style={{ borderCollapse: "collapse", minWidth: "100%", fontSize: font.sm }}>
               <thead>
                 <tr>
                   {data.headers.slice(0, SHOW).map((h, c) => (
