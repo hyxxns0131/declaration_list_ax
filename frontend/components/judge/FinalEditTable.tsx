@@ -6,6 +6,7 @@
 // - 승인된 행·계산 칸(가격(USD)·환율)은 고치지 않는다.
 // - 행이 많을 때(화주당 100~400행): 거르기(찾기·확인할 것만·승인 행), 머리글·왼쪽 두 칸 고정, 줄마다 따로 그림
 //   (칸을 옮길 때 바뀐 줄만 다시 그린다 — 400행에서 방향키가 느리던 것, 12/01). 담당: LSY
+import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ClipboardEvent, KeyboardEvent, MouseEvent } from "react";
 
@@ -16,6 +17,7 @@ import { materialColorMap } from "@/components/judge/materialColors";
 import { RowFilter, emptyFilter, passes } from "@/components/judge/RowFilter";
 import type { RowFilterState } from "@/components/judge/RowFilter";
 import { toTsv } from "@/components/judge/useSheetGrid";
+import { Button } from "@/components/ui/Button";
 import { ErrorLine } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { patchCell } from "@/lib/api/history";
@@ -92,9 +94,12 @@ type RowProps = {
   onStart: (r: number, c: number) => void;
   onItems: (line: Line) => void;
   itemsOpen: boolean;
+  picked: boolean; // 품목사항으로 넘길 행(체크)
+  pickable: boolean; // 처음 고른 행과 같은 신고건일 때만(12/03 회의)
+  onPick: (line: Line) => void;
 };
 
-const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, onItems, itemsOpen }: RowProps) {
+const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, onItems, itemsOpen, picked, pickable, onPick }: RowProps) {
   const lock = locked(line.row);
   // 확인할 칸 이름 — 가로로 넘기기 전에도 보이게 맨 앞(신고건 칸)에 ⚠ 표시(피드백 11월 '첫 열에 느낌표', 12/03)
   const issues = columns.filter((col) => {
@@ -105,6 +110,17 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
     <span title={F.rowIssues(issues)} aria-label={F.rowIssues(issues)} style={{ color: colors.mismatch, fontWeight: 700 }}>
       ⚠
     </span>
+  );
+  const box = (
+    <input
+      type="checkbox"
+      checked={picked}
+      disabled={!pickable}
+      onChange={() => onPick(line)}
+      aria-label={F.pickLabel(line.group)}
+      title={pickable ? F.pickHint : F.pickOther}
+      style={{ margin: 0, cursor: pickable ? "pointer" : "not-allowed" }}
+    />
   );
   return (
     <tr style={{ borderTop: line.newGroup && r > 0 ? `3px solid ${colors.border}` : undefined, background: lock ? colors.bgSubtle : undefined }}>
@@ -167,10 +183,14 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                 style={{ width: "100%", minWidth: 120, font: "inherit", padding: 2 }}
               />
             ) : c === 0 && !line.newGroup ? (
-              warn || ""
+              <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                {box}
+                {warn}
+              </span>
             ) : c === 0 && line.declId ? (
               // 신고건 첫 행: 이 신고건 품목사항 엑셀 바로 받기(안 되면 창에서 이유, 12/01 '신고건별 만들기' 카드 대신)
               <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                {box}
                 <span style={{ minWidth: 58 }}>
                   {v} {warn}
                 </span>
@@ -386,6 +406,20 @@ export function FinalEditTable({
   const onItems = useCallback((line: Line) => {
     setItems((cur) => (cur?.declId === line.declId ? null : { declId: line.declId, group: line.group, rows: line.declRows }));
   }, []);
+  // 품목사항으로 넘길 행 고르기(12/03 회의): 처음 고른 행의 신고건 안에서만 자유롭게. 다 빼면 다른 신고건도 고를 수 있음
+  const router = useRouter();
+  const [picked, setPicked] = useState<{ declId: string; ids: string[] }>({ declId: "", ids: [] });
+  const onPick = useCallback((line: Line) => {
+    setPicked((p) => {
+      if (!line.declId || (p.declId && p.declId !== line.declId)) return p;
+      const ids = p.ids.includes(line.row.row_id) ? p.ids.filter((x) => x !== line.row.row_id) : [...p.ids, line.row.row_id];
+      return { declId: ids.length ? line.declId : "", ids };
+    });
+  }, []);
+  const goItems = () => {
+    if (!picked.ids.length) return;
+    router.push(`/judge/items/?rows=${encodeURIComponent(picked.ids.join(","))}`);
+  };
   const onItemRowChanged = useCallback(
     (updated: HistoryRow) => {
       setData((d) => d.map((x) => (x.row_id === updated.row_id ? updated : x)));
@@ -584,6 +618,17 @@ export function FinalEditTable({
         )}
       </div>
       {error !== null && <ErrorLine error={error} />}
+      <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
+        <Button small variant="primary" disabled={!picked.ids.length} onClick={goItems}>
+          {F.toItems(picked.ids.length)}
+        </Button>
+        {picked.ids.length > 0 && (
+          <Button small onClick={() => setPicked({ declId: "", ids: [] })}>
+            {F.pickClear}
+          </Button>
+        )}
+        <span style={{ fontSize: font.sm, color: colors.muted }}>{picked.ids.length ? F.pickedIn(all.find((x) => x.declId === picked.declId)?.group ?? "") : F.pickHint}</span>
+      </div>
       <RowFilter value={filter} onChange={setFilter} columns={columns} shown={nRows} total={all.length} unit="행" />
       {nRows === 0 && <div style={{ fontSize: font.sm, color: colors.muted }}>{JUDGE.rowFilter.none}</div>}
       {items && (
@@ -634,6 +679,9 @@ export function FinalEditTable({
                   onStart={onStart}
                   onItems={onItems}
                   itemsOpen={!!items && items.declId === l.declId && l.newGroup}
+                  picked={picked.ids.includes(l.row.row_id)}
+                  pickable={!!l.declId && (!picked.declId || picked.declId === l.declId)}
+                  onPick={onPick}
                 />
               );
             })}

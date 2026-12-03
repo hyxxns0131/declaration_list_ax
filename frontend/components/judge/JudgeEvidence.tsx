@@ -1,6 +1,6 @@
 "use client";
 // 판단 근거 팝오버 (DESIGN 5장): 근거 목록 + 다른 후보(만료 실적은 취소선), 고르면 PATCH. 담당: LSY
-// 12/01 팀 결정(기업 요청: 버튼 최소화·마지막 확인): 탭 4는 근거 확인 + 후보 고르기만. 직접 입력은 품목사항 내려받기의 최종 확인에서.
+// 근거 확인 + 후보 고르기 + 직접 입력(12/03 다시 살림, 판단·수정 화면)
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
@@ -58,6 +58,8 @@ function options(kind: Kind, d: JudgeDetail, row: HistoryRow): Option[] {
   }));
 }
 
+const DIRECT = "__direct__";
+
 export function JudgeEvidence({
   row,
   column,
@@ -73,6 +75,7 @@ export function JudgeEvidence({
   const [detail, setDetail] = useState<JudgeDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [choice, setChoice] = useState<string>("");
+  const [direct, setDirect] = useState("");
   const [busy, setBusy] = useState(false);
   const cell = row.cells[column];
   const current = String(shown(cell) ?? "");
@@ -84,7 +87,7 @@ export function JudgeEvidence({
   useEffect(() => setChoice(current), [current]);
 
   const apply = async () => {
-    const value = choice;
+    const value = choice === DIRECT ? direct.trim() : choice;
     if (!value || value === current) return;
     setBusy(true);
     try {
@@ -109,7 +112,7 @@ export function JudgeEvidence({
       footer={
         <>
           <Button onClick={onClose}>닫기</Button>
-          <Button variant="primary" disabled={busy || row.status === "승인" || !choice || choice === current} onClick={apply}>
+          <Button variant="primary" disabled={busy || row.status === "승인" || !choice || choice === current || (choice === DIRECT && !direct.trim())} onClick={apply}>
             {JUDGE.evidence.apply}
           </Button>
         </>
@@ -165,7 +168,18 @@ export function JudgeEvidence({
             </label>
           ))}
           {opts.length === 0 && <p style={{ margin: 0, color: colors.needCheck }}>? {JUDGE.evidence.noCandidates}</p>}
-          <p style={{ margin: 0, fontSize: font.sm, color: colors.muted }}>{JUDGE.evidence.directInTab5}</p>
+          {/* 12/03 다시 살림: 판단·수정에서도 직접 입력(맞는 후보가 없을 때) */}
+          <label style={{ display: "flex", gap: space.sm, alignItems: "center" }}>
+            <input type="radio" name="cand" checked={choice === DIRECT} onChange={() => setChoice(DIRECT)} />
+            {JUDGE.evidence.direct}
+            <input
+              value={direct}
+              aria-label={JUDGE.evidence.direct}
+              onFocus={() => setChoice(DIRECT)}
+              onChange={(e) => setDirect(e.target.value)}
+              style={{ flex: 1, padding: space.xs }}
+            />
+          </label>
         </div>
       )}
     </Modal>
