@@ -34,8 +34,6 @@ def preview(row_ids: list[str]) -> dict:
     shipper_id = rows[0].shipper_id
     settings = get_rules(shipper_id)
     reasons = check_one_declaration(rows, settings)
-    if len({r.shipper_id for r in rows}) > 1:
-        reasons.append("화주가 다른 행이 섞여 있습니다.")
     sheet = build_item_sheet(rows)
     key = row_key(rows[0], settings)
     arrivals = sorted({r.text(C_ARRIVAL) for r in rows if r.text(C_ARRIVAL)})

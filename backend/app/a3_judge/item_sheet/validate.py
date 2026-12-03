@@ -16,6 +16,10 @@ def check_one_declaration(rows: list[HistoryRow], settings: ShipperSettings) -> 
     if not rows:
         return ["고른 행이 없습니다."]
     reasons: list[str] = []
+    # 여러 화주를 한 표에서 볼 때(12/03 JUJ 안내): 화주가 다른 행은 한 신고건이 될 수 없다
+    shippers = sorted({r.shipper_id for r in rows})
+    if len(shippers) > 1:
+        reasons.append(f"화주가 다른 행이 섞여 있습니다({', '.join(shippers)}사) → 화주별로 나눠 고르세요")
     first = key_tuple(row_key(rows[0], settings))
     for r in rows[1:]:
         k = key_tuple(row_key(r, settings))
