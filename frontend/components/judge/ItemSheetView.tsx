@@ -10,22 +10,20 @@ import { WithDownload } from "@/components/judge/DownloadIcon";
 import { useCallback, useEffect, useState } from "react";
 
 import { FinalEditTable } from "@/components/judge/FinalEditTable";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, PageHeader } from "@/components/ui/Card";
 import { EmptyState, ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { getColumns, getHistory } from "@/lib/api/history";
-import { createItemBulk, createItemGoogleSheets, downloadItemBulk, downloadItemReview, getDeclarations, getItemGroups } from "@/lib/api/judge";
+import { createItemBulk, createItemGoogleSheets, downloadItemBulk, downloadItemReview, getDeclarations } from "@/lib/api/judge";
 import { useShipper } from "@/lib/hooks/useShipper";
 import { T } from "@/lib/text/common";
 import { JUDGE } from "@/lib/text/judge";
 import type { Declaration, HistoryRow } from "@/lib/types/history";
-import type { ItemBulkOut, ItemGroup, ItemGroupBasis } from "@/lib/types/judge";
+import type { ItemBulkOut } from "@/lib/types/judge";
 
 const P = JUDGE.page;
 const I = JUDGE.itemSheetPage;
-const BASES: ItemGroupBasis[] = ["material", "factory", "product", "record"];
 
 /**
  * embedded: 다른 탭(12/03 PM 계획 '검역 신고 작성' ③ 검토 및 다운로드)에 끼울 때 — 페이지 제목·설명·지금 화주 글자를 빼고
@@ -34,9 +32,6 @@ const BASES: ItemGroupBasis[] = ["material", "factory", "product", "record"];
 export function ItemSheetView({ embedded = false }: { embedded?: boolean } = {}) {
   const { shipperId, shipperName, error: shipperError } = useShipper();
   const [decls, setDecls] = useState<Declaration[] | null>(null);
-  const [basis, setBasis] = useState<ItemGroupBasis>("material");
-  const [groups, setGroups] = useState<ItemGroup[] | null>(null);
-  const [picked, setPicked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ItemBulkOut | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -65,12 +60,6 @@ export function ItemSheetView({ embedded = false }: { embedded?: boolean } = {})
     load();
   }, [load]);
 
-  useEffect(() => {
-    if (!shipperId) return;
-    setGroups(null);
-    setPicked(new Set());
-    getItemGroups(shipperId, basis).then(setGroups).catch(setError);
-  }, [shipperId, basis]);
 
   const run = async (opts: Parameters<typeof createItemBulk>[1]) => {
     setBusy(true);
@@ -106,12 +95,6 @@ export function ItemSheetView({ embedded = false }: { embedded?: boolean } = {})
     }
   };
 
-  const toggle = (key: string, on: boolean) => {
-    const next = new Set(picked);
-    if (on) next.add(key);
-    else next.delete(key);
-    setPicked(next);
-  };
 
   return (
     <div>
@@ -155,56 +138,7 @@ export function ItemSheetView({ embedded = false }: { embedded?: boolean } = {})
       )}
       {!result && sheetNote && <div style={{ fontSize: font.sm, color: colors.muted, margin: `0 0 ${space.sm}px` }}>{sheetNote}</div>}
 
-      <Card>
-        {/* 버튼 줄이기(12/01): 자주 안 쓰는 '같은 품목끼리'는 접어 둔다 */}
-        <details>
-        <summary style={{ cursor: "pointer", fontWeight: 700 }}>{I.byGroup}</summary>
-        <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap", margin: `${space.sm}px 0` }}>
-          <span style={{ fontSize: font.sm }}>{I.basis}</span>
-          {BASES.map((b) => (
-            <Badge key={b} tone={b === basis ? "info" : "neutral"} active={b === basis} onClick={() => setBasis(b)}>
-              {I.bases[b]}
-            </Badge>
-          ))}
-          <Button
-            style={{ marginLeft: "auto" }}
-            disabled={!picked.size || busy}
-            onClick={() => run({ groupBy: basis, groups: [...picked] })}
-          >
-            <WithDownload>{busy ? I.making : I.downloadGroups(picked.size)}</WithDownload>
-          </Button>
-        </div>
-        {groups === null && <Skeleton lines={2} />}
-        {groups && groups.length === 0 && <EmptyState text={P.empty} />}
-        {groups && groups.length > 0 && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: space.sm }}>
-            {groups.map((g) => (
-              <label
-                key={g.key}
-                style={{
-                  display: "flex",
-                  gap: space.sm,
-                  alignItems: "flex-start",
-                  background: picked.has(g.key) ? colors.primarySoft : colors.bg,
-                  border: `1px solid ${picked.has(g.key) ? colors.brand : colors.line}`,
-                  borderRadius: 10,
-                  padding: `${space.sm}px ${space.md - 4}px`,
-                  cursor: "pointer",
-                  minWidth: 200,
-                }}
-              >
-                <input type="checkbox" checked={picked.has(g.key)} onChange={(e) => toggle(g.key, e.target.checked)} />
-                <span>
-                  <strong>{g.label}</strong>
-                  <div style={{ fontSize: font.sm, color: colors.muted }}>{I.groupCount(g.count, g.numbers)}</div>
-                </span>
-              </label>
-            ))}
-          </div>
-        )}
-        <p style={{ margin: `${space.sm}px 0 0`, fontSize: font.sm, color: colors.muted }}>{I.groupNote}</p>
-        </details>
-      </Card>
+      {/* '같은 품목끼리 내려받기'는 화면에서 뺌(12/03, 신고건별 ⬇·체크 → 품목사항·신고용 ZIP과 겹침). API는 남김 */}
 
       <Card title={JUDGE.finalEdit.title}>
         <p style={{ margin: `0 0 ${space.sm}px`, fontSize: font.sm, color: colors.muted }}>{JUDGE.finalEdit.sub}</p>
