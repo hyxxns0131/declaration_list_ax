@@ -6,7 +6,9 @@
   rules/default.json → rules/shippers/<id>.json(기본 화주 A·B) → 여기 values(화면 저장 값)
 - 형식: {"version": 1, "shippers": {<id>: {"values": {...기본과 다른 키만}, "saved_at": ...,
          "created": true(화면에서 추가한 화주만), "display_name": "C사"(신규 화주만),
-         "deleted": true, "deleted_at": ...(삭제한 화주: 항목은 남기고 표시만 — 되살리기·감사용)}}}
+         "deleted": true, "deleted_at": ...(삭제한 화주: 항목은 남기고 표시만 — 되살리기·감사용),
+         "rules_since": "...+09:00"(지금 규칙이 적용되기 시작한 시각 = 규칙이 실제로 바뀐 저장 시각.
+         규칙 버전 기록의 valid_from, AGENTS 5-6)}}}
 - 실제 화주명·통관고유부호·mask_names는 여기에 두지 않는다(부호는 등록부, 가릴 이름은 DATA_DIR/mask_names.json).
 - 쓰기: 같은 폴더 임시 파일 → fsync → os.replace. 바꾸는 쪽은 registry.locked() 안에서 부른다.
 """
