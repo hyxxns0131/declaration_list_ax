@@ -37,7 +37,7 @@ def _fake(monkeypatch, existing: list[dict], post_status: list[int] | None = Non
         assert url.endswith("/rest/v1/rule_versions")
         assert headers["Authorization"] == "Bearer user-token"  # secret 키가 아니라 로그인 토큰
         sent.append(json)
-        st = statuses.pop(0)
+        st = statuses.pop(0) if statuses else 201
         return _resp(st, [{"id": 7, **json}] if st < 300 else {"message": "x"})
 
     monkeypatch.setattr(rule_versions.httpx, "get", get)
@@ -62,7 +62,7 @@ def _save(**kw):
 def test_first_version_is_1_and_audited(monkeypatch):
     sent = _fake(monkeypatch, existing=[])
     res = _save()
-    assert res == {"ok": True, "id": 7, "version_no": 1}
+    assert res == {"ok": True, "version_no": 1}
     assert sent[0]["shipper"] == "A사" and sent[0]["version_no"] == 1
     with local_db.transaction() as conn:
         row = conn.execute(
@@ -83,7 +83,6 @@ def test_next_number_and_retry_on_conflict(monkeypatch):
 
 def test_no_token_or_bad_dates_does_not_send(monkeypatch):
     sent = _fake(monkeypatch, existing=[])
-    assert not _save(user_token=None)["ok"]
     assert not _save(valid_from="2026-12-03", valid_to="2026-12-01")["ok"]
     assert not rule_versions.save_version(
         "A기업",
@@ -101,7 +100,8 @@ def test_no_token_or_bad_dates_does_not_send(monkeypatch):
 def test_expired_login_is_reported_not_raised(monkeypatch):
     _fake(monkeypatch, existing=[], post_status=[401])
     res = _save()
-    assert res["ok"] is False and "로그인" in res["reason"]
+    assert res["ok"] is False and res["queued"] and "로그인" in res["reason"]
+    assert rule_versions.pending_count() == 1
 
 
 def test_contacts_are_masked_before_sending(monkeypatch):
@@ -124,3 +124,41 @@ def test_no_update_or_delete_functions():
     """추가만: 고치기·지우기 함수를 두지 않는다(정리는 PM만)."""
     names = {n for n in dir(rule_versions) if not n.startswith("_")}
     assert not any(n.startswith(("update", "delete", "remove", "patch")) for n in names)
+
+
+def test_offline_is_queued_then_sent_first_in_order(monkeypatch):
+    def down(*a, **kw):
+        raise httpx.ConnectError("offline")
+
+    monkeypatch.setattr(rule_versions.httpx, "get", down)
+    monkeypatch.setattr(rule_versions.httpx, "post", down)
+    assert _save(name="첫 번째")["queued"]
+    assert _save(name="두 번째", user_token=None)["queued"]  # 로그인 정보 없음도 보관
+    assert rule_versions.pending_count() == 2
+
+    sent = _fake(monkeypatch, existing=[])
+    res = _save(name="세 번째")
+    assert res["ok"] and rule_versions.pending_count() == 0
+    assert [b["name"] for b in sent] == ["첫 번째", "두 번째", "세 번째"]
+
+
+def test_sensitive_values_are_stripped(monkeypatch):
+    sent = _fake(monkeypatch, existing=[])
+    drive_like = "1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+    _save(
+        rules={
+            "inbox_folder_id": "x",
+            "alert_email": "someone@example.com",
+            "nested": [
+                {"sheet_id": "y"},
+                {"note": f"https://docs.google.com/spreadsheets/d/{drive_like}/edit"},
+            ],
+            "raw": drive_like,
+            "max_rows_per_declaration": 5,
+        },
+        snapshot={"shipper": "A사", "history": {"rows": [["BLTEST001", "26VSTR101010001"]]}},
+    )
+    body = str(sent[0])
+    assert drive_like not in body and "someone@example.com" not in body and "'x'" not in body
+    assert sent[0]["rules"]["max_rows_per_declaration"] == 5
+    assert "26VSTR101010001" in body and "BLTEST001" in body  # 화물관리번호·B/L은 남김

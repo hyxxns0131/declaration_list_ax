@@ -6,7 +6,11 @@
 - 결과물만: 선적서류 원본·추출 글자는 받지 않는다. 화주는 가명(A사·B사)만.
   보내기 전에 화주명·연락처를 한 번 더 가린다(masking.mask_screen) — 묶음(LSY snapshot)이 이미 가명이어도.
 - 추가한 기록은 로컬 audit_log에 남긴다.
+- 올리기 전에 민감한 값을 뺀다(strip_sensitive): 키 이름이 폴더·시트 ID·메일·토큰·비밀번호류인 항목은 통째로,
+  값이 드라이브·시트 주소이거나 ID처럼 보이는 긴 글자면 그 값을 '[제외]'로. 메일 주소·전화는 mask_screen이 가린다.
 - 실패해도 예외를 던지지 않고 {"ok": False, "reason": …}를 돌려준다 — 기업 설정 저장 자체는 막지 않는다.
+  연결 문제(오프라인·로그인 만료·Supabase 오류)면 PC의 DATA_DIR/rule_versions_pending.jsonl에 보관하고
+  ("queued": True), 다음 저장 때나 flush_pending()을 부를 때 먼저 올린다(보관 순서대로).
 
 부르는 쪽(JUJ 설정 저장):
     from app.core.storage import rule_versions
@@ -21,6 +25,7 @@
 import json
 import re
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -33,6 +38,18 @@ TABLE = "rule_versions"
 LIST_FIELDS = "id,shipper,version_no,name,valid_from,valid_to,changed,created_at"
 MAX_BYTES = 5_000_000  # 한 버전 묶음 상한(Supabase 요청 크기·비용 보호). 넘으면 저장하지 않고 이유를 돌려준다.
 _SHIPPER_ID = re.compile(r"^[A-Z]$")
+PENDING_FILE = "rule_versions_pending.jsonl"
+DROPPED = "[제외]"
+# 키 이름에 이 글자가 들어가면 값을 통째로 뺀다(대소문자 무시).
+_SENSITIVE_KEY = re.compile(
+    r"(folder|sheet|spreadsheet|drive|file)_?id|e?-?mail|token|secret|password|passwd|api_?key|credential"
+    r"|webhook|ip_?addr",
+    re.IGNORECASE,
+)
+_GOOGLE_URL = re.compile(r"https?://(?:drive|docs|sheets)\.google\.com/\S*", re.IGNORECASE)
+_ID_LIKE = re.compile(
+    r"^[A-Za-z0-9_-]{28,}$"
+)  # 드라이브·시트 ID 모양(28자 이상. 화물관리번호 19자 등은 남김, 글자+숫자 섞임)
 
 
 class RuleVersionIn(BaseModel):
@@ -52,6 +69,24 @@ class RuleVersionIn(BaseModel):
         if v is not None and start is not None and v < start:
             raise ValueError("적용 마지막 날이 시작일보다 앞입니다.")
         return v
+
+
+def strip_sensitive(value: Any) -> Any:
+    """규칙·결과물에서 폴더·시트 ID, 메일, 토큰 같은 값을 뺀다(원본은 바꾸지 않고 새 값을 돌려준다)."""
+    if isinstance(value, dict):
+        return {
+            k: (DROPPED if _SENSITIVE_KEY.search(str(k)) else strip_sensitive(v))
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [strip_sensitive(v) for v in value]
+    if isinstance(value, str):
+        text = _GOOGLE_URL.sub(DROPPED, value)
+        s = text.strip()
+        if _ID_LIKE.match(s) and re.search(r"[A-Za-z]", s) and re.search(r"\d", s):
+            return DROPPED
+        return text
+    return value
 
 
 def pseudonym(shipper_id: str) -> str:
@@ -129,6 +164,111 @@ def next_valid_from(shipper_id: str, user_token: str | None, fallback: str) -> s
     return fallback
 
 
+def _pending_path() -> Path:
+    return get_settings().data_path / PENDING_FILE
+
+
+def _read_pending() -> list[dict]:
+    path = _pending_path()
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue
+    return out
+
+
+def _write_pending(items: list[dict]) -> None:
+    path = _pending_path()
+    if not items:
+        path.unlink(missing_ok=True)
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in items), encoding="utf-8"
+    )
+
+
+def pending_count() -> int:
+    """PC에 보관 중인(아직 못 올린) 버전 수. 화면 안내용."""
+    return len(_read_pending())
+
+
+class _Retry(Exception):
+    """연결 문제: 보관했다가 나중에 다시 올린다."""
+
+
+def _insert(item: dict, user_token: str) -> int:
+    """item(번호 없는 본문) → 번호를 정해 한 줄 추가. 성공하면 번호. 연결 문제면 _Retry, 형식 문제면 ValueError."""
+    for _ in range(2):  # 같은 순간 두 번 저장해 번호가 겹치면(409) 한 번만 다시 센다
+        try:
+            r = httpx.get(
+                _url(),
+                params={
+                    "shipper": f"eq.{item['shipper']}",
+                    "select": "version_no",
+                    "order": "version_no.desc",
+                    "limit": "1",
+                },
+                headers=_headers(user_token),
+                timeout=30,
+            )
+        except httpx.HTTPError as e:
+            raise _Retry("Supabase에 연결하지 못했습니다.") from e
+        if r.status_code in (401, 403):
+            raise _Retry("Supabase 로그인이 만료됐거나 권한이 없습니다. 다시 로그인해 주세요.")
+        if r.status_code >= 300:
+            raise _Retry(f"Supabase 조회 실패({r.status_code})")
+        last = r.json()
+        version_no = int(last[0]["version_no"]) + 1 if last else 1
+        try:
+            r = httpx.post(
+                _url(),
+                json={**item, "version_no": version_no},
+                headers={**_headers(user_token), "Prefer": "return=minimal"},
+                timeout=60,
+            )
+        except httpx.HTTPError as e:
+            raise _Retry("Supabase에 연결하지 못했습니다.") from e
+        if r.status_code == 409:
+            continue
+        if r.status_code in (401, 403):
+            raise _Retry("Supabase 로그인이 만료됐거나 권한이 없습니다. 다시 로그인해 주세요.")
+        if r.status_code >= 500:
+            raise _Retry(f"Supabase 오류({r.status_code})")
+        if r.status_code >= 300:
+            raise ValueError(f"버전 기록 저장 실패({r.status_code})")
+        local_db.audit("rule_version_saved", f"{item['shipper']}#{version_no}", item["name"])
+        return version_no
+    raise _Retry("다른 저장과 겹쳐 버전 번호를 정하지 못했습니다.")
+
+
+def flush_pending(user_token: str | None) -> dict:
+    """PC에 보관한 버전을 순서대로 올린다. 연결이 다시 끊기면 남은 것은 그대로 둔다.
+    형식이 틀려 Supabase가 거절한 것은 영영 못 올라가므로 빼고 audit_log에 남긴다."""
+    items = _read_pending()
+    if not items:
+        return {"sent": 0, "left": 0}
+    if _ready(user_token):
+        return {"sent": 0, "left": len(items)}
+    sent = 0
+    while items:
+        try:
+            _insert(items[0], user_token or "")
+        except _Retry:
+            break
+        except ValueError as e:
+            local_db.audit("rule_version_dropped", items[0].get("shipper", ""), str(e))
+        else:
+            sent += 1
+        items.pop(0)
+        _write_pending(items)
+    return {"sent": sent, "left": len(items)}
+
+
 def save_version(
     shipper_id: str,
     *,
@@ -140,65 +280,50 @@ def save_version(
     snapshot: dict[str, Any],
     user_token: str | None,
 ) -> dict:
-    """버전 한 줄 추가. 성공 {"ok": True, "id", "version_no"} / 실패 {"ok": False, "reason"}."""
+    """버전 한 줄 추가.
+    성공 {"ok": True, "version_no"} / 보관 {"ok": False, "queued": True, "reason"} / 실패 {"ok": False, "reason"}."""
     from app.core.masking import mask_screen  # 늦게 불러 순환 import를 피한다
+
+    try:
+        shipper = pseudonym(shipper_id)
+        item = RuleVersionIn(
+            shipper=shipper,
+            version_no=1,  # 자리표시: 실제 번호는 올릴 때 정한다
+            name=name,
+            valid_from=valid_from,  # type: ignore[arg-type]
+            valid_to=valid_to,  # type: ignore[arg-type]
+            changed=changed,
+            rules=rules,
+            snapshot=snapshot,
+        ).model_dump(mode="json")
+    except ValueError as e:  # ValidationError 포함
+        msg = e.errors()[0]["msg"] if isinstance(e, ValidationError) else str(e)
+        return {"ok": False, "reason": f"버전 기록 형식이 맞지 않습니다: {msg}"}
+    item.pop("version_no")
+    for k in ("changed", "rules", "snapshot"):
+        item[k] = strip_sensitive(item[k])  # 폴더·시트 ID, 메일, 토큰 빼기
+    item = mask_screen(item)  # 화주명·연락처 가리기(가명 A사·B사는 그대로)
+    if len(json.dumps(item, ensure_ascii=False).encode()) > MAX_BYTES:
+        return {"ok": False, "reason": "결과물이 너무 커서 버전 기록을 남기지 못했습니다."}
+
+    def _queue(reason: str) -> dict:
+        _write_pending([*_read_pending(), item])
+        local_db.audit("rule_version_queued", shipper, item["name"])
+        return {
+            "ok": False,
+            "queued": True,
+            "reason": f"{reason} 이 PC에 보관했다가 다음 저장 때 올립니다.",
+        }
 
     reason = _ready(user_token)
     if reason:
-        return {"ok": False, "reason": reason}
+        return _queue(reason)
+    if flush_pending(user_token)["left"]:  # 앞서 못 올린 것이 먼저(순서 유지)
+        return _queue("앞서 보관한 버전을 아직 올리지 못했습니다.")
     try:
-        shipper = pseudonym(shipper_id)
+        version_no = _insert(item, user_token or "")
+    except _Retry as e:
+        return _queue(str(e))
     except ValueError as e:
         return {"ok": False, "reason": str(e)}
-
-    # 번호 = 지금 마지막 번호 + 1. 같은 순간 두 번 저장해 겹치면(unique 위반 409) 한 번만 다시 센다.
-    for _ in range(2):
-        last = list_versions(shipper_id, user_token, limit=1)
-        version_no = int(last[0]["version_no"]) + 1 if last else 1
-        try:
-            body = RuleVersionIn(
-                shipper=shipper,
-                version_no=version_no,
-                name=name,
-                valid_from=valid_from,  # type: ignore[arg-type]
-                valid_to=valid_to,  # type: ignore[arg-type]
-                changed=changed,
-                rules=rules,
-                snapshot=snapshot,
-            ).model_dump(mode="json")
-        except ValidationError as e:
-            return {
-                "ok": False,
-                "reason": f"버전 기록 형식이 맞지 않습니다: {e.errors()[0]['msg']}",
-            }
-        body = mask_screen(body)  # 화주명·연락처가 섞여 있어도 가린다(가명 A사·B사는 그대로)
-        if len(json.dumps(body, ensure_ascii=False).encode()) > MAX_BYTES:
-            return {"ok": False, "reason": "결과물이 너무 커서 버전 기록을 남기지 못했습니다."}
-        try:
-            r = httpx.post(
-                _url(),
-                json=body,
-                headers={**_headers(user_token or ""), "Prefer": "return=representation"},
-                timeout=60,
-            )
-        except httpx.HTTPError:
-            return {
-                "ok": False,
-                "reason": "Supabase에 연결하지 못해 버전 기록을 남기지 못했습니다.",
-            }
-        if r.status_code == 409:
-            continue
-        if r.status_code in (401, 403):
-            return {
-                "ok": False,
-                "reason": "Supabase 로그인이 만료됐거나 권한이 없습니다. 다시 로그인해 주세요.",
-            }
-        if r.status_code >= 300:
-            return {"ok": False, "reason": f"버전 기록 저장 실패({r.status_code})"}
-        row = (r.json() or [{}])[0]
-        local_db.audit("rule_version_saved", f"{shipper}#{version_no}", name)
-        return {"ok": True, "id": row.get("id"), "version_no": version_no}
-    return {
-        "ok": False,
-        "reason": "다른 저장과 겹쳐 버전 번호를 정하지 못했습니다. 다시 저장해 주세요.",
-    }
+    return {"ok": True, "version_no": version_no}
