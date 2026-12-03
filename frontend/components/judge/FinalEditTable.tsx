@@ -11,7 +11,6 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ClipboardEvent, KeyboardEvent, MouseEvent } from "react";
 
 import { onHistorySync, scheduleHistorySync } from "@/components/judge/historySync";
-import { ItemSheetPanel } from "@/components/judge/ItemSheetPanel";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import { materialColorMap } from "@/components/judge/materialColors";
 import { RowFilter, emptyFilter, passes } from "@/components/judge/RowFilter";
@@ -92,14 +91,12 @@ type RowProps = {
   onCancel: () => void;
   onDown: (r: number, c: number, shift: boolean) => void;
   onStart: (r: number, c: number) => void;
-  onItems: (line: Line) => void;
-  itemsOpen: boolean;
   picked: boolean; // 품목사항으로 넘길 행(체크)
   pickable: boolean; // 처음 고른 행과 같은 신고건일 때만(12/03 회의)
   onPick: (line: Line) => void;
 };
 
-const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, onItems, itemsOpen, picked, pickable, onPick }: RowProps) {
+const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, picked, pickable, onPick }: RowProps) {
   const lock = locked(line.row);
   // 확인할 칸 이름 — 가로로 넘기기 전에도 보이게 맨 앞(신고건 칸)에 ⚠ 표시(피드백 11월 '첫 열에 느낌표', 12/03)
   const issues = columns.filter((col) => {
@@ -194,25 +191,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                 <span style={{ minWidth: 58 }}>
                   {v} {warn}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => onItems(line)}
-                  title={JUDGE.itemPanel.openHint}
-                  aria-pressed={itemsOpen}
-                  style={{
-                    border: `1px solid ${colors.primary}`,
-                    background: itemsOpen ? colors.primary : colors.bg,
-                    color: itemsOpen ? "#fff" : colors.primary,
-                    borderRadius: 4,
-                    fontSize: font.sm,
-                    lineHeight: 1.2,
-                    padding: "1px 6px",
-                    whiteSpace: "nowrap",
-                    cursor: "pointer",
-                  }}
-                >
-                  {JUDGE.itemPanel.open}
-                </button>
+                {/* [품목사항] 펼침 버튼은 뺌(12/03) — 체크 → [품목사항으로 ▶]로 대신 */}
                 <ItemSheetButton shipperId={shipperId} selectedRowIds={line.declRows} declarationId={line.declId} onCreated={noop} lazy compact />
               </span>
             ) : (
@@ -401,11 +380,6 @@ export function FinalEditTable({
 
   // 엑셀에서 복사한 칸(탭·줄바꿈)을 고른 칸부터 붙여 넣기(12/01). 고칠 수 없는 칸(승인 행·계산 칸)은 건너뜀
   const [pasteNote, setPasteNote] = useState("");
-  // 신고건 [품목사항] 펼침(12/02 B안): 같은 신고건을 다시 누르면 닫힘
-  const [items, setItems] = useState<{ declId: string; group: string; rows: string[] } | null>(null);
-  const onItems = useCallback((line: Line) => {
-    setItems((cur) => (cur?.declId === line.declId ? null : { declId: line.declId, group: line.group, rows: line.declRows }));
-  }, []);
   // 품목사항으로 넘길 행 고르기(12/03 회의): 처음 고른 행의 신고건 안에서만 자유롭게. 다 빼면 다른 신고건도 고를 수 있음
   const router = useRouter();
   const [picked, setPicked] = useState<{ declId: string; ids: string[] }>({ declId: "", ids: [] });
@@ -420,13 +394,6 @@ export function FinalEditTable({
     if (!picked.ids.length) return;
     router.push(`/judge/items/?rows=${encodeURIComponent(picked.ids.join(","))}`);
   };
-  const onItemRowChanged = useCallback(
-    (updated: HistoryRow) => {
-      setData((d) => d.map((x) => (x.row_id === updated.row_id ? updated : x)));
-      schedule();
-    },
-    [schedule],
-  );
   const onPaste = async (e: ClipboardEvent<HTMLTableElement>) => {
     if (!cur || editing) return;
     const text = e.clipboardData.getData("text/plain");
@@ -631,15 +598,6 @@ export function FinalEditTable({
       </div>
       <RowFilter value={filter} onChange={setFilter} columns={columns} shown={nRows} total={all.length} unit="행" />
       {nRows === 0 && <div style={{ fontSize: font.sm, color: colors.muted }}>{JUDGE.rowFilter.none}</div>}
-      {items && (
-        <ItemSheetPanel
-          key={items.declId}
-          title={items.group}
-          rowIds={items.rows}
-          onRowChanged={onItemRowChanged}
-          onClose={() => setItems(null)}
-        />
-      )}
       <div style={{ overflow: "auto", maxHeight: "70vh" }}>
         <table ref={tableRef} onKeyDown={onKeyDown} onMouseOver={onOver} onPaste={(e) => void onPaste(e)} style={{ borderCollapse: "collapse", minWidth: "100%" }} aria-label={F.label}>
           <thead>
@@ -677,8 +635,6 @@ export function FinalEditTable({
                   onCancel={onCancel}
                   onDown={onDown}
                   onStart={onStart}
-                  onItems={onItems}
-                  itemsOpen={!!items && items.declId === l.declId && l.newGroup}
                   picked={picked.ids.includes(l.row.row_id)}
                   pickable={!!l.declId && (!picked.declId || picked.declId === l.declId)}
                   onPick={onPick}

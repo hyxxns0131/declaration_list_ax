@@ -8,7 +8,6 @@ import { DeclarationRowsTable } from "@/components/judge/DeclarationRowsTable";
 import { RowFilter, emptyFilter, needsCheck, passes } from "@/components/judge/RowFilter";
 import type { RowFilterState } from "@/components/judge/RowFilter";
 import { scheduleHistorySync } from "@/components/judge/historySync";
-import { materialColorMap } from "@/components/judge/materialColors";
 import { useSheetGrid } from "@/components/judge/useSheetGrid";
 import { JUDGE_COLUMNS, JudgeEvidence } from "@/components/judge/JudgeEvidence";
 import { Badge } from "@/components/ui/Badge";
@@ -38,16 +37,6 @@ function attention(row: HistoryRow): string {
   return why.join(" · ");
 }
 
-const th = {
-  textAlign: "left",
-  padding: space.xs,
-  borderBottom: `1px solid ${colors.border}`,
-  fontSize: font.sm,
-  position: "sticky",
-  top: 0,
-  background: colors.bg,
-  zIndex: 1,
-} as const;
 const td = { padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.md, verticalAlign: "top" } as const;
 
 export default function JudgePage() {
@@ -142,8 +131,6 @@ export default function JudgePage() {
     d.warnings.join(" / "),
   ]);
   const sumGrid = useSheetGrid(sumValues);
-  // 재질 칸 색: 재질이 완전히 같으면 같은 색(원본 시트처럼, 12/01)
-  const matColors = materialColorMap(all.map(({ d }) => d.key.material));
   const cell = (r: number, c: number) => ({
     ...sumGrid.cellProps(r, c),
     style: {
@@ -191,17 +178,7 @@ export default function JudgePage() {
           style={{ width: "100%", borderCollapse: "collapse" }}
           aria-label={P.sumGridLabel}
         >
-          <thead>
-            <tr>
-              <th style={th} />
-              <th style={th}>{P.cols.vessel}</th>
-              <th style={th}>{P.cols.factory}</th>
-              <th style={th}>{P.cols.material}</th>
-              <th style={th}>{P.cols.records}</th>
-              <th style={th}>{P.cols.rows}</th>
-              <th style={th}>{P.cols.warnings}</th>
-            </tr>
-          </thead>
+          {/* 12/03: 신고건 요약 칸(모선·제조업소·재질·실적·행 수)은 펼친 표에 같은 값이 있어 뺌 — 신고건 줄 + 경고만 */}
           <tbody>
             {vis.map(({ d, n }, i) => {
               const isOpen = open.has(d.declaration_id);
@@ -223,19 +200,7 @@ export default function JudgePage() {
                         </span>
                       )}
                     </td>
-                    <td {...cell(i, 1)}>
-                      {d.key.vessel_key.replace(/^모선명:/, "") || "-"}
-                      {d.arrival_date && (
-                        <div style={{ color: colors.muted, fontSize: font.sm }}>반입 {fmtDate(d.arrival_date)}</div>
-                      )}
-                    </td>
-                    <td {...cell(i, 2)}>{d.key.factory_code || "-"}</td>
-                    <td {...cell(i, 3)} style={{ ...cell(i, 3).style, background: matColors.get(d.key.material.trim()) }}>
-                      {d.key.material || "-"} {d.key.color && <Badge>{d.key.color}</Badge>}
-                    </td>
-                    <td {...cell(i, 4)}>{d.record_nos.join(", ") || <span style={{ color: colors.needCheck }}>{T.noData}</span>}</td>
-                    <td {...cell(i, 5)}>{d.row_ids.length}</td>
-                    <td {...cell(i, 6)}>
+                    <td colSpan={6} style={{ padding: space.xs }}>
                       {d.warnings.map((w) => (
                         <Badge key={w} tone="mismatch" title={w}>
                           ⚠ {w.replace(/^\?\s*/, "")}
