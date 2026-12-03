@@ -179,20 +179,17 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                 onBlur={() => onSave()}
                 style={{ width: "100%", minWidth: 120, font: "inherit", padding: 2 }}
               />
-            ) : c === 0 && !line.newGroup ? (
-              <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
+            ) : c === 0 ? (
+              // 칸 자리 고정(12/03 '밤티' 피드백): [체크][신고건 N][⚠][⬇] — 같은 신고건 아래 행은 이름·⬇ 자리만 비움
+              <span style={{ display: "grid", gridTemplateColumns: "16px 62px 16px 26px", alignItems: "center", gap: 4 }}>
                 {box}
-                {warn}
-              </span>
-            ) : c === 0 && line.declId ? (
-              // 신고건 첫 행: 이 신고건 품목사항 엑셀 바로 받기(안 되면 창에서 이유, 12/01 '신고건별 만들기' 카드 대신)
-              <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                {box}
-                <span style={{ minWidth: 58 }}>
-                  {v} {warn}
+                <span style={{ whiteSpace: "nowrap" }}>{line.newGroup ? v : ""}</span>
+                <span style={{ textAlign: "center" }}>{warn}</span>
+                <span>
+                  {line.newGroup && line.declId ? (
+                    <ItemSheetButton shipperId={shipperId} selectedRowIds={line.declRows} declarationId={line.declId} onCreated={noop} lazy compact />
+                  ) : null}
                 </span>
-                {/* [품목사항] 펼침 버튼은 뺌(12/03) — 체크 → [품목사항으로 ▶]로 대신 */}
-                <ItemSheetButton shipperId={shipperId} selectedRowIds={line.declRows} declarationId={line.declId} onCreated={noop} lazy compact />
               </span>
             ) : (
               v
