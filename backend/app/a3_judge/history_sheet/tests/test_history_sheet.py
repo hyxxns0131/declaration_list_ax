@@ -13,11 +13,18 @@ def test_build_values_blank_row_between_declarations_and_final_first():
     b.cells["B/L Number"].final_value = "BL2-고침"
     vals = build_values("A", [a, b, c], [["a"], ["b"]], "2026-12-01 10:00")
     assert vals[0][0].startswith(NOTICE)
-    assert vals[1] == list(COLUMNS)
-    assert vals[2][0] == "BL1"
+    assert vals[1] == ["신고건-순번", *COLUMNS]
+    assert vals[2][:2] == ["1", "BL1"]
     assert vals[3] == []  # 신고건 경계
-    assert vals[4][0] == "BL2-고침"  # 확정 값 우선
-    assert vals[5] == [] and vals[6][0] == "BL3"  # 신고건 밖 행은 맨 뒤
+    assert vals[4][:2] == ["2", "BL2-고침"]  # 확정 값 우선
+    assert vals[5] == [] and vals[6][:2] == ["", "BL3"]  # 신고건 밖 행은 맨 뒤
+
+
+def test_group_label_column_for_multi_row_declaration():
+    """12/04 피드백: 한 신고건에 여러 행이면 맨 앞 열로 구별(3-1, 3-2)."""
+    a, b, c = _row("a", "BL1"), _row("b", "BL1"), _row("c", "BL2")
+    vals = build_values("A", [a, b, c], [["c"], ["a", "b"]], "t")
+    assert [v[0] for v in vals[2:] if v] == ["1", "2-1", "2-2"]
 
 
 def test_material_colors_same_text_same_color():

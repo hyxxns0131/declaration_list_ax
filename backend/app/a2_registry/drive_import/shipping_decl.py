@@ -100,7 +100,7 @@ def _by_labels(tl: list[str]) -> list[dict]:
     for i, t in enumerate(tl):
         if "등록번호" not in t or "사업자" in t:
             continue
-        near = " ".join(tl[max(0, i - 3): i + 3])
+        near = "".join(tl[max(0, i - 3): i + 3]).replace(" ", "")  # OCR '해외 제조업소'처럼 띄어 읽음
         if not any(lb in near for lb in FACTORY_LABELS):
             continue
         window = tl[i: i + 6]
