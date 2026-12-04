@@ -65,8 +65,12 @@ def read_file(
             return kind or "수입신고서", None, "none", [W_READ_FAIL]
         kind = raw.get("kind") or kind or ("시험성적서" if "samples" in raw else "수입신고서")
         data = raw.get("data", raw)
+        if not isinstance(data, dict):
+            return kind, None, "none", [W_READ_FAIL]
         try:
             if kind == "시험성적서":
+                # 판독 때 남긴 경고(예: '재질 대신 검체 번호로 적힌 비고')는 화면에 그대로 보여 준다
+                warnings += [str(w) for w in (data.get("warnings") or []) if w]
                 return kind, TestReport.model_validate(data), "json", warnings
             return "수입신고서", ImportDecl.model_validate(data), "json", warnings
         except ValidationError:
@@ -157,7 +161,16 @@ def make_candidate(
     else:
         c.receipt_no = data.receipt_no
         c.sample_parts = dedupe_samples(data.samples)
-        mats = [s.material for s in data.samples if s.material]
+        # '검체(1)'은 검체 번호지 재질이 아니다 → 재질에서 빼고 비고로 옮긴다(LSY 12/04). 재질은 수입신고서 기준
+        for s in c.sample_parts:
+            if SAMPLE_NO_RE.fullmatch(s.material.strip()):
+                s.remark = s.remark or s.material.strip()
+                s.material = ""
+        mats = [s.material for s in c.sample_parts if s.material]
+        if not mats:
+            c.warnings.append(
+                "시험성적서에 재질이 없음(검체 번호만) - 같은 접수번호 수입신고서 재질로 확인 필요"
+            )
         c.materials, c.material_codes, w = _norm_mat(mats, known_materials)
         c.warnings += w
         c.approved_on = _date(data.approval_date)
@@ -177,6 +190,9 @@ def make_candidate(
     if not re.fullmatch(r"\d{12}", c.receipt_no or ""):
         c.status["receipt_no"] = "need_check"
     return c
+
+
+SAMPLE_NO_RE = re.compile(r"검체\s*\(?\s*\d+\s*\)?")
 
 
 def dedupe_samples(samples: list) -> list:
@@ -233,6 +249,8 @@ def _merge_record(
 ) -> Record:
     rec = rec or Record(record_no=c.receipt_no)
     decl_materials = decl_materials or []
+    # 예전 가져오기에서 재질로 잘못 들어간 '검체(1)'은 지운다(12/04)
+    rec.materials = [m for m in rec.materials if not SAMPLE_NO_RE.fullmatch(m.strip())]
     ev = Evidence(
         source="IMPORT_DECL" if c.kind == "수입신고서" else "TEST_REPORT",
         ref=c.doc_id or c.receipt_no,

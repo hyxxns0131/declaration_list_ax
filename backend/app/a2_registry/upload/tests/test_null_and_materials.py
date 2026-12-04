@@ -87,3 +87,30 @@ def test_register_records_and_doc_only(env):
     assert rec.materials == ["도자기제", "유리제"]  # 수입신고서 재질 우선
     assert rec.approved_on == "2021-11-29"
     assert len(rec.sample_parts) == 1 and rec.sample_parts[0].color == "SEA SALT"  # 빈 중복 검체 뺌
+
+
+def test_sample_number_is_not_material(env):
+    """B사 성적서: 재질 칸에 '검체(1)'만 있으면 재질로 쓰지 않고 수입신고서 재질을 쓴다(LSY 12/04)."""
+    report = {
+        "kind": "시험성적서",
+        "data": {
+            "receipt_no": "202400000777",
+            "samples": [{"material": "검체(1)", "part": "", "color": "", "remark": ""}],
+            "warnings": ["재질 대신 검체 번호로 적힌 비고 → 재질 확인 필요"],
+        },
+    }
+    decl = {
+        "kind": "수입신고서",
+        "data": {**DECL_PRECISE["data"], "receipt_no": "202400000777"},
+    }
+    body = up.create_upload("B", [("성적서.json", _j(report))], set())
+    cand = body["candidates"][0]
+    assert cand["materials"] == []
+    assert any("검체 번호" in w for w in cand["warnings"])  # 판독 경고 그대로
+    assert cand["sample_parts"][0]["remark"] == "검체(1)"
+    body2 = up.create_upload("B", [("성적서.json", _j(report)), ("신고서.json", _j(decl))], set())
+    up.commit_upload(body2["upload_id"], [])
+    from app.core.storage import work_db_more as store
+
+    rec, _ = store.get_record("202400000777")
+    assert rec.materials == ["도자기제", "유리제"]  # 검체(1)이 아니라 수입신고서 재질
