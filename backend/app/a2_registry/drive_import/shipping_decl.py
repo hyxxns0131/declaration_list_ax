@@ -63,10 +63,56 @@ def parse_lines(lines: list[str]) -> dict[str, dict]:
     return out
 
 
+TO_LETTER = str.maketrans({"0": "O", "1": "I", "2": "Z", "5": "S", "8": "B", "6": "G"})
+TO_DIGIT = str.maketrans({"O": "0", "D": "0", "Q": "0", "I": "1", "L": "1", "Z": "2", "S": "5", "B": "8", "G": "6"})
+FACTORY_LABELS = ("해외제조업소", "해외작업장", "제조업소")
+
+
+def fix_factory_code(token: str) -> str:
+    """OCR 글자 → 등록번호(영문 2 + 숫자 9) 모양이면 그 값, 아니면 ''. 앞 2자는 숫자→영문, 뒤 9자는 영문→숫자로 고친다."""
+    t = re.sub(r"[^A-Z0-9]", "", token.upper())
+    if len(t) != 11:
+        return ""
+    t = t[:2].translate(TO_LETTER) + t[2:].translate(TO_DIGIT)
+    return t if re.fullmatch(r"[A-Z]{2}\d{9}", t) else ""
+
+
+def _after(line: str, label: str) -> str:
+    return line.split(label, 1)[1].strip(" :|") if label in line else ""
+
+
+def _by_labels(tl: list[str]) -> list[dict]:
+    """양식 칸 이름으로(LSY 12/04 화면): '해외제조업소 | 등록번호 XX000000000 | 회사명 … / 주소 …'."""
+    out = []
+    for i, t in enumerate(tl):
+        if "등록번호" not in t or "사업자" in t:
+            continue
+        near = " ".join(tl[max(0, i - 3): i + 2])
+        if not any(lb in near for lb in FACTORY_LABELS):
+            continue
+        rest = _after(t, "등록번호").split("회사명")[0]
+        words = rest.split() or (tl[i + 1].split() if i + 1 < len(tl) else [])
+        code = ""
+        for n in (1, 2, 3):  # OCR이 번호를 몇 조각으로 끊기도 한다
+            code = fix_factory_code("".join(words[:n]))
+            if code:
+                break
+        if not code:
+            continue
+        window = tl[i: i + 4]
+        name = next((_after(x, "회사명") for x in window if "회사명" in x), "")
+        address = next((_after(x, "주소") for x in window if "주소" in x), "")
+        out.append({"code": code, "name": name, "address": address})
+    return out
+
+
 def parse_factories(lines: list[str]) -> list[dict]:
-    """줄 목록 → [{code, name, address}]. 등록번호(영문 2 + 숫자 9)가 있을 때만(이름만으로는 탭 2 표에 못 넣음).
-    이름 = '회사명 (나라)' 모양 줄, 주소 = 그 다음 줄(진단 12/04). 번호와 이름을 짝짓지 못하면 이름은 비운다."""
+    """줄 목록 → [{code, name, address}]. ① 양식 칸 이름(등록번호·회사명·주소)으로 → 없으면 ② 문서 어디서든
+    영문 2 + 숫자 9 번호, 이름 = '회사명 (나라)' 줄, 주소 = 다음 줄(하나씩일 때만 짝짓기)."""
     tl = [x.strip() for x in lines if x and x.strip()]
+    got = _by_labels(tl)
+    if got:
+        return list({g["code"]: g for g in got}.values())
     codes = list(dict.fromkeys(a + b for t in tl for a, b in FACTORY_CODE.findall(t.upper())))
     names = []
     for i, t in enumerate(tl):
@@ -187,7 +233,9 @@ def import_item_codes(shipper_id: str, force: bool = False) -> dict:
                 continue
             table[code] = {**v, "file_id": x.get("id", ""), "ocr": ocr}
         # 공장 주소(이름은 가명일 수 있어 주소로 맞춘다, 12/04): 신고서에 공장이 하나면 그 신고서 품목코드들에 붙인다
-        addrs = factory_addresses(lines)
+        addrs = list(dict.fromkeys(
+            [f["address"] for f in parse_factories(lines) if f["address"]] or factory_addresses(lines)
+        ))
         if len(addrs) == 1:
             for code in parse_lines(lines):
                 table[code]["factory_address"] = addrs[0]

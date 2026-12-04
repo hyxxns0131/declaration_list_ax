@@ -55,3 +55,25 @@ def test_factory_addresses():
 
     lines = ["제조원 COMPANY B (THAILAND) CO.,LTD", "1 MOO 2 SAMPLE ROAD 10000", "식탁용식기 (89850000000001)"]
     assert factory_addresses(lines) == ["1 MOO 2 SAMPLE ROAD 10000"]
+
+
+def test_factory_by_form_labels_with_ocr_errors():
+    """양식: '해외제조업소 [축산물:해외작업장…] 등록번호 … 회사명 …' / '주소 …'. OCR 오타(O↔0, I↔1) 보정. 가상 값."""
+    from app.a2_registry.drive_import.shipping_decl import parse_factories
+
+    got = parse_factories([
+        "해외제조업소",
+        "[축산물:해외작업장 등록번호 TH 12345678O 회사명 COMPANY B CO.,LTD",
+        "(포장처리·가공장)] 주소 1 MOO 2 SAMPLE ROAD 10000 THAILAND",
+        "사업자등록번호 123-45-67890",
+    ])
+    assert got == [{"code": "TH123456780", "name": "COMPANY B CO.,LTD",
+                    "address": "1 MOO 2 SAMPLE ROAD 10000 THAILAND"}]
+
+
+def test_fix_factory_code():
+    from app.a2_registry.drive_import.shipping_decl import fix_factory_code
+
+    assert fix_factory_code("7H1234S6789") == ""  # 7은 영문으로 못 고침
+    assert fix_factory_code("CN 1234S6789") == "CN123456789"
+    assert fix_factory_code("123-45-67890") == ""
