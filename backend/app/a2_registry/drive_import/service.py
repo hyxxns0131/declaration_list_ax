@@ -167,7 +167,9 @@ def declarations_overview(shipper_id: str) -> list[dict]:
     """모델별 수입신고서 전부(접수번호·날짜·검사 구분·제조사·재질)와 그 모델이 들어간 실적번호.
     규칙을 눈으로 보려는 확인용 표(LSY 12/04). 실적을 새로 만들지 않는다 → 탭 4 실적 고르기에 영향 없음."""
     recs = [rec for rec, _ in store.list_records(shipper_id)]
-    raw = history_sheet.sheet_raw(shipper_id)
+    raw = (
+        history_sheet.sheet_raw(shipper_id) if USE_HISTORY_SHEET else {}
+    )  # 연결 끄면 남은 확인용 파일도 안 읽음
     out = []
     for p in products_for(shipper_id):
         model = str(p.get("model", "")).upper()

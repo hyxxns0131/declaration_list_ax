@@ -283,8 +283,11 @@ def test_sheet_cell_variants():
     assert model_key("ab 100") == model_key("AB-100")
 
 
-def test_unmodeled_row_matched_by_english_name(fake):
+def test_unmodeled_row_matched_by_english_name(fake, monkeypatch):
     """L열 '전기밥솥부속품(내솥)'(모델 코드 없음) → X열 영문 제품명 INNER POT으로 신고서와 연결(12/04)."""
+    from app.a2_registry.drive_import import service as _svc
+
+    monkeypatch.setattr(_svc, "USE_HISTORY_SHEET", True)
     import io
 
     from openpyxl import Workbook
