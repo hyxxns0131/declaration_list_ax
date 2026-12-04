@@ -100,10 +100,11 @@ def test_code_variants_extra_zero_first():
     from app.a2_registry.factory_codes.service import code_variants
 
     assert code_variants("AB123456789") == []  # 맞는 형식
-    v = code_variants("AB1230456789")  # 숫자 10자리(0이 하나 더)
-    assert "AB123456789" in v and all(len(x) == 11 for x in v)
-    assert "AB100000001" in code_variants("AB10000000001")  # 0이 둘 더
-    assert "AB120345678" in code_variants("AB12345678")  # 0이 하나 빠짐
+    assert code_variants("AB1230456789") == ["AB123456789"]  # 0 묶음만 줄임
+    assert code_variants("AB1000045678") == ["AB100045678"]  # 가운데 0 묶음 0000 → 000
+    assert code_variants("AB12000006789") == ["AB120006789"]  # 0이 둘 더
+    assert code_variants("AB10045678") == ["AB100045678"]  # 0이 하나 빠짐 → 0 묶음 늘림
+    assert code_variants("AB12345678") == []  # 0이 없으면 끼울 곳 없음(확인 필요)
 
 
 def test_name_queries():
@@ -181,3 +182,24 @@ def test_refresh_finds_by_name_when_code_wrong(db):
     assert {b["site_code"] for b in got["by_name"]} == {"ZZ111111111", "ZZ222222222"}
     rows = {f.code: f for f in service.list_factories(today=date(2026, 12, 4))}
     assert rows["ZZ000000008"].expires_on == "2027-02-02"
+
+
+def test_refresh_prefers_existing_code_in_list(db):
+    from app.a2_registry.factory_codes import service
+    from app.core.storage import work_db_more as store
+
+    base = {
+        "name": "",
+        "address": "",
+        "registered_on": None,
+        "status": "확인 필요",
+        "source": "실적",
+    }
+    store.save_factory(
+        {**base, "code": "ZZ100045678", "expires_on": "2027-09-09", "source": service.MFDS_SOURCE}
+    )
+    store.save_factory({**base, "code": "ZZ1000045678", "expires_on": None})
+    got = service.refresh_from_mfds(
+        lookup=lambda _c: {}, today=date(2026, 12, 4), search=lambda _n: []
+    )
+    assert {"code": "ZZ1000045678", "site_code": "ZZ100045678"} in got["fixed"]

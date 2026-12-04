@@ -94,9 +94,8 @@ CODE_RE = re.compile(r"^[A-Z]{2}\d{9}$")  # 해외제조업소 등록번호: 영
 
 
 def code_variants(code: str) -> list[str]:
-    """형식이 틀린 코드 → 숫자 9자리로 맞춘 후보(12/04). 맞는 형식이면 [].
-    - 숫자가 많으면(0이 더 읽힘) 0을 빼서, 그래도 많으면 아무 숫자나 빼서
-    - 숫자가 적으면(0이 빠짐) 0을 끼워서. 후보가 너무 많아지지 않게 2자리 차이까지만."""
+    """형식이 틀린 코드 → 숫자 9자리로 맞춘 후보(12/04 LSY: 0이 여러 개 붙은 곳에서 0 개수를 잘못 읽음, 보통 중간).
+    0이 이어진 묶음(예: '1000045'의 '0000')의 길이만 하나씩 늘리거나 줄인다(2자리 차이까지). 맞는 형식이면 []."""
     c = re.sub(r"[\s\-]", "", (code or "").strip().upper())
     if CODE_RE.match(c):
         return []
@@ -105,17 +104,14 @@ def code_variants(code: str) -> list[str]:
         return []
     head, digits = m.groups()
     cur = {digits}
-    while cur and len(next(iter(cur))) != 9:
+    for _ in range(abs(len(digits) - 9)):
         nxt: set[str] = set()
         for d in cur:
-            if len(d) > 9:
-                zeros = [i for i, x in enumerate(d) if x == "0"]
-                idx = zeros or range(len(d))
-                nxt |= {d[:i] + d[i + 1 :] for i in idx}
-            else:
-                nxt |= {d[:i] + "0" + d[i:] for i in range(len(d) + 1)}
+            for z in re.finditer(r"0+", d):
+                i, j = z.span()
+                nxt.add(d[:i] + d[i : j - 1] + d[j:] if len(d) > 9 else d[:i] + "0" + d[i:])
         cur = nxt
-    return sorted({head + d for d in cur})
+    return sorted(head + d for d in cur if len(d) == 9)
 
 
 def _to_model(row: dict, today: date, stages: list[int]) -> FactoryCode:
@@ -207,10 +203,15 @@ def refresh_from_mfds(lookup=None, today: date | None = None, search=None) -> di
         got = lookup(row["code"])
         fixed = ""
         if not got.get("expires_on"):
-            # 숫자가 하나 더 읽힌 코드(10자리) → 하나씩 빼서 다시 조회, 딱 하나만 찾히면 그 만료일(12/04)
-            hits = [
-                (v, g) for v in code_variants(row["code"]) if (g := lookup(v)).get("expires_on")
-            ]
+            # 0 묶음 길이를 잘못 읽은 코드 → 0 개수만 고쳐 다시 찾기, 딱 하나만 찾히면 그 만료일(12/04)
+            variants = code_variants(row["code"])
+            # 고친 코드가 이미 목록에 있으면(같은 업소가 두 번 들어간 것) 그 만료일을 먼저 쓴다
+            mine = [(v, f) for v in variants if (f := store.get_factory(v)) and f.get("expires_on")]
+            hits = (
+                [(v, {"expires_on": f["expires_on"], "name": f.get("name", "")}) for v, f in mine]
+                if mine
+                else [(v, g) for v in variants if (g := lookup(v)).get("expires_on")]
+            )
             if len(hits) == 1:
                 fixed, got = hits[0]
         if not got.get("expires_on") and row.get("name"):
