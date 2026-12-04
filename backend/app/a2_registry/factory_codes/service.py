@@ -138,15 +138,29 @@ def _to_model(row: dict, today: date, stages: list[int]) -> FactoryCode:
     )
 
 
-def list_factories(within_days: int | None = None, today: date | None = None) -> list[FactoryCode]:
-    """전체 목록. within_days를 주면 그 안에 만료되는 코드만(이미 만료·확인 필요 제외)."""
+def codes_for(shipper_id: str) -> set[str]:
+    """이 화주의 실적·수입신고서·선적서류 수입신고서에 나온 업소 코드(12/04: 사이드바 화주로 거르기)."""
+    out = {rec.factory_code for rec, _ in store.list_records(shipper_id)}
+    out |= {str(p.get("maker_code") or "") for p in store.list_products(shipper_id)}
+    from app.a2_registry.drive_import.shipping_decl import decl_factories
+
+    out |= {c for c, f in decl_factories().items() if f.get("shipper") in (shipper_id, None, "")}
+    return {c.strip().upper() for c in out if c}
+
+
+def list_factories(
+    within_days: int | None = None, today: date | None = None, shipper_id: str | None = None
+) -> list[FactoryCode]:
+    """전체 목록. within_days를 주면 그 안에 만료되는 코드만(이미 만료·확인 필요 제외).
+    shipper_id를 주면 그 화주 자료에 나온 코드만."""
     sync()
+    mine = codes_for(shipper_id) if shipper_id else None
     today = today or date.today()
     stages = get_settings().alert_days
     out = [
         _to_model(r, today, stages)
         for r in store.list_factories()
-        if r.get("source") != SAMPLE_SOURCE
+        if r.get("source") != SAMPLE_SOURCE and (mine is None or r["code"].upper() in mine)
     ]
     if within_days is not None:
         out = [f for f in out if f.days_left is not None and 0 <= f.days_left <= within_days]

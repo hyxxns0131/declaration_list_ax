@@ -7,9 +7,13 @@ import { Button } from "@/components/ui/Button";
 import { Card, PageHeader } from "@/components/ui/Card";
 import { space } from "@/components/ui/tokens";
 import { refreshFactories } from "@/lib/api/registry";
+import { useShipper } from "@/lib/hooks/useShipper";
 import { REGISTRY } from "@/lib/text/registry";
 
 export default function FactoriesPage() {
+  // 화주는 사이드바에서만 바꾼다(12/04). 제목에 지금 화주를 보인다
+  const { shippers, shipperId } = useShipper();
+  const shipperName = shippers.find((s) => s.shipper_id === shipperId)?.display_name ?? shipperId;
   const [reloadKey, setReloadKey] = useState(0);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -39,7 +43,7 @@ export default function FactoriesPage() {
   return (
     <div>
       <PageHeader
-        title={REGISTRY.factories.title}
+        title={shipperName ? `${REGISTRY.factories.title} · ${shipperName}` : REGISTRY.factories.title}
         sub={REGISTRY.factoriesSub}
         actions={
           <Button disabled={busy} onClick={refresh}>
@@ -49,7 +53,7 @@ export default function FactoriesPage() {
       />
       {msg && <p style={{ margin: `0 0 ${space.sm}px`, fontSize: 13 }}>{msg}</p>}
       <Card>
-        <FactoryCodeTable reloadKey={reloadKey} onChanged={() => setReloadKey((k) => k + 1)} />
+        <FactoryCodeTable shipperId={shipperId} reloadKey={reloadKey} onChanged={() => setReloadKey((k) => k + 1)} />
       </Card>
     </div>
   );

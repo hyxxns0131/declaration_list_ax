@@ -90,14 +90,16 @@ def expiring(
                 sent=store.alert_sent(rec.record_no, stage),
             )
         )
-    out.extend(_factory_items(limit, stages, today))
+    out.extend(_factory_items(limit, stages, today, shipper_id))
     return sorted(out, key=lambda a: a.days_left)
 
 
-def _factory_items(limit: int, stages: list[int], today: date) -> list[AlertItem]:
+def _factory_items(
+    limit: int, stages: list[int], today: date, shipper_id: str | None = None
+) -> list[AlertItem]:
     """해외제조업소 코드 만료 임박(A2-5). 등록일 모르는 코드(확인 필요)는 알림에 넣지 않는다."""
     out: list[AlertItem] = []
-    for f in factory_codes.list_factories(within_days=limit, today=today):
+    for f in factory_codes.list_factories(within_days=limit, today=today, shipper_id=shipper_id):
         days = f.days_left or 0
         stage = stage_for(days, stages) or limit
         out.append(
@@ -136,7 +138,7 @@ def expired(shipper_id: str | None, today: date | None = None) -> list[AlertItem
                 sent=False,
             )
         )
-    for f in factory_codes.list_factories(today=today):
+    for f in factory_codes.list_factories(today=today, shipper_id=shipper_id):
         if f.days_left is None or f.days_left >= 0:
             continue
         out.append(

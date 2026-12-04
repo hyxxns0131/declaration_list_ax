@@ -18,7 +18,15 @@ const TONE: Record<FactoryStatus, Tone> = { 유효: "ok", "만료 임박": "edit
 const th = { textAlign: "left", padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.sm } as const;
 const td = { padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.md } as const;
 
-export function FactoryCodeTable({ reloadKey, onChanged }: { reloadKey: number; onChanged: () => void }) {
+export function FactoryCodeTable({
+  reloadKey,
+  onChanged,
+  shipperId,
+}: {
+  reloadKey: number;
+  onChanged: () => void;
+  shipperId: string; // 사이드바에서 고른 화주(12/04): 그 화주 자료에 나온 코드만
+}) {
   const [rows, setRows] = useState<FactoryCode[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [editing, setEditing] = useState<string | null>(null);
@@ -28,9 +36,11 @@ export function FactoryCodeTable({ reloadKey, onChanged }: { reloadKey: number; 
   const [found, setFound] = useState<{ code: string; items: SiteFactory[] } | null>(null);
 
   const load = useCallback(() => {
+    if (!shipperId) return;
     setError(null);
-    getFactories().then(setRows).catch(setError);
-  }, []);
+    setRows(null);
+    getFactories(undefined, shipperId).then(setRows).catch(setError);
+  }, [shipperId]);
 
   useEffect(() => {
     load();

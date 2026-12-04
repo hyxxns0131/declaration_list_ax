@@ -12,8 +12,8 @@ router = APIRouter()
 
 
 @router.get("/factories")
-def list_factories(within_days: int | None = None) -> list[FactoryCode]:
-    return service.list_factories(within_days)
+def list_factories(within_days: int | None = None, shipper_id: str | None = None) -> list[FactoryCode]:
+    return service.list_factories(within_days, shipper_id=shipper_id)
 
 
 @router.post("/factories/refresh")
