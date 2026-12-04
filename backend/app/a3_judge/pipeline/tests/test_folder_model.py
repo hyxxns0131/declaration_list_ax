@@ -61,3 +61,17 @@ def test_folder_record_used_when_rules_find_none():
     cell = row.cells[C_RECORD]
     assert cell.ai_value == "202400000007 (2024.05.01)"
     assert FOLDER_RECORD_NOTE in cell.evidence[0].note
+
+
+def test_folder_record_expired_is_explained():
+    from app.a3_judge.pipeline.context import JudgeContext
+    from app.a3_judge.pipeline.judge_row import _record
+    from app.a4_settings.engine.service import merge_rules
+    from app.core.schema.history import C_RECORD, HistoryRow
+    from app.core.schema.record import Record
+
+    ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[], products={})
+    ctx.records = [Record(record_no="202100000001", approved_on="2021-01-05", products=["XYZ-3055B"], status="만료")]
+    row = HistoryRow(row_id="r1", shipper_id="T", model="XYZ-3055B")
+    _record(row, None, ctx, "")
+    assert "만료" in row.cells[C_RECORD].memo and "202100000001" in row.cells[C_RECORD].memo

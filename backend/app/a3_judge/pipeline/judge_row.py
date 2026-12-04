@@ -814,14 +814,31 @@ def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address
         )
         row.set_note(TAG_RECORD, expiry_warning(rec, ctx.today, ctx.warn_days) or None)
         return detail
+    note = choice.note
+    # 폴더로 이어진 실적이 만료라 못 쓴 것이면 그렇게 알린다(12/04 LSY: 왜 안 뜨는지 보이게)
+    mk = name_key(row.model or "")
+    gone = [
+        c
+        for c in choice.candidates
+        if c.get("expired")
+        and mk
+        and any(
+            r.record_no == c["record_no"] and mk in {name_key(m) for m in r.products}
+            for r in ctx.records
+        )
+    ]
+    if gone:
+        last = max(gone, key=lambda c: c.get("approved_on") or "")
+        end = str(last.get("expires_on") or "확인 필요").replace("-", ".")
+        note = f"이 모델 폴더의 실적 {last['record_no']}은(는) {end} 만료 → 쓸 수 없음, 정밀검사 필요"
     row.set_ai(
         C_RECORD,
         None,
-        [Evidence(source="RULE", ref="record_pick", note=choice.note)],
+        [Evidence(source="RULE", ref="record_pick", note=note)],
         flag="need_check",
-        memo=choice.note,
+        memo=note,
     )
-    row.set_note(TAG_RECORD, choice.note)
+    row.set_note(TAG_RECORD, note)
     return detail
 
 
