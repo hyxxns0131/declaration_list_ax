@@ -275,8 +275,37 @@ def product_for(row: HistoryRow, ctx: JudgeContext) -> dict | None:
             for p in ctx.products.values()
             if any(len(k) >= 6 and (k in key or key in k) for k in keys(p))
         ]
-    uniq = {str(p.get("receipt_no") or id(p)): p for p in same}
-    return next(iter(uniq.values())) if len(uniq) == 1 else None
+    uniq = list({str(p.get("receipt_no") or id(p)): p for p in same}.values())
+    if len(uniq) == 1:
+        return uniq[0]
+    if uniq:
+        return _same_content(uniq)
+    # ③ 낱말 겹침(12/04 B사: CI 'STONEWARE DINNER SET WHITE' ↔ 신고서 'STONEWARE (WHITE SET)').
+    # 숫자뿐인 낱말·한 글자는 빼고, 2개 이상 겹친 것 중 가장 많이 겹친 것. 동점이면 재질·한글명이 같을 때만.
+    mine = _name_words(row.text(C_NAME_EN))
+    scored = [
+        (max(len(mine & _name_words(str(p.get(f, "")))) for f in ("model", "product_en")), p)
+        for p in ctx.products.values()
+    ]
+    top = max((n for n, _ in scored), default=0)
+    if top < 2:
+        return None
+    return _same_content([p for n, p in scored if n == top])
+
+
+def _name_words(text: str) -> set[str]:
+    return {w for w in re.split(r"[^0-9A-Z]+", (text or "").upper()) if len(w) > 1 and not w.isdigit()}
+
+
+def _same_content(cands: list[dict]) -> dict | None:
+    """후보가 여럿이어도 재질·한글명이 모두 같으면 어느 것을 써도 결과가 같다 → 가장 최근 신고서. 다르면 고르지 않음."""
+    sig = {
+        (tuple(sorted(map(str, c.get("materials") or []))), str(c.get("product_ko") or ""))
+        for c in cands
+    }
+    if len(sig) != 1:
+        return None
+    return max(cands, key=lambda c: str(c.get("receipt_date") or ""))
 
 
 def _decl_for(

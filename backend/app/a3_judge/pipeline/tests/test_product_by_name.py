@@ -38,7 +38,7 @@ def test_numeric_model_matches_by_english_name():
 
 
 def test_ambiguous_or_short_name_picks_nothing():
-    two = dict(P_POT, model="STAINLESS POT LID", receipt_no="999")
+    two = dict(P_POT, model="STAINLESS POT LID", receipt_no="999", materials=["유리제"])
     assert product_for(_row("1", "STAINLESS POT LID AND STAINLESS POT"), _ctx([P_POT, two])) is None
     assert product_for(_row("1", "POT"), _ctx([P_POT])) is None
 
@@ -88,3 +88,26 @@ def test_code_only_past_without_decl_not_copied():
     ctx.history = [past]
     r = judge_row(r, ctx)
     assert r.text(C_NAME_KO) == "" and r.cells[C_NAME_KO].flag == "need_check"
+
+
+def test_word_overlap_stoneware():
+    """CI 'STONEWARE DINNER SET WHITE' ↔ 신고서 모델 빈칸·품명 'STONEWARE (WHITE SET)' (12/04 B사 JSON)."""
+    from app.core.schema.history import C_NAME_KO
+
+    p = {"model": "", "product_en": "STONEWARE (WHITE SET)", "product_ko": "식탁용식기",
+         "receipt_no": "", "receipt_date": "2022-07-25", "materials": ["도자기제"], "inspection_type": "정밀"}
+    q = dict(p, product_en="GLASS CUP", product_ko="컵", materials=["유리제"])
+    ctx = _ctx([])
+    ctx.products = {"STONEWARE (WHITE SET)": p, "GLASS CUP": q}
+    r = judge_row(_row("89850000409030", "STONEWARE DINNER SET WHITE 18PCS"), ctx)
+    assert r.text(C_NAME_KO) == "식탁용식기"
+    assert "도자기제" in r.text(C_MATERIAL)
+
+
+def test_tie_same_content_ok_different_content_none():
+    a = {"model": "STONEWARE WHITE", "product_ko": "식탁용식기", "materials": ["도자기제"], "receipt_date": "2022"}
+    b = dict(a, model="STONEWARE BLUE", receipt_date="2023")
+    ctx = _ctx([a, b])
+    assert product_for(_row("1", "STONEWARE SET WHITE BLUE"), ctx) is b  # 내용 같음 → 최근 것
+    c = dict(b, materials=["유리제"])
+    assert product_for(_row("1", "STONEWARE SET WHITE BLUE"), _ctx([a, c])) is None

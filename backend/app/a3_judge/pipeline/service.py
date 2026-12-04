@@ -31,7 +31,8 @@ def build_context(
     s = get_settings()
     latest: dict[str, dict] = {}
     for p in products_for(shipper_id):
-        m = (p.get("model") or "").upper()
+        # 모델 칸이 빈 신고서(B사 JSON)는 영문 품명으로 넣는다(12/04)
+        m = (p.get("model") or p.get("product_en") or "").upper()
         if m and (
             m not in latest
             or (p.get("receipt_date") or "") >= (latest[m].get("receipt_date") or "")
