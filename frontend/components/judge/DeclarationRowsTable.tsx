@@ -155,7 +155,7 @@ export function DeclarationRowsTable({
                       ) : (
                         <span style={{ display: "inline-flex", gap: space.xs, alignItems: "baseline", flexWrap: "wrap", minWidth: 180 }}>
                           <span
-                            style={{ color: sameAsDecl(column, value) ? colors.muted : undefined }}
+                            style={{ color: colors.text, fontWeight: 600 }} // 12/04: 신고건 기준과 같아도 흐리게 하지 않음(안 보인다는 피드백), 설명은 마우스로
                             title={sameAsDecl(column, value) ? P.sameAsDecl : undefined}
                           >
                             {value || <span style={{ color: colors.needCheck }}>{T.noData}</span>}

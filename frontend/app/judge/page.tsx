@@ -211,7 +211,7 @@ export default function JudgePage() {
                   </tr>
                   {isOpen && (
                     <tr>
-                      <td colSpan={7} style={{ padding: `${space.xs}px ${space.lg}px ${space.md}px` }}>
+                      <td colSpan={7} style={{ padding: `${space.xs}px 0 ${space.md}px` }}>
                         <DeclarationRowsTable
                           rows={d.row_ids.map((id) => byId.get(id)).filter((r): r is HistoryRow => !!r)}
                           activeId={null}
