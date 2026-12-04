@@ -103,15 +103,41 @@ def _names(row: HistoryRow, past: HistoryRow | None, from_main: bool, product: d
 
 def _doc_maker(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str, str]:
     """(회사명, 주소, 서류 doc_id) — C/O 생산자 우선(RULES 11-7)."""
+    got = _doc_maker_typed(row, ctx)
+    return got[0], got[1], got[2]
+
+
+def _doc_maker_typed(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str, str, str]:
+    """(회사명, 주소, doc_id, 서류 종류)."""
     docs = ctx.docs_for(row)
     for t in ("CO", "CI", "PL", "BL"):
         for d in docs:
             if d.doc_type == t and d.manufacturer_name:
-                return d.manufacturer_name, d.manufacturer_address, d.doc_id
-    return "", "", ""
+                return d.manufacturer_name, d.manufacturer_address, d.doc_id, t
+    return "", "", "", ""
+
+
+EXPORTER_NOTE = "확인 필요: C/O 없음 — 선적서류 회사명은 수출자일 수 있음, 실제 제조사 확인"
 
 
 def _maker(
+    row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, product: dict | None
+) -> dict:
+    """제조사 칸 + (12/04 회의 피드백) C/O가 아닌 선적서류(CI·PL·B/L) 회사명으로 채웠으면 '확인 필요'.
+    담당자 확정 값·수입신고서(탭 2) 근거가 있으면 건드리지 않는다."""
+    detail = _maker_inner(row, past, ctx, product)
+    cell = row.cells.get(C_MAKER)
+    if not cell or cell.final_value or cell.value in (None, ""):
+        return detail
+    srcs = {e.source for e in cell.evidence}
+    if srcs & {"CI", "PL", "BL"} and not srcs & {"CO", "IMPORT_DECL", "HISTORY", "MANUAL"}:
+        cell.flag = "need_check"
+        if EXPORTER_NOTE not in cell.memo:
+            cell.memo = " / ".join(x for x in (EXPORTER_NOTE, cell.memo) if x)
+    return detail
+
+
+def _maker_inner(
     row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, product: dict | None
 ) -> dict:
     """제조사 칸. 돌려주는 값: 팝오버용 {"candidates": [...], "notes": [...], "address": str}"""
@@ -192,7 +218,12 @@ def _maker(
         row.set_note(TAG_MAKER, None)
         return detail
 
-    co_ev = Evidence(source="CO", ref=doc_id, note=f"C/O 생산자 {doc_name}")
+    doc_type = _doc_maker_typed(row, ctx)[3] or "CO"
+    co_ev = Evidence(
+        source=doc_type,  # type: ignore[arg-type]
+        ref=doc_id,
+        note=f"C/O 생산자 {doc_name}" if doc_type == "CO" else f"{doc_type} 회사명 {doc_name}(수출자일 수 있음)",
+    )
     facs, src = ctx.factory_lookup(doc_name)
     if facs is None:
         # 식약처 조회 실패 → 같은 회사의 이전 신고 코드, 없으면 회사명만
