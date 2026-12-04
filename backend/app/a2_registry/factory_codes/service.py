@@ -83,9 +83,17 @@ def sync() -> None:
         )
 
 
+MFDS_SOURCE = "식약처 조회(수입식품정보마루)"
+
+
 def _to_model(row: dict, today: date, stages: list[int]) -> FactoryCode:
     reg = to_date(row.get("registered_on"))
     status, exp, days = status_for(reg, today, stages)
+    official = to_date(row.get("expires_on")) if row.get("source") == MFDS_SOURCE else None
+    if official:
+        # 사이트 만료일은 갱신이 반영된 값 → 계산값(처음 등록일 + 2년) 대신 그대로 쓴다(LSY 12/04)
+        exp, days = official, (official - today).days
+        status = "만료" if days < 0 else ("만료 임박" if stages and days <= max(stages) else "유효")
     return FactoryCode(
         code=row["code"],
         name=row.get("name") or "",
@@ -138,24 +146,30 @@ def update_registered_on(
 
 
 def refresh_from_mfds(lookup=None, today: date | None = None) -> dict:
-    """등록일이 빈 코드만 수입식품정보마루에서 등록(승인)일을 가져온다(google-test 전용, LSY 12/04).
-    담당자가 넣은 등록일은 덮지 않는다. 사이트 만료일이 계산값과 다르면 note에 남긴다."""
+    """수입식품정보마루에서 등록(승인)일·만료일을 가져온다(google-test 전용, LSY 12/04).
+    담당자가 직접 넣은 등록일(source '담당자')은 덮지 않는다. 만료일은 사이트 값(갱신 반영)을 그대로 쓴다."""
     from app.a2_registry.factory_codes import mfds_bssh
 
     lookup = lookup or mfds_bssh.lookup
     sync()
+    today = today or date.today()
     filled, failed = [], []
     for row in store.list_factories():
-        if row.get("registered_on"):
+        if row.get("registered_on") and row.get("source") == "담당자":
             continue
         got = lookup(row["code"])
-        if not got.get("registered_on"):
+        if not got.get("registered_on") and not got.get("expires_on"):
             failed.append(row["code"])
             continue
-        update_registered_on(row["code"], got["registered_on"], today)
-        new = store.get_factory(row["code"]) or row
-        new["name"] = new.get("name") or got.get("name", "")
-        new["source"] = "식약처 조회(수입식품정보마루)"
+        new = {
+            **row,
+            "name": row.get("name") or got.get("name", ""),
+            "registered_on": got.get("registered_on") or row.get("registered_on"),
+            "expires_on": got.get("expires_on") or None,
+            "source": MFDS_SOURCE if got.get("expires_on") else row.get("source"),
+        }
+        m = _to_model(new, today, get_settings().alert_days)
+        new["expires_on"], new["status"] = m.expires_on, m.status
         store.save_factory(new)
         filled.append(row["code"])
     return {"filled": filled, "failed": failed}

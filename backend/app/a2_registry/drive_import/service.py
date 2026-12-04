@@ -28,7 +28,7 @@ from app.core.storage import work_db_more as store
 log = logging.getLogger(__name__)
 
 DOCS_DIRS = ["현품 사진 및 라벨", "현품사진 및 라벨", "현품사진 및 한글표시 사항"]
-MAX_DEPTH = 3  # 화주 폴더 / 자료 폴더 / 모델(실적) 폴더 / 하위 폴더(정밀실적 등)
+MAX_DEPTH = 6  # 연도·월 폴더가 끼어도 찾게 늘림(12/04). 원래: 화주 폴더 / 자료 폴더 / 모델(실적) 폴더 / 하위 폴더(정밀실적 등)
 
 
 def _kind(name: str) -> str | None:
@@ -70,7 +70,7 @@ def _find(parent: str, names: list[str], h: dict[str, str]) -> dict | None:
     return None
 
 
-RECORD_DIR_RE = re.compile(r"정밀\s*실적.*?(\d{12})(.*)")
+RECORD_DIR_RE = re.compile(r"정밀\s*(?:검사)?\s*실적\D*?((?:\d[\s\-]?){11}\d)(.*)")
 DATE_RE = re.compile(r"(\d{4})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})|(\d{4})(\d{2})(\d{2})")
 
 
@@ -81,9 +81,9 @@ def record_folder(name: str) -> tuple[str, str] | None:
         return None
     d = DATE_RE.search(m.group(2))
     if not d:
-        return m.group(1), ""
+        return re.sub(r"\D", "", m.group(1)), ""
     y, mo, da = [g for g in d.groups() if g][:3]
-    return m.group(1), f"{int(y):04d}-{int(mo):02d}-{int(da):02d}"
+    return re.sub(r"\D", "", m.group(1)), f"{int(y):04d}-{int(mo):02d}-{int(da):02d}"
 
 
 def _walk(
@@ -180,6 +180,8 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
         "skipped": [],
         "doc_only": 0,
         "upload_id": "",
+        # 찾은 '정밀 실적' 폴더 번호(몇 개 읽었는지 화면에 보여 확인용, 12/04)
+        "record_dirs": sorted({no for no, _, _ in record_dirs}),
     }
     if not got:
         out["records"] = register_record_folders(shipper_id, record_dirs)

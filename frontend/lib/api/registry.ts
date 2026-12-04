@@ -71,6 +71,7 @@ export interface DriveImportOut {
   records?: string[];
   skipped?: string[];
   doc_only?: number; // 서류검사 신고(새 실적 아님)
+  record_dirs?: string[]; // 찾은 '정밀 실적' 폴더 번호
 }
 export const driveImportRegistry = (shipperId: string, force = false) =>
   api<DriveImportOut>(`/registry/drive-import?shipper_id=${encodeURIComponent(shipperId)}${force ? "&force=true" : ""}`, {
