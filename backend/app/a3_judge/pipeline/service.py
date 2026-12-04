@@ -6,6 +6,7 @@
 import re
 from datetime import date
 
+from app.a2_registry.drive_import.service import photo_models
 from app.a2_registry.drive_import.shipping_decl import item_codes
 from app.a2_registry.products.service import products_for
 from app.a2_registry.records.service import valid_records
@@ -59,6 +60,7 @@ def build_context(
         products=latest,
         product_links=load_links(shipper_id),
         item_codes=item_codes(shipper_id),
+        photo_models=photo_models(shipper_id),
         docs=docs,
         factory_lookup=lookup,
         today=today or date.today(),

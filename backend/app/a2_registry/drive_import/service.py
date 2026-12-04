@@ -86,12 +86,47 @@ def record_folder(name: str) -> tuple[str, str] | None:
     return re.sub(r"\D", "", m.group(1)), f"{int(y):04d}-{int(mo):02d}-{int(da):02d}"
 
 
+PHOTO_EXT = (".png", ".jpg", ".jpeg", ".pdf", ".xlsx", ".xls")
+
+
+def _is_photo(name: str) -> bool:
+    """현품 사진·라벨 자료(12/04 LSY: 모델 폴더에 pdf·png·엑셀로 둔다). 수입신고서·성적서는 뺀다."""
+    n = name.replace(" ", "")
+    return n.lower().endswith(PHOTO_EXT) and not any(
+        w in n for w in ("수입신고서", "시험성적서", "검사성적서", "신고필증")
+    )
+
+
+def _photo_path():
+    return get_settings().data_path / "registry_photo_models.json"
+
+
+def photo_models(shipper_id: str) -> set[str]:
+    """공개: 드라이브 '현품 사진 및 라벨'에서 사진·라벨 파일이 있던 모델 폴더 이름(대문자). 마지막 가져오기 기준."""
+    try:
+        data = json.loads(_photo_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    return set(data.get(shipper_id, []))
+
+
+def _save_photo_models(shipper_id: str, models: set[str]) -> None:
+    try:
+        data = json.loads(_photo_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    data[shipper_id] = sorted(models)
+    _photo_path().write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
 def _walk(
     folder_id: str,
     h: dict[str, str],
     depth: int = 0,
     parent_name: str = "",
     found: list | None = None,
+    photos: set[str] | None = None,
+    path: tuple[str, ...] = (),
 ) -> list[dict]:
     """서류 파일 목록. '정밀 실적 …' 폴더는 found에 (실적번호, 날짜, 모델 폴더 이름)으로 모은다."""
     out: list[dict] = []
@@ -102,8 +137,12 @@ def _walk(
             if rec and found is not None:
                 found.append((rec[0], rec[1], parent_name))
             if depth < MAX_DEPTH:
-                out += _walk(k["id"], h, depth + 1, name, found)
-        elif _kind(name):
+                out += _walk(k["id"], h, depth + 1, name, found, photos, (*path, name))
+        elif photos is not None and path and _is_photo(name):
+            # 위 폴더 이름 모두(연도·월 폴더가 끼어도 모델 폴더가 들어가게). 정밀 실적 폴더는 뺌
+            photos.update(n.strip().upper() for n in path if not record_folder(n))
+            continue
+        if k.get("mimeType") != drive.FOLDER_MIME and _kind(name):
             out.append({**k, "_folder": folder_id, "_folder_name": "" if record_folder(parent_name) else parent_name})
     return out
 
@@ -321,7 +360,9 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
     if not docs:
         return {"ok": False, "reason": f"화주 폴더에 '{DOCS_DIRS[0]}' 폴더가 없습니다"}
     record_dirs: list[tuple[str, str, str]] = []
-    files = _walk(docs["id"], h, found=record_dirs)
+    photos: set[str] = set()
+    files = _walk(docs["id"], h, found=record_dirs, photos=photos)
+    _save_photo_models(shipper_id, photos)
     seen = {} if force else _load_seen()
     todo = [f for f in files if seen.get(f["id"]) != f.get("modifiedTime", "1")]
     got: list[tuple[str, bytes]] = []

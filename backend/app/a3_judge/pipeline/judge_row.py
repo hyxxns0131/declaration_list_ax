@@ -808,7 +808,9 @@ def _photo_check(row: HistoryRow, ctx: JudgeContext) -> None:
     """화주 설정의 현품 사진 받는 방식·색상 사진 필수 제품 → 비고 안내(rule_check/photo_rule.py, 12/03)."""
     got = check_photo(
         mode=str(ctx.rule("photo_submission_mode", "") or ""),
-        has_photo=any(d.doc_type in PHOTO_TYPES for d in ctx.docs_for(row)),
+        # 이번 서류의 사진·라벨, 또는 드라이브 '현품 사진 및 라벨' 모델 폴더의 사진(12/04 LSY: 보통 거기 둔다)
+        has_photo=any(d.doc_type in PHOTO_TYPES for d in ctx.docs_for(row))
+        or bool(row.model and row.model.strip().upper() in ctx.photo_models),
         color_required=bool(ctx.rule("photo_color_required", False)),
         color_products=str(ctx.rule("photo_color_products", "") or ""),
         model=row.model,
