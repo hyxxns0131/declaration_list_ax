@@ -182,6 +182,15 @@ def company_core(name: str) -> str:
     return re.sub(r"[^0-9A-Z가-힣]", "", n)
 
 
+def _known_candidate(cands: list[dict], ctx: JudgeContext) -> str:
+    """후보 공장 코드 중 탭 2(실적·수입신고서)에 나온 코드가 딱 하나면 그 코드."""
+    known = {r.factory_code for r in ctx.records} | {
+        str(p.get("maker_code") or "") for p in ctx.products.values()
+    }
+    hits = {str(c.get("code") or "") for c in cands} & (known - {""})
+    return next(iter(hits)) if len(hits) == 1 else ""
+
+
 def _code_by_name(doc_name: str, ctx: JudgeContext) -> tuple[str, str] | None:
     """탭 2(실적·수입신고서)에 등록된 업소명 중 회사 형태를 뺀 이름이 같은 업소코드. 코드가 1개일 때만."""
     key = company_core(doc_name)
@@ -376,9 +385,11 @@ def _maker_inner(
         "prefer_past": bool(prefer_past),
     }
     note = " / ".join(choice.notes)
-    source_note = {"mfds": "식약처 등록 공장", "registry": "탭 2 등록 해외제조업소(확인 필요)"}.get(
-        src, "가상 공장 목록(samples)"
-    )
+    source_note = {
+        "mfds": "식약처 등록 공장",
+        "registry": "탭 2 등록 해외제조업소(확인 필요)",
+        "site": "수입식품정보마루 업소명 찾기",
+    }.get(src, "가상 공장 목록(samples)")
     rule_ev = Evidence(source="RULE", ref="factory.choose", note=f"{source_note}: {note}")
     if choice.code:
         row.set_ai(
@@ -387,6 +398,19 @@ def _maker_inner(
             [co_ev, rule_ev],
             flag="need_check" if choice.need_check else "ok",
             memo=note if choice.need_check else "",
+        )
+    elif known := _known_candidate(choice.candidates or facs, ctx):
+        # 같은 이름 공장이 여럿인데 주소로 못 골랐을 때: 이 화주 탭 2 실적·신고서에 나온 코드가 하나면 그것(12/04 LSY)
+        row.set_ai(
+            C_MAKER,
+            join_maker(doc_name, known),
+            [
+                co_ev,
+                rule_ev,
+                ev("RULE", known, "같은 이름 공장 중 탭 2 실적·수입신고서에 나온 코드"),
+            ],
+            flag="need_check",
+            memo=f"{note} / 탭 2에 나온 코드 {known} 사용, 확인 필요".strip(" /"),
         )
     else:
         row.set_ai(C_MAKER, doc_name, [co_ev, rule_ev], flag="need_check", memo=note)

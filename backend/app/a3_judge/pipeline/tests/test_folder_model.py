@@ -208,3 +208,17 @@ def test_maker_code_by_company_core_name():
         Record(record_no="2", factory_name="ABC Ceramics Co.", factory_code="CN0002")
     )
     assert _code_by_name("ABC Ceramics Co., Ltd.", ctx) is None  # 코드 2개면 고르지 않음
+
+
+def test_known_candidate():
+    from app.a3_judge.pipeline.context import JudgeContext
+    from app.a3_judge.pipeline.judge_row import _known_candidate
+    from app.a4_settings.engine.service import merge_rules
+    from app.core.schema.record import Record
+
+    ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[], products={})
+    ctx.records = [Record(record_no="1", factory_code="CN0002")]
+    cands = [{"code": "CN0001"}, {"code": "CN0002"}]
+    assert _known_candidate(cands, ctx) == "CN0002"
+    ctx.records.append(Record(record_no="2", factory_code="CN0001"))
+    assert _known_candidate(cands, ctx) == ""
