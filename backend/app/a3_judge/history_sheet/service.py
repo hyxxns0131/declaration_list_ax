@@ -30,7 +30,17 @@ from app.a3_judge.item_sheet.google_sheet import (
 )
 from app.a4_settings.engine.service import get_rules, split_by_period
 from app.core.config import get_settings
-from app.core.schema.history import C_MATERIAL, COLOR_COLUMN, COLUMNS, HistoryRow
+from app.core.schema.history import (
+    C_BL,
+    C_MATERIAL,
+    C_NAME_EN,
+    C_NAME_KO,
+    C_RECORD,
+    C_SPEC,
+    COLOR_COLUMN,
+    COLUMNS,
+    HistoryRow,
+)
 from app.core.storage import google_auth, work_db, work_db_more
 
 NOTICE = "이 시트는 프로그램이 씁니다. 여기서 고친 값은 다음 반영 때 덮어써집니다 — 수정은 프로그램 '4. 재질·실적 판단 › 품목사항 내려받기'에서."
@@ -78,23 +88,41 @@ def layout(rows: list[HistoryRow], decl_order: list[list[str]]) -> list[HistoryR
     return out
 
 
-# 맨 앞 구분 열(12/04 기업 피드백): 한 신고건에 행이 여럿이면 '신고건 번호-순번'(예: 3-1, 3-2), 1행이면 '3'.
-# 검역이력 26칸 이름·순서는 그대로 두고 그 앞에만 붙인다. 신고건 밖 행은 빈 칸.
-GROUP_COL = "신고건-순번"
+# 맨 앞 구분 열(12/04 기업 피드백): 같은 신고건 안에서 행마다 '다른 값'을 맨 앞에 한 번 더 보여 준다.
+# 화주마다 다른 칸이 다르다(예: 모델명이 다르거나, 모델 없이 영문명·색상이 다르거나) → 화주 이름이 아니라
+# '이 신고건 안에서 값이 갈리는 첫 칸'을 아래 순서로 고른다. 검역이력 26칸 이름·순서는 그대로, 그 앞에만 붙인다.
+GROUP_COL = "구분(같은 신고건 안 차이)"
+_MODEL = "모델"
+
+
+def _diff_cols(color_col: str) -> list[str]:
+    return [_MODEL, C_NAME_EN, color_col, C_NAME_KO, C_SPEC, C_RECORD, C_BL]
+
+
+def _diff_value(r: HistoryRow, col: str) -> str:
+    return (r.model or "").strip() if col == _MODEL else _text(r, col).strip()
 
 
 def group_labels(rows: list[HistoryRow], decl_order: list[list[str]]) -> dict[str, str]:
-    """행 id → '신고건 번호-순번'(순수 함수). layout과 같은 순서."""
-    ids = {r.row_id for r in rows}
+    """행 id → '칸 이름: 값'(순수 함수). 신고건에 행이 2개 이상일 때만, 값이 갈리는 첫 칸으로.
+    숫자뿐인 모델(품목코드)은 사람이 읽기 어려워 이름·색상이 갈리지 않을 때만 쓴다."""
+    by_id = {r.row_id: r for r in rows}
     out: dict[str, str] = {}
-    n = 0
     for order in decl_order:
-        part = [i for i in order if i in ids and i not in out]
-        if not part:
+        part = [by_id[i] for i in order if i in by_id]
+        if len(part) < 2:
             continue
-        n += 1
-        for k, i in enumerate(part, start=1):
-            out[i] = f"{n}-{k}" if len(part) > 1 else str(n)
+        cols = _diff_cols(COLOR_COLUMN)
+        vals = {c: [_diff_value(r, c) for r in part] for c in cols}
+        numeric_model = all(v.isdigit() for v in vals[_MODEL] if v)
+        order_cols = [c for c in cols if not (c == _MODEL and numeric_model)] + (
+            [_MODEL] if numeric_model else []
+        )
+        pick = next((c for c in order_cols if len(set(vals[c])) > 1), None)
+        if not pick:
+            continue
+        for r, v in zip(part, vals[pick], strict=True):
+            out[r.row_id] = f"{pick}: {v or '(빈 칸)'}"
     return out
 
 
