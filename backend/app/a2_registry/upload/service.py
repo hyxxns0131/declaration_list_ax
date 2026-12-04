@@ -163,7 +163,7 @@ def make_candidate(
         c.sample_parts = dedupe_samples(data.samples)
         # '검체(1)'은 검체 번호지 재질이 아니다 → 재질에서 빼고 비고로 옮긴다(LSY 12/04). 재질은 수입신고서 기준
         for s in c.sample_parts:
-            if SAMPLE_NO_RE.fullmatch(s.material.strip()):
+            if is_sample_no(s.material):
                 s.remark = s.remark or s.material.strip()
                 s.material = ""
         mats = [s.material for s in c.sample_parts if s.material]
@@ -193,6 +193,11 @@ def make_candidate(
 
 
 SAMPLE_NO_RE = re.compile(r"검체\s*\(?\s*\d+\s*\)?")
+
+
+def is_sample_no(material: str) -> bool:
+    """재질 칸에 '검체(1)'·'검체(2) 흰색'·'검체' 등 검체 표기가 있으면 재질이 아니다(LSY 12/04)."""
+    return "검체" in (material or "")
 
 
 def dedupe_samples(samples: list) -> list:
@@ -250,7 +255,7 @@ def _merge_record(
     rec = rec or Record(record_no=c.receipt_no)
     decl_materials = decl_materials or []
     # 예전 가져오기에서 재질로 잘못 들어간 '검체(1)'은 지운다(12/04)
-    rec.materials = [m for m in rec.materials if not SAMPLE_NO_RE.fullmatch(m.strip())]
+    rec.materials = [m for m in rec.materials if not is_sample_no(m)]
     ev = Evidence(
         source="IMPORT_DECL" if c.kind == "수입신고서" else "TEST_REPORT",
         ref=c.doc_id or c.receipt_no,

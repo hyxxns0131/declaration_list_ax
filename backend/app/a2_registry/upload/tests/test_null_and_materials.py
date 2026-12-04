@@ -114,3 +114,20 @@ def test_sample_number_is_not_material(env):
 
     rec, _ = store.get_record("202400000777")
     assert rec.materials == ["도자기제", "유리제"]  # 검체(1)이 아니라 수입신고서 재질
+
+
+@pytest.mark.parametrize("mat", ["검체(2)", "검체(2) 흰색", "검체 3", "검체"])
+def test_any_sample_text_is_not_material(env, mat):
+    """검체(2) 등 '검체'가 들어간 재질은 모두 빼고 수입신고서 재질을 쓴다(LSY 12/04)."""
+    assert up.is_sample_no(mat)
+    report = {
+        "kind": "시험성적서",
+        "data": {"receipt_no": "202400000888", "samples": [{"material": mat}], "warnings": []},
+    }
+    decl = {"kind": "수입신고서", "data": {**DECL_PRECISE["data"], "receipt_no": "202400000888"}}
+    body = up.create_upload("B", [("성적서.json", _j(report)), ("신고서.json", _j(decl))], set())
+    up.commit_upload(body["upload_id"], [])
+    from app.core.storage import work_db_more as store
+
+    rec, _ = store.get_record("202400000888")
+    assert rec.materials == ["도자기제", "유리제"]
