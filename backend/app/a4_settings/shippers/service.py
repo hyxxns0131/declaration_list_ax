@@ -15,12 +15,20 @@ import logging
 import re
 from datetime import date, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 from pydantic import ValidationError
 
 from app.a4_settings.drive_folders import service as drive_folders
-from app.a4_settings.engine.service import NOT_OVERRIDABLE, RULES_DIR, base_layer, get_rules
+from app.a4_settings.engine.service import (
+    NOT_OVERRIDABLE,
+    RULES_DIR,
+    base_layer,
+    get_rules,
+    preview_rules,
+)
 from app.a4_settings.shippers import identity, overrides, registry
+from app.a4_settings.versions import service as versions
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.schema.shipper import ShipperSettings
@@ -171,6 +179,23 @@ def _exceptions_check(data: dict, rules_dir: Path) -> None:
 def save_shipper(shipper_id: str, data: dict, rules_dir: Path = RULES_DIR) -> dict:
     """화면 저장 → DATA_DIR/shipper_settings.json. 저장소 rules 파일에는 쓰지 않는다(팀 협의 11/30).
     기준(default.json + 저장소 화주 파일)과 다른 키만 values에 둔다. 보내지 않은 키는 이전 저장 값을 유지한다."""
+    return save_shipper_tracked(shipper_id, data, rules_dir).out
+
+
+class TrackedSave(NamedTuple):
+    """save_shipper_tracked 결과. before·after = 같은 잠금 안에서 읽은 저장 직전·직후 규칙.
+    previous_rules_since = 저장 직전 규칙이 적용되기 시작한 시각(그 규칙을 저장한 때, 시간대 포함).
+    규칙이 바뀐 저장에서만 기록하므로 버전 기록 전부터 쓰던 규칙이면 None(최초 버전 시작일은 PM 확인 중)."""
+
+    out: dict
+    before: ShipperSettings
+    after: ShipperSettings
+    previous_rules_since: str | None
+
+
+def save_shipper_tracked(shipper_id: str, data: dict, rules_dir: Path = RULES_DIR) -> TrackedSave:
+    """save_shipper와 같고, 규칙 버전 기록(AGENTS 5-6, versions/service.py)에 필요한 값을 함께 돌려준다.
+    실제 규칙이 바뀐 저장이면 설정 항목에 rules_since(이 규칙의 적용 시작 시각)를 같이 남긴다."""
     _path(shipper_id, rules_dir)  # id 형식 검사(기존과 같은 invalid_input)
     if not exists(shipper_id, rules_dir):
         raise AppError("not_found", f"화주 {shipper_id} 설정이 없습니다.", 404)
@@ -193,8 +218,14 @@ def save_shipper(shipper_id: str, data: dict, rules_dir: Path = RULES_DIR) -> di
                     values.pop(k, None)  # 기준과 같아지면 저장 값에서 뺀다(기준 값이 그대로 쓰임)
                 else:
                     values[k] = v
+            before = get_rules(shipper_id, rules_dir)  # 저장 직전 규칙(같은 잠금 안)
+            after = preview_rules(shipper_id, values, rules_dir)  # 저장하면 적용될 규칙
+            previous_since = entry.get("rules_since")
             entry["values"] = values
             entry["saved_at"] = datetime.now().isoformat(timespec="seconds")
+            if versions.rules_of(before) != versions.rules_of(after):
+                # 설정 저장이 성공한 시점부터 새 규칙 적용 → 다음 버전 기록의 valid_from(바로 전 규칙을 저장한 날)
+                entry["rules_since"] = datetime.now().astimezone().isoformat(timespec="seconds")
             store["shippers"][shipper_id] = entry
             overrides.save(store)
     except registry.LockTimeout:
@@ -202,7 +233,7 @@ def save_shipper(shipper_id: str, data: dict, rules_dir: Path = RULES_DIR) -> di
             "busy", "다른 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.", 503
         ) from None
     local_db.audit("settings_save", shipper_id, ",".join(sorted(values)))
-    return get_shipper(shipper_id, rules_dir)
+    return TrackedSave(get_shipper(shipper_id, rules_dir), before, after, previous_since)
 
 
 # ── 신규 화주 등록 (통관고유부호 + 화주 별칭, A4-1 개편 11/26) ──

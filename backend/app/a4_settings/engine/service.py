@@ -66,6 +66,54 @@ def get_rules(shipper_id: str, rules_dir: Path = RULES_DIR) -> ShipperSettings:
     return merge_rules(default, shipper, shipper_id)
 
 
+def preview_rules(shipper_id: str, values: dict, rules_dir: Path = RULES_DIR) -> ShipperSettings:
+    """저장하기 전 미리 보기: 화면 저장 값(values)을 지금 저장된 값 대신 넣었을 때의 규칙(get_rules와 같은 합치기).
+    설정 저장이 '규칙이 실제로 바뀌는지' 판단할 때 쓴다(규칙 버전 기록, AGENTS 5-6)."""
+    default = _load(rules_dir / "default.json")
+    own = {k: v for k, v in values.items() if k not in NOT_OVERRIDABLE}
+    return merge_rules(default, {**base_layer(shipper_id, rules_dir), **own}, shipper_id)
+
+
+# ── 규칙 기간(이전 규칙 기간의 행은 새 규칙으로 다시 판단하지 않음, 규칙 버전 기준 확정 12/03) ──
+# 규칙 기간 = 실제 규칙이 바뀐 설정 저장이 성공한 시각(설정 항목 rules_since, 시간대 포함)부터 다음 변경 전까지.
+# 행의 기간 = 그 행을 만들 때의 rules_since(행 칸 rule_since — core/schema/history.py에 KHS가 추가해야 함, 요청 문서 참고).
+#   칸이 아직 없거나 비어 있으면 None = '규칙 버전 기록 전부터 쓰던 기간'으로 본다(rules_since가 None인 기간과 같음).
+# 다른 영역(a1_history·a3_judge)은 아래 공개 함수로만 판단한다: 행 단계에서 지금 기간이 아니면 건드리지 않는다.
+
+
+def current_rules_since(shipper_id: str) -> str | None:
+    """지금 규칙이 적용되기 시작한 시각(ISO, 시간대 포함). 규칙을 한 번도 바꾸지 않았으면 None."""
+    safe = _safe(shipper_id)
+    e = overrides.entry(safe) if safe else None
+    return (e or {}).get("rules_since")
+
+
+def row_rule_since(row: object) -> str | None:
+    """행이 속한 규칙 기간의 시작 시각. 행 칸 rule_since가 없거나 비면 None(규칙 버전 기록 전 기간)."""
+    v = getattr(row, "rule_since", None)
+    return v if isinstance(v, str) and v else None
+
+
+def in_current_period(shipper_id: str, row: object, current: str | None | object = ...) -> bool:
+    """행이 지금 규칙 기간의 행인지. 아니면(이전 기간) 값·판단·신고건을 그대로 둬야 한다.
+    current를 주면 그 값을 쓴다(여러 행을 볼 때 한 번만 읽기)."""
+    now = current_rules_since(shipper_id) if current is ... else current
+    return row_rule_since(row) == now
+
+
+def split_by_period(shipper_id: str, rows: list) -> tuple[list, list]:
+    """(지금 기간 행, 이전 기간 행). 순서는 그대로."""
+    now = current_rules_since(shipper_id)
+    cur = [r for r in rows if row_rule_since(r) == now]
+    old = [r for r in rows if row_rule_since(r) != now]
+    return cur, old
+
+
+def period_key(row: object) -> str:
+    """신고건 나누기 키에 넣을 규칙 기간 값(서로 다른 기간의 행이 한 신고건으로 묶이지 않게). 기록 전 기간은 ''."""
+    return row_rule_since(row) or ""
+
+
 def rule(settings: ShipperSettings, key: str, fallback: object = None) -> object:
     """스위치 값 읽기(ShipperSettings에 선언 안 된 키도 extra로 들어 있다)."""
     return getattr(settings, key, fallback)
