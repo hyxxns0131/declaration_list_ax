@@ -103,6 +103,7 @@ def _diff_value(r: HistoryRow, col: str) -> str:
     return (r.model or "").strip() if col == _MODEL else _text(r, col).strip()
 
 
+DIFF_MAX = 2  # 차이 칸은 핵심 2개까지만 보인다(12/04 LSY)
 SAME_LABEL = "모든 칸 같음(중복 행인지 확인)"
 
 
@@ -122,15 +123,14 @@ def group_labels(
         cols = base + [c for c in (extra or []) if c not in base and c != "비고"]
         vals = {c: [_diff_value(r, c) for r in part] for c in cols}
         numeric_model = all(v.isdigit() for v in vals[_MODEL] if v)
-        order_cols = [c for c in cols if not (c == _MODEL and numeric_model)] + (
-            [_MODEL] if numeric_model else []
-        )
-        pick = next((c for c in order_cols if len(set(vals[c])) > 1), None)
-        if not pick:
+        # 12/04 LSY: 갈리는 칸 중 핵심 2개까지(A사·B사 같은 규칙). 숫자뿐인 모델은 다른 칸이 없을 때만
+        picks = [c for c in cols if len(set(vals[c])) > 1 and not (c == _MODEL and numeric_model)]
+        picks = picks[:DIFF_MAX] or ([_MODEL] if len(set(vals[_MODEL])) > 1 else [])
+        if not picks:
             out.update({r.row_id: SAME_LABEL for r in part})
             continue
-        for r, v in zip(part, vals[pick], strict=True):
-            out[r.row_id] = f"{pick}: {v or '(빈 칸)'}"
+        for i, r in enumerate(part):
+            out[r.row_id] = " · ".join(f"{c}: {vals[c][i] or '(빈 칸)'}" for c in picks)
     return out
 
 

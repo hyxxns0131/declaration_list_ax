@@ -36,3 +36,13 @@ def test_diff_column_name_when_model_is_item_code():
     b.set_ai("영문 제품명", "STONEWARE (BLACK POT)")
     vals = build_values("A", [a, b], [["a", "b"]], "t")
     assert vals[2][-1] == "영문 제품명: STONEWARE (WHITE SET)"
+
+
+def test_diff_column_shows_two_key_cols():
+    """12/04 LSY: 갈리는 칸이 여러 개면 핵심 2개까지만(A사·B사 같은 규칙)."""
+    a, b = _row("a", "BL1"), _row("b", "BL2")
+    a.model, b.model = "CAF-1", "CAF-2"
+    a.set_ai("영문 제품명", "POT")
+    b.set_ai("영문 제품명", "PAN")
+    vals = build_values("A", [a, b], [["a", "b"]], "t")
+    assert vals[2][-1] == "모델: CAF-1 · 영문 제품명: POT"

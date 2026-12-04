@@ -6,6 +6,7 @@ import { shown } from "@/lib/format";
 export const GROUP_COL = "구분(같은 신고건 안 차이)";
 export const SAME = "모든 칸 같음(중복 행인지 확인)";
 const MODEL = "모델";
+const DIFF_MAX = 2; // 차이 칸은 핵심 2개까지만
 const RECORD = "실적접수번호 (승인일)";
 const DIFF_COLS = [MODEL, "영문 제품명", "색상", "한글 제품명(모델넘버)", "재질 구분 (깊이·용량·용도)", RECORD, "B/L Number"];
 
@@ -14,7 +15,7 @@ function val(r: HistoryRow, c: string): string {
   return String(shown(r.cells[c]) ?? "").trim();
 }
 
-/** 행 id → '칸: 값'. 행이 2개 이상이고 값이 갈리는 첫 칸. 숫자뿐인 모델(품목코드)은 맨 뒤로. */
+/** 행 id → '칸: 값'. 행이 2개 이상이고 값이 갈리는 칸 2개까지. 숫자뿐인 모델(품목코드)은 다른 칸이 없을 때만. */
 export function groupLabels(rows: HistoryRow[], extra: string[] = []): Map<string, string> {
   const out = new Map<string, string>();
   if (rows.length < 2) return out;
@@ -22,13 +23,15 @@ export function groupLabels(rows: HistoryRow[], extra: string[] = []): Map<strin
   const cols = [...DIFF_COLS, ...extra.filter((c) => !DIFF_COLS.includes(c) && c !== "비고")];
   const vals = new Map(cols.map((c) => [c, rows.map((r) => val(r, c))]));
   const numeric = (vals.get(MODEL) ?? []).every((v) => !v || /^\d+$/.test(v));
-  const order = numeric ? [...cols.filter((c) => c !== MODEL), MODEL] : cols;
-  const pick = order.find((c) => new Set(vals.get(c)).size > 1);
-  if (!pick) {
+  // 12/04 LSY: 갈리는 칸 중 핵심 2개까지(A사·B사 같은 규칙). 숫자뿐인 모델은 다른 칸이 없을 때만
+  const differs = (c: string) => new Set(vals.get(c)).size > 1;
+  let picks = cols.filter((c) => differs(c) && !(c === MODEL && numeric)).slice(0, DIFF_MAX);
+  if (!picks.length && differs(MODEL)) picks = [MODEL];
+  if (!picks.length) {
     rows.forEach((r) => out.set(r.row_id, SAME));
     return out;
   }
-  rows.forEach((r, i) => out.set(r.row_id, `${pick}: ${vals.get(pick)?.[i] || "(빈 칸)"}`));
+  rows.forEach((r, i) => out.set(r.row_id, picks.map((c) => `${c}: ${vals.get(c)?.[i] || "(빈 칸)"}`).join(" · ")));
   return out;
 }
 
