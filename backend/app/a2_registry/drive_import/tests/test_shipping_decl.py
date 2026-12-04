@@ -77,3 +77,14 @@ def test_fix_factory_code():
     assert fix_factory_code("7H1234S6789") == ""  # 7은 영문으로 못 고침
     assert fix_factory_code("CN 1234S6789") == "CN123456789"
     assert fix_factory_code("123-45-67890") == ""
+
+
+def test_factory_code_on_later_line_and_skip_business_no():
+    """OCR이 칸 이름과 값을 다른 줄로 읽은 경우. 위쪽 '사업자등록번호'는 건너뜀. 가상 값."""
+    from app.a2_registry.drive_import.shipping_decl import parse_factories
+
+    got = parse_factories([
+        "A기업", "사업자등록번호", "123-45-67890", "업종",
+        "해외제조업소", "등록번호", "회사명", "CN 12345678 9", "COMPANY B", "주소 1 SAMPLE ROAD",
+    ])
+    assert [g["code"] for g in got] == ["CN123456789"]

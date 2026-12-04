@@ -81,25 +81,32 @@ def _after(line: str, label: str) -> str:
     return line.split(label, 1)[1].strip(" :|") if label in line else ""
 
 
+def _code_in(line: str) -> str:
+    """한 줄에서 등록번호 모양 찾기(조각 2~3개로 끊긴 것도)."""
+    words = line.replace("|", " ").split()
+    for i in range(len(words)):
+        for n in (1, 2, 3):
+            code = fix_factory_code("".join(words[i: i + n]))
+            if code:
+                return code
+    return ""
+
+
 def _by_labels(tl: list[str]) -> list[dict]:
-    """양식 칸 이름으로(LSY 12/04 화면): '해외제조업소 | 등록번호 XX000000000 | 회사명 … / 주소 …'."""
+    """양식 칸 이름으로(LSY 12/04 화면): '해외제조업소 | 등록번호 XX000000000 | 회사명 … / 주소 …'.
+    OCR은 칸 이름과 값을 다른 줄로 읽기도 하므로 '등록번호' 줄부터 아래 5줄 안에서 번호를 찾는다.
+    '사업자등록번호'(수입자 칸, 해외제조업소보다 위)는 건너뛴다."""
     out = []
     for i, t in enumerate(tl):
         if "등록번호" not in t or "사업자" in t:
             continue
-        near = " ".join(tl[max(0, i - 3): i + 2])
+        near = " ".join(tl[max(0, i - 3): i + 3])
         if not any(lb in near for lb in FACTORY_LABELS):
             continue
-        rest = _after(t, "등록번호").split("회사명")[0]
-        words = rest.split() or (tl[i + 1].split() if i + 1 < len(tl) else [])
-        code = ""
-        for n in (1, 2, 3):  # OCR이 번호를 몇 조각으로 끊기도 한다
-            code = fix_factory_code("".join(words[:n]))
-            if code:
-                break
+        window = tl[i: i + 6]
+        code = next((c for x in window if "사업자" not in x for c in [_code_in(_after(x, "등록번호") or x)] if c), "")
         if not code:
             continue
-        window = tl[i: i + 4]
         name = next((_after(x, "회사명") for x in window if "회사명" in x), "")
         address = next((_after(x, "주소") for x in window if "주소" in x), "")
         out.append({"code": code, "name": name, "address": address})
