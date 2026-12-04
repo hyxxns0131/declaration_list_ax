@@ -40,17 +40,27 @@ def _registered(company: str) -> list[dict]:
     ]
 
 
+# 사이트 등록 이름의 회사 형태 표기(12/04 LSY: 점을 찍기도 안 찍기도 함, 띄어쓰기만 달라도 못 찾음)
+SITE_SUFFIXES = ("CO., LTD.", "CO., LTD", "CO.,LTD.", "CO.,LTD", "CO.LTD", "CO LTD")
+
+
 def _site_names(company: str) -> list[str]:
-    """크롤링으로 넣어 볼 이름들: 서류 그대로 → 회사 형태 바꾼 이름 → 띄어쓰기 다르게(12/04 LSY:
-    사이트 등록 이름과 띄어쓰기가 달라 못 찾는 일). 같은 이름은 한 번만."""
-    base = [company, *name_variants(company)]
+    """크롤링으로 넣어 볼 이름들: 서류 그대로 → 회사 형태 뺀 이름 → 점·띄어쓰기를 바꾼 CO., LTD 표기 →
+    회사명 띄어쓰기를 붙인 이름 → 기타 회사 형태(LIMITED 등). 같은 이름은 한 번만."""
     core = core_name(company)
-    spaced = []
+    names = [company]
     if core:
         tight = core.replace(" ", "")
-        spaced = [tight, f"{tight} CO.,LTD.", f"{tight}CO.,LTD.", f"{core}CO.,LTD."]
+        names.append(core)
+        names += [f"{core} {x}" for x in SITE_SUFFIXES]
+        names.append(f"{core}CO.,LTD.")
+        if tight != core:
+            names.append(tight)
+            names += [f"{tight} {x}" for x in SITE_SUFFIXES]
+            names.append(f"{tight}CO.,LTD.")
+    names += name_variants(company)
     out: list[str] = []
-    for n in base + spaced:
+    for n in names:
         if n and n not in out:
             out.append(n)
     return out

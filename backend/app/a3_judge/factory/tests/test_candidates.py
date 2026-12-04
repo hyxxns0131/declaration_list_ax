@@ -6,4 +6,6 @@ def test_site_names_try_spacing():
     assert "ABC CERAMICS CO.,LTD." in names
     assert "ABCCERAMICS" in names
     assert "ABCCERAMICSCO.,LTD." in names
+    for x in ("CO., LTD.", "CO., LTD", "CO.,LTD.", "CO.,LTD", "CO.LTD", "CO LTD"):
+        assert f"ABC CERAMICS {x}" in names
     assert len(names) == len(set(names))
