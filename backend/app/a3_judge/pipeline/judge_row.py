@@ -86,8 +86,11 @@ def _names(row: HistoryRow, past: HistoryRow | None, from_main: bool, product: d
         ko = product["product_ko"]
         row.set_ai(C_NAME_KO, f"{ko} 부분품" if merged_part else ko, [e])
         en = str(product.get("product_en") or product.get("model") or "")
-        if en and not _real_name(row.text(C_NAME_EN), row.model):
-            row.set_ai(C_NAME_EN, en, [ev("IMPORT_DECL", product.get("receipt_no", ""), "이전 수입신고서 영문명")])
+        # 영문명도 탭 2 신고서 이름으로(12/04 사용자 요청: 서류 영문명과 달라도 신고서 이름을 씀). 서류 이름은 근거 메모에
+        doc_en = row.text(C_NAME_EN)
+        if en and doc_en.strip().upper() != en.strip().upper():
+            note = "이전 수입신고서 영문명" + (f" (서류: {doc_en})" if _real_name(doc_en, row.model) else "")
+            row.set_ai(C_NAME_EN, en, [ev("IMPORT_DECL", product.get("receipt_no", ""), note)])
         return
     if not _real_name(row.text(C_NAME_KO), row.model):
         row.set_ai(C_NAME_KO, None, flag="need_check", memo="이력·수입신고서 없음: 한글 제품명 입력 필요")
