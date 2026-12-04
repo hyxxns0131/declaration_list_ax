@@ -143,6 +143,17 @@ def _maker(
     row.set_note(TAG_MAKER_RULE, None)  # 사람 값이 없으면 규칙 경고도 없음
     doc_name, doc_addr, doc_id = _doc_maker(row, ctx)
     detail["address"] = doc_addr
+    if product and product.get("maker_code"):
+        # 제품명이 같은 수입신고서(탭 2)가 있으면 그 제조사가 먼저(LSY 결정 12/04): 선적서류(B/L·CI 등)의
+        # 회사는 제조사일 수도 수출자일 수도 있고, 수출자와 제조사가 다른 경우가 있다.
+        detail["notes"].append("같은 제품 수입신고서(탭 2)의 해외제조업소 사용")
+        row.set_ai(
+            C_MAKER,
+            join_maker(product.get("maker_name") or doc_name, product["maker_code"]),
+            [ev("IMPORT_DECL", product.get("receipt_no", ""), "같은 제품 수입신고서 해외제조업소")],
+        )
+        row.set_note(TAG_MAKER, None)
+        return detail
     past_val = past.text(C_MAKER) if past else ""
     past_name, past_code = split_maker(past_val)
     past_codes = {c for c in (past_code, (product or {}).get("maker_code", "")) if c}

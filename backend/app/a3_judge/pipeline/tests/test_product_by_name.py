@@ -241,3 +241,24 @@ def test_maker_from_decl_when_lookup_fails():
     r.source_doc_ids = ["co1"]
     _maker(r, None, ctx, dict(P_POT, maker_code="THAB1234", maker_name="Maker Co"))
     assert r.text(C_MAKER) == "Maker Co (THAB1234)"
+
+
+def test_decl_maker_beats_shipping_doc_company():
+    """제품명이 같은 탭 2 신고서가 있으면 그 제조사가 먼저 — 서류 회사는 수출자일 수 있음(LSY 결정 12/04)."""
+    from app.a3_judge.pipeline.judge_row import _maker
+    from app.core.schema.document import ParsedDocument
+    from app.core.schema.history import C_MAKER
+
+    co = ParsedDocument(
+        doc_id="co1", shipper_id="T", folder_id="f", doc_type="CO", manufacturer_name="Exporter Co"
+    )
+    ctx = _ctx([P_POT])
+    ctx.docs = {"co1": co}
+    ctx.factory_lookup = lambda _n: (
+        [{"code": "CNEX0001", "name": "Exporter Co", "address": "", "status": "정상"}],
+        "mfds",
+    )
+    r = _row("89850000409030", "STAINLESS POT")
+    r.source_doc_ids = ["co1"]
+    _maker(r, None, ctx, dict(P_POT, maker_code="THAB1234", maker_name="Real Maker"))
+    assert r.text(C_MAKER) == "Real Maker (THAB1234)"
