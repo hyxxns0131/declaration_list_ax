@@ -50,6 +50,9 @@ export const REGISTRY = {
     modelsInUse: (n: number) => `모델 ${n}개 사용 중`,
     stageSent: (stage: number) => (stage <= 30 ? "1개월 전 메일 보냄" : "3개월 전 메일 보냄"),
     notSent: "메일 아직",
+    expiredTitle: (n: number) => `이미 만료 ${n}건 (메일 안 보냄)`,
+    expiredOn: (d: string, ago: number) => `${d} 만료 (${ago}일 지남)`,
+    expiredRecordHint: "이 실적은 쓸 수 없음 → 정밀검사 필요",
   },
   factories: {
     title: "해외제조업소 코드",

@@ -86,20 +86,21 @@ export function ExpiryAlerts({ shipperId, reloadKey }: { shipperId: string; relo
       {data && !data.mail.ok && <Notice tone="warn">{A.mailOff} — {data.mail.reason}</Notice>}
       {msg && <Notice>{msg}</Notice>}
       {error !== null && <ErrorLine error={error} onRetry={load} />}
-      {data && data.items.length === 0 && <p style={{ color: colors.muted }}>{A.none}</p>}
-      {data && data.items.length > 0 && (
+      {data && data.items.length === 0 && !data.expired?.length && <p style={{ color: colors.muted }}>{A.none}</p>}
+      {data && (data.items.length > 0 || !!data.expired?.length) && (
         // 12/04 시안: 정밀검사 실적 / 해외제조업소 두 카드. 카드마다 만료 가까운 순. 화면이 좁으면 위아래로
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: space.md, marginTop: space.md }}>
           {(["record", "factory_code"] as const).map((kind) => {
             const items = data.items.filter((a) => a.kind === kind).sort((x, y) => x.days_left - y.days_left);
+            const gone = (data.expired ?? []).filter((a) => a.kind === kind);
             return (
               <div key={kind} style={{ background: colors.bg, border: `1px solid ${colors.border}`, borderRadius: 12, overflow: "hidden" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.sm}px ${space.md}px`, borderBottom: `1px solid ${colors.border}` }}>
                   {kind === "record" ? <ClipboardIcon /> : <FactoryIcon />}
                   <strong style={{ fontSize: font.lg }}>{A.cardTitle[kind]}</strong>
-                  <span style={{ color: colors.muted }}>({items.length})</span>
+                  <span style={{ color: colors.muted }}>({items.length}{gone.length ? ` · 만료 ${gone.length}` : ""})</span>
                 </div>
-                {items.length === 0 && <p style={{ color: colors.muted, padding: space.md, margin: 0 }}>{A.cardNone}</p>}
+                {items.length === 0 && gone.length === 0 && <p style={{ color: colors.muted, padding: space.md, margin: 0 }}>{A.cardNone}</p>}
                 {items.map((a, i) => {
                   const soon = a.days_left <= 30;
                   return (
@@ -137,6 +138,23 @@ export function ExpiryAlerts({ shipperId, reloadKey }: { shipperId: string; relo
                     </div>
                   );
                 })}
+                {gone.length > 0 && (
+                  // 이미 만료(12/04): 접어 둠, 메일은 안 보냄
+                  <details style={{ borderTop: `1px solid ${colors.border}`, padding: `${space.sm}px ${space.md}px` }}>
+                    <summary style={{ cursor: "pointer", color: colors.mismatch, fontWeight: 700 }}>{A.expiredTitle(gone.length)}</summary>
+                    {gone.map((a) => (
+                      <div key={`x:${a.kind}:${a.record_no}`} style={{ padding: `${space.xs}px 0`, color: colors.expired }}>
+                        <span style={{ textDecoration: "line-through", fontWeight: 700 }}>
+                          {a.kind === "factory_code" ? a.factory : a.record_no}
+                        </span>{" "}
+                        · {A.expiredOn(fmtDate(a.expires_on), -a.days_left)}
+                        <div style={{ fontSize: font.sm, color: colors.muted }}>
+                          {a.kind === "factory_code" ? A.renew : `${a.factory} · ${A.modelsInUse(a.models.length)} · ${A.expiredRecordHint}`}
+                        </div>
+                      </div>
+                    ))}
+                  </details>
+                )}
               </div>
             );
           })}

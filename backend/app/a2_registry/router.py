@@ -190,6 +190,8 @@ def get_alerts(shipper_id: str | None = None, within_days: int | None = None) ->
     ok, why = gmail.configured()
     return {
         "items": [a.model_dump() for a in items],
+        # 이미 만료(12/04): 화면에만, 메일 없음
+        "expired": [a.model_dump() for a in alerts.expired(shipper_id)],
         "summary": alerts.summary(items),
         "mail": {"ok": ok, "reason": why},
         "today": date.today().isoformat(),

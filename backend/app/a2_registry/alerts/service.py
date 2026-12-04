@@ -115,6 +115,45 @@ def _factory_items(limit: int, stages: list[int], today: date) -> list[AlertItem
     return out
 
 
+def expired(shipper_id: str | None, today: date | None = None) -> list[AlertItem]:
+    """이미 만료된 실적·해외제조업소 코드(12/04 LSY): 만료 알림 화면에만 보인다. 메일은 보내지 않는다
+    (send·preview는 expiring만 쓴다). 최근 만료가 위로."""
+    today = today or date.today()
+    out: list[AlertItem] = []
+    for rec in records.list_records(shipper_id, today=today):
+        exp = records.to_date(rec.expires_on)
+        if not exp or (exp - today).days >= 0:
+            continue
+        out.append(
+            AlertItem(
+                record_no=rec.record_no,
+                factory=f"{rec.factory_name} ({rec.factory_code})".strip(),
+                materials=rec.materials,
+                expires_on=rec.expires_on or "",
+                days_left=(exp - today).days,
+                stage=0,
+                models=rec.products,
+                sent=False,
+            )
+        )
+    for f in factory_codes.list_factories(today=today):
+        if f.days_left is None or f.days_left >= 0:
+            continue
+        out.append(
+            AlertItem(
+                kind="factory_code",
+                record_no=f.code,
+                factory=f"{f.name} ({f.code})".strip(),
+                materials=[],
+                expires_on=f.expires_on or "",
+                days_left=f.days_left,
+                stage=0,
+                sent=False,
+            )
+        )
+    return sorted(out, key=lambda a: -a.days_left)
+
+
 def summary(items: list[AlertItem]) -> dict[int, int]:
     out: dict[int, int] = {}
     for a in items:
