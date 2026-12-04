@@ -353,13 +353,15 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
         row.set_note(TAG_SPEC, None)
         return
     if not (cell and cell.value):
+        # 12/04 LSY: 성적서에서 못 찾으면 막지 않는다(경고·확인 필요 없이 빈칸, 근거 메모만). 확정은 담당자
         row.set_ai(
             C_SPEC,
             None,
             [ev("RULE", "spec_class", j.evidence)],
-            flag="need_check",
-            memo="칸 입력 필요",
+            memo=f"참고(필수 아님): {j.note or '깊이·용량 정보 없음'}",
         )
+        row.set_note(TAG_SPEC, None)
+        return
     row.set_note(TAG_SPEC, j.note or None)
 
 
