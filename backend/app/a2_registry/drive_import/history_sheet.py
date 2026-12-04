@@ -72,7 +72,8 @@ def parse_rows(data: bytes, shipper_id: str) -> list[dict]:
             {
                 "record_no": m.group(1),
                 "approved_on": f"{m.group(2)}-{int(m.group(3)):02d}-{int(m.group(4)):02d}",
-                "model": model_from_name(cell(r, name_col)).upper(),
+                # '전기밥솥(모델) 부분품'도 같은 모델(본품 실적). 괄호 안 쉼표 뒤는 뺀다
+                "model": model_from_name(cell(r, name_col)).split(",")[0].strip().upper(),
             }
         )
     return out

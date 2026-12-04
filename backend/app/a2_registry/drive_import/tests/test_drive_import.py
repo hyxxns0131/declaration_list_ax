@@ -191,6 +191,9 @@ def test_history_sheet_records(fake):
     )
     ws.append(row)
     ws.append([""] * 22)  # 빈 줄(신고건 경계)은 건너뜀
+    row2 = list(row)
+    row2[10] = "전기밥솥(AB-100) 부분품"
+    ws.append(row2)
     wb.create_sheet("시트2")
     buf = io.BytesIO()
     wb.save(buf)
@@ -201,5 +204,6 @@ def test_history_sheet_records(fake):
     hs.register("A", items)
     rec, _ = store.get_record("202300000001")
     assert rec.approved_on == "2023-12-12"
+    assert len(items) == 2 and items[1]["model"] == "AB-100"  # 부분품 줄도 같은 모델
     assert rec.products == ["AB-100"]
     assert not rec.factory_code and not rec.materials  # 재질·제조사는 안 읽음
