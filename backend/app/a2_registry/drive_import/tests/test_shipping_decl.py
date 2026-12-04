@@ -35,25 +35,39 @@ def test_fix_ocr():
 def test_parse_factory_code_name_address():
     from app.a2_registry.drive_import.shipping_decl import parse_factories
 
-    got = parse_factories([
-        "제조원 SAMPLE CHINAWARE (THAILAND) CO.,LTD",
-        "123 MOO 4 SAMPLE ROAD 10000 THAILAND",
-        "업소코드 TH 123456789",
-    ])
-    assert got == [{"code": "TH123456789", "name": "SAMPLE CHINAWARE (THAILAND)",
-                    "address": "123 MOO 4 SAMPLE ROAD 10000 THAILAND"}]
+    got = parse_factories(
+        [
+            "제조원 SAMPLE CHINAWARE (THAILAND) CO.,LTD",
+            "123 MOO 4 SAMPLE ROAD 10000 THAILAND",
+            "업소코드 TH 123456789",
+        ]
+    )
+    assert got == [
+        {
+            "code": "TH123456789",
+            "name": "SAMPLE CHINAWARE (THAILAND)",
+            "address": "123 MOO 4 SAMPLE ROAD 10000 THAILAND",
+        }
+    ]
 
 
 def test_factory_code_not_from_cargo_or_item_code():
     from app.a2_registry.drive_import.shipping_decl import parse_factories
 
-    assert parse_factories(["12ABCDE1234567890123", "식탁용식기 (89850000000001)", "A12345678901"]) == []
+    assert (
+        parse_factories(["12ABCDE1234567890123", "식탁용식기 (89850000000001)", "A12345678901"])
+        == []
+    )
 
 
 def test_factory_addresses():
     from app.a2_registry.drive_import.shipping_decl import factory_addresses
 
-    lines = ["제조원 COMPANY B (THAILAND) CO.,LTD", "1 MOO 2 SAMPLE ROAD 10000", "식탁용식기 (89850000000001)"]
+    lines = [
+        "제조원 COMPANY B (THAILAND) CO.,LTD",
+        "1 MOO 2 SAMPLE ROAD 10000",
+        "식탁용식기 (89850000000001)",
+    ]
     assert factory_addresses(lines) == ["1 MOO 2 SAMPLE ROAD 10000"]
 
 
@@ -61,14 +75,21 @@ def test_factory_by_form_labels_with_ocr_errors():
     """양식: '해외제조업소 [축산물:해외작업장…] 등록번호 … 회사명 …' / '주소 …'. OCR 오타(O↔0, I↔1) 보정. 가상 값."""
     from app.a2_registry.drive_import.shipping_decl import parse_factories
 
-    got = parse_factories([
-        "해외제조업소",
-        "[축산물:해외작업장 등록번호 TH 12345678O 회사명 COMPANY B CO.,LTD",
-        "(포장처리·가공장)] 주소 1 MOO 2 SAMPLE ROAD 10000 THAILAND",
-        "사업자등록번호 123-45-67890",
-    ])
-    assert got == [{"code": "TH123456780", "name": "COMPANY B CO.,LTD",
-                    "address": "1 MOO 2 SAMPLE ROAD 10000 THAILAND"}]
+    got = parse_factories(
+        [
+            "해외제조업소",
+            "[축산물:해외작업장 등록번호 TH 12345678O 회사명 COMPANY B CO.,LTD",
+            "(포장처리·가공장)] 주소 1 MOO 2 SAMPLE ROAD 10000 THAILAND",
+            "사업자등록번호 123-45-67890",
+        ]
+    )
+    assert got == [
+        {
+            "code": "TH123456780",
+            "name": "COMPANY B CO.,LTD",
+            "address": "1 MOO 2 SAMPLE ROAD 10000 THAILAND",
+        }
+    ]
 
 
 def test_fix_factory_code():
@@ -83,10 +104,20 @@ def test_factory_code_on_later_line_and_skip_business_no():
     """OCR이 칸 이름과 값을 다른 줄로 읽은 경우. 위쪽 '사업자등록번호'는 건너뜀. 가상 값."""
     from app.a2_registry.drive_import.shipping_decl import parse_factories
 
-    got = parse_factories([
-        "A기업", "사업자등록번호", "123-45-67890", "업종",
-        "해외제조업소", "등록번호", "회사명", "CN 12345678 9", "COMPANY B", "주소 1 SAMPLE ROAD",
-    ])
+    got = parse_factories(
+        [
+            "A기업",
+            "사업자등록번호",
+            "123-45-67890",
+            "업종",
+            "해외제조업소",
+            "등록번호",
+            "회사명",
+            "CN 12345678 9",
+            "COMPANY B",
+            "주소 1 SAMPLE ROAD",
+        ]
+    )
     assert [g["code"] for g in got] == ["CN123456789"]
 
 

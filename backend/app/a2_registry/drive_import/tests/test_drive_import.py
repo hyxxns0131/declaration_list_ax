@@ -176,8 +176,13 @@ def test_overview_precise_decl_is_its_own_record(fake):
 
     save_product(
         "B",
-        {"model": "", "product_en": "STONEWARE (WHITE SET)", "receipt_no": "202400000701",
-         "receipt_date": "2024-03-02", "inspection_type": "정밀"},
+        {
+            "model": "",
+            "product_en": "STONEWARE (WHITE SET)",
+            "receipt_no": "202400000701",
+            "receipt_date": "2024-03-02",
+            "inspection_type": "정밀",
+        },
     )
     store.save_record(Record(record_no="202400000701", products=["WHITE SET"]), "B")
     got = di.declarations_overview("B")[0]
@@ -334,7 +339,9 @@ def test_unmodeled_row_matched_by_english_name(fake, monkeypatch):
     assert got["sheet_value"] == "202300000005 (2023.05.05)"
 
 
-def test_purge_removes_sheet_only_records(fake):  # 임시 DB(fake fixture) — 실제 data/app.db에 쓰지 않게
+def test_purge_removes_sheet_only_records(
+    fake,
+):  # 임시 DB(fake fixture) — 실제 data/app.db에 쓰지 않게
     from app.a2_registry.drive_import import history_sheet as hs
     from app.core.schema.fields import Evidence
     from app.core.schema.record import Record

@@ -32,7 +32,10 @@ COUNTRY = re.compile(r"\((THAILAND|CHINA|VIETNAM|KOREA|JAPAN|INDONESIA|MALAYSIA|
 LOOKBACK = 3
 # 해외제조업소 등록번호: 영문 2자 + 숫자 9자(LSY 확인 12/04). OCR이 사이에 띄어쓰기·하이픈을 넣기도 한다
 FACTORY_CODE = re.compile(r"(?<![A-Z0-9])([A-Z]{2})[\s-]?(\d{9})(?![0-9])")
-FACTORY_NAME = re.compile(r"[A-Z][A-Z0-9 &,.'-]*\((?:THAILAND|CHINA|VIETNAM|KOREA|JAPAN|INDONESIA|MALAYSIA|INDIA|TAIWAN)\)", re.I)
+FACTORY_NAME = re.compile(
+    r"[A-Z][A-Z0-9 &,.'-]*\((?:THAILAND|CHINA|VIETNAM|KOREA|JAPAN|INDONESIA|MALAYSIA|INDIA|TAIWAN)\)",
+    re.I,
+)
 
 
 def fix_ocr(text: str) -> str:
@@ -51,7 +54,7 @@ def parse_lines(lines: list[str]) -> dict[str, dict]:
             continue
         code = re.sub(r"\s", "", m.group("code"))
         en = ""
-        for prev in reversed(tl[max(0, i - LOOKBACK): i]):
+        for prev in reversed(tl[max(0, i - LOOKBACK) : i]):
             if HANGUL.search(prev) or COUNTRY.search(prev.upper()):
                 continue
             if EN_LINE.match(prev.upper()):
@@ -64,7 +67,9 @@ def parse_lines(lines: list[str]) -> dict[str, dict]:
 
 
 TO_LETTER = str.maketrans({"0": "O", "1": "I", "2": "Z", "5": "S", "8": "B", "6": "G"})
-TO_DIGIT = str.maketrans({"O": "0", "D": "0", "Q": "0", "I": "1", "L": "1", "Z": "2", "S": "5", "B": "8", "G": "6"})
+TO_DIGIT = str.maketrans(
+    {"O": "0", "D": "0", "Q": "0", "I": "1", "L": "1", "Z": "2", "S": "5", "B": "8", "G": "6"}
+)
 FACTORY_LABELS = ("해외제조업소", "해외작업장", "제조업소")
 
 
@@ -107,7 +112,7 @@ def _code_in(line: str) -> str:
     words = line.replace("|", " ").split()
     for i in range(len(words)):
         for n in (1, 2, 3):
-            code = fix_factory_code("".join(words[i: i + n]))
+            code = fix_factory_code("".join(words[i : i + n]))
             if code:
                 return code
     return ""
@@ -121,11 +126,22 @@ def _by_labels(tl: list[str]) -> list[dict]:
     for i, t in enumerate(tl):
         if "등록번호" not in t or "사업자" in t:
             continue
-        near = "".join(tl[max(0, i - 3): i + 3]).replace(" ", "")  # OCR '해외 제조업소'처럼 띄어 읽음
+        near = "".join(tl[max(0, i - 3) : i + 3]).replace(
+            " ", ""
+        )  # OCR '해외 제조업소'처럼 띄어 읽음
         if not any(lb in near for lb in FACTORY_LABELS):
             continue
-        window = tl[i: i + 6]
-        code = next((c for x in window if "사업자" not in x for c in [_code_in(_after(x, "등록번호") or x)] if c), "")
+        window = tl[i : i + 6]
+        code = next(
+            (
+                c
+                for x in window
+                if "사업자" not in x
+                for c in [_code_in(_after(x, "등록번호") or x)]
+                if c
+            ),
+            "",
+        )
         if not code:
             continue
         name = next((_after(x, "회사명") for x in window if "회사명" in x), "")
@@ -179,8 +195,6 @@ def decl_factories() -> dict[str, dict]:
         return json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-
-
 
 
 def _lines_of(data: bytes, name: str = "x.pdf") -> tuple[list[str], bool]:
@@ -265,9 +279,12 @@ def import_item_codes(shipper_id: str, force: bool = False) -> dict:
                 continue
             table[code] = {**v, "file_id": x.get("id", ""), "ocr": ocr}
         # 공장 주소(이름은 가명일 수 있어 주소로 맞춘다, 12/04): 신고서에 공장이 하나면 그 신고서 품목코드들에 붙인다
-        addrs = list(dict.fromkeys(
-            [f["address"] for f in parse_factories(lines) if f["address"]] or factory_addresses(lines)
-        ))
+        addrs = list(
+            dict.fromkeys(
+                [f["address"] for f in parse_factories(lines) if f["address"]]
+                or factory_addresses(lines)
+            )
+        )
         if len(addrs) == 1:
             for code in parse_lines(lines):
                 table[code]["factory_address"] = addrs[0]
@@ -280,11 +297,22 @@ def import_item_codes(shipper_id: str, force: bool = False) -> dict:
             cur = facs.setdefault(code, {"name": "", "address": "", "shipper": shipper_id})
             cur["name"] = cur["name"] or fac["name"]
             cur["address"] = cur["address"] or fac["address"]
-        if len(set(found)) == 1:  # 신고서에 공장이 하나면 그 품목코드들에 업소코드도 붙인다(탭 4 실적 고르기용)
+        if (
+            len(set(found)) == 1
+        ):  # 신고서에 공장이 하나면 그 품목코드들에 업소코드도 붙인다(탭 4 실적 고르기용)
             for code in parse_lines(lines):
                 table[code]["factory_code"] = found[0]
     _path().parent.mkdir(parents=True, exist_ok=True)
     _path().write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     _fpath().write_text(json.dumps(facs, ensure_ascii=False, indent=1), encoding="utf-8")
-    log.info("shipping decl %s: %d files, %d read, %d codes", shipper_id, len(files), read, len(table))
-    return {"ok": True, "reason": "", "files": len(files), "read": read, "codes": len(table), "factories": len(facs)}
+    log.info(
+        "shipping decl %s: %d files, %d read, %d codes", shipper_id, len(files), read, len(table)
+    )
+    return {
+        "ok": True,
+        "reason": "",
+        "files": len(files),
+        "read": read,
+        "codes": len(table),
+        "factories": len(facs),
+    }
