@@ -71,7 +71,7 @@ def _names(row: HistoryRow, past: HistoryRow | None, from_main: bool, product: d
     if _is_doc_missing_mark(row, C_NAME_KO):
         return
     # 이력 이름이 모델 코드뿐이면(B사 숫자 품목코드) 수입신고서 한글명을 먼저 쓴다(12/04)
-    if past and (_real_name(past.text(C_NAME_KO), past.model) or not product):
+    if past and _real_name(past.text(C_NAME_KO), past.model):
         e = ev("HISTORY", past.row_id, f"이력 {past.text(C_BL)} 같은 모델 제품명")
         ko = past.text(C_NAME_KO)
         row.set_ai(C_NAME_KO, f"{ko} 부분품" if from_main and ko else ko or None, [e])

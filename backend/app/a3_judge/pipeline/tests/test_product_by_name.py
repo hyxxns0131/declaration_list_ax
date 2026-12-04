@@ -73,3 +73,18 @@ def test_code_only_name_without_decl_asks_input():
     r.set_ai(C_NAME_KO, "89850000409030")
     r = judge_row(r, _ctx([]))
     assert r.text(C_NAME_KO) == "" and r.cells[C_NAME_KO].flag == "need_check"
+
+
+def test_code_only_past_without_decl_not_copied():
+    """같은 모델 이력이 있어도 이름이 숫자 코드뿐이면 옮겨 적지 않는다(12/04 화면 확인)."""
+    from app.core.schema.history import C_NAME_KO
+
+    r = _row("89850008519030", "SOMETHING ELSE")
+    r.set_ai(C_NAME_KO, "89850008519030")
+    past = _row("89850008519030", "SOMETHING ELSE")
+    past.row_id = "old"
+    past.set_ai(C_NAME_KO, "89850008519030")
+    ctx = _ctx([])
+    ctx.history = [past]
+    r = judge_row(r, ctx)
+    assert r.text(C_NAME_KO) == "" and r.cells[C_NAME_KO].flag == "need_check"
