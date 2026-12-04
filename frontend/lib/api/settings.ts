@@ -53,6 +53,19 @@ export const fixRuleVersionEnd = (id: string, versionId: number, validTo: string
     { method: "POST", body: JSON.stringify({ valid_to: validTo }) },
   );
 
+/** PC 보관 기록 마지막 날 고치기(보관 원본 그대로, 이 PC에 수정 줄 추가). local=true = Supabase 연결 대기 — JUJ 12/04 */
+export const fixHeldRecordEnd = (id: string, key: string, validTo: string) =>
+  api<{
+    ok: boolean;
+    valid_to?: string;
+    reason?: string;
+    unchanged?: boolean;
+    local?: boolean;
+  }>(
+    `/settings/shippers/${encodeURIComponent(id)}/rule-versions/held/${encodeURIComponent(key)}/valid-to`,
+    { method: "POST", body: JSON.stringify({ valid_to: validTo }) },
+  );
+
 /** 신규 화주 미리 검사 결과(형식·중복). 서버는 통관고유부호를 되돌려주지 않는다. A4-1 개편 11/26 */
 export interface NewShipperField {
   ok: boolean;
@@ -175,6 +188,14 @@ export type RuleVersionViewStatus =
   | "snapshot_failed";
 
 /** core가 아직 못 받아 이 PC에 보관한 기록(시작일 미상·신규 화주). started_at = 시작 시각(시간대 포함), 미상이면 null */
+/** 마지막 날 수정 줄 한 개. local = 이 PC에만 기록(PC 보관 기록, Supabase 연결 대기) — JUJ 12/04 */
+export interface EndFix {
+  valid_to: string | null;
+  created_at: string | null;
+  local?: boolean;
+}
+
+/** valid_to = 가장 최근 수정 값, valid_to_original = 처음 값, valid_to_fixes = 수정 줄(오래된 것 먼저) */
 export interface HeldRecordItem {
   key: string;
   pseudonym: string | null;
@@ -182,6 +203,8 @@ export interface HeldRecordItem {
   started_at: string | null;
   start_unknown: boolean;
   valid_to: string | null;
+  valid_to_original?: string | null;
+  valid_to_fixes?: EndFix[];
   changed: RuleChange[];
   held_at: string;
 }

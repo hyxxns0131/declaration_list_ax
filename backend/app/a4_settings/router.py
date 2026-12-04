@@ -14,6 +14,7 @@ GET  /settings/shippers/{id}/rule-versions/held/{key}  이 PC에 보관한 기�
 GET  /settings/shippers/{id}/rule-versions/{vid}    과거 버전 하나(기간·바뀐 설정·규칙·결과물, 읽기 전용) — 12/03
 GET  /settings/shippers/{id}/unconfirmed       저장 전 경고: 확정(확인함·승인) 안 된 행 수 — 버전 기록엔 개수만 (HS 결정 12/04)
 POST /settings/shippers/{id}/rule-versions/{vid}/valid-to  마지막 날 수정 줄 추가(지우기·고치기 없음, HS 결정 12/04)
+POST /settings/shippers/{id}/rule-versions/held/{key}/valid-to  PC 보관 기록 마지막 날 수정 줄(이 PC에만, 보관 원본 그대로) — JUJ 12/04
 GET  /settings/shippers/{id}/drive-folder 드라이브 접수 폴더 자동 연결·안의 항목(가명·가린 이름만, ID 없음, 조회만) — 12/02
 """
 
@@ -142,6 +143,12 @@ def rule_versions_fix_end(
 ) -> dict:
     service.get_shipper(shipper_id)
     return versions.fix_end(shipper_id, version_id, body.valid_to, _token(request))
+
+
+@router.post("/shippers/{shipper_id}/rule-versions/held/{key}/valid-to")
+def rule_versions_fix_held_end(shipper_id: str, key: str, body: FixEndIn) -> dict:
+    service.get_shipper(shipper_id)
+    return versions.fix_held_end(shipper_id, key, body.valid_to)
 
 
 @router.get("/shippers/{shipper_id}/rule-versions/{version_id}")
