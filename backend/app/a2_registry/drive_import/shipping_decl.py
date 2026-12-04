@@ -97,12 +97,18 @@ def decl_factories() -> dict[str, dict]:
         return {}
 
 
-def _lines_of(data: bytes) -> tuple[list[str], bool]:
-    """PDF 바이트 → (줄, OCR 썼나). 글자가 없으면 PC 안 OCR."""
+IMAGE_EXT = (".png", ".jpg", ".jpeg")  # B사: 수입신고서가 사진(png)으로도 있다(LSY 12/04)
+
+
+def _lines_of(data: bytes, name: str = "x.pdf") -> tuple[list[str], bool]:
+    """PDF·사진 바이트 → (줄, OCR 썼나). 사진이나 글자 없는 PDF는 PC 안 OCR."""
     import pdfplumber
 
     from app.a0_reader.extract.pdf import page_images
     from app.a0_reader.extract.redact import ocr_lines, to_png
+
+    if name.lower().endswith(IMAGE_EXT):
+        return [str(x.get("text") or "") for x in (ocr_lines(to_png(data)) or [])], True
 
     tmp = Path(tempfile.gettempdir()) / f"reg_decl_{id(data)}.pdf"
     tmp.write_bytes(data)
@@ -156,7 +162,7 @@ def import_item_codes(shipper_id: str, force: bool = False) -> dict:
         for f in folders
         if _mine(f.get("path", []), shipper_id)
         for x in f.get("files", [])
-        if NAME_HINT in str(x.get("name", "")) and str(x.get("name", "")).lower().endswith(".pdf")
+        if NAME_HINT in str(x.get("name", "")) and str(x.get("name", "")).lower().endswith((".pdf", *IMAGE_EXT))
     ]
     read = 0
     facs = decl_factories()
@@ -166,7 +172,7 @@ def import_item_codes(shipper_id: str, force: bool = False) -> dict:
         got = drive.download_doc(x)
         if not got:
             continue
-        lines, ocr = _lines_of(got[1])
+        lines, ocr = _lines_of(got[1], str(x.get("name", "")))
         read += 1
         for code, v in parse_lines(lines).items():
             old = table.get(code)

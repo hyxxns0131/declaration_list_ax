@@ -424,7 +424,20 @@ def _by_item_code(row: HistoryRow, ctx: JudgeContext) -> dict | None:
     from difflib import SequenceMatcher
 
     code = re.sub(r"\s", "", row.model or "")
-    info = ctx.item_codes.get(code) if re.fullmatch(r"\d{14}", code) else None
+    if not re.fullmatch(r"\d{10,14}", code):
+        return None
+    # ⓪ 탭 2 신고서 이름 안에 품목코드가 그대로 있음(12/04 B사 JSON: '주방용품 / 0095500040002') → 확실
+    direct = [
+        p
+        for p in ctx.products.values()
+        if any(code in re.findall(r"\d{10,14}", str(p.get(f, ""))) for f in ("product_ko", "product_en"))
+    ]
+    direct = list({str(p.get("receipt_no") or id(p)): p for p in direct}.values())
+    if len(direct) == 1:
+        return direct[0]
+    if direct:
+        return _same_content(direct)
+    info = ctx.item_codes.get(code)
     en = name_key(str((info or {}).get("name_en", "")))
     if len(en) < 4:
         return None

@@ -300,3 +300,14 @@ def test_item_code_note_in_evidence():
     assert r.text(C_NAME_EN) == "STONEWARE (CAMOMILLE/NUTMEG BABY)"
     notes = " ".join(e.note for e in r.cells[C_NAME_EN].evidence)
     assert "품목코드" in notes
+
+
+def test_item_code_inside_registry_korean_name():
+    """B사 JSON: product_ko '주방용품 / 0095500040002' → 행 모델 0095500040002와 바로 연결(가상 값)."""
+    p = {**P_BOWL, "model": "", "product_en": "10CM RECTANGULAR CUTTING",
+         "product_ko": "주방용품 / 0095500040002", "receipt_no": "202400000801"}
+    ctx = _ctx([P_BOWL])
+    ctx.products["X"] = p
+    hit = product_for(_row("0095500040002", ""), ctx)
+    assert hit is not None and hit["receipt_no"] == "202400000801"
+    assert "_match_note" not in hit
