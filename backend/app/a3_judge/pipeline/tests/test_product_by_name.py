@@ -136,3 +136,21 @@ def test_link_store_roundtrip(tmp_path, monkeypatch):
     assert s.save_link("B", "8985abc", "202400000602") == {"8985ABC": "202400000602"}
     assert s.load_links("B") == {"8985ABC": "202400000602"}
     assert s.save_link("B", "8985abc", "") == {}
+
+
+def test_match_by_record_no_in_row_or_past():
+    """실적접수번호로 신고서 찾기(12/04): 같은 접수번호 신고서, 또는 그 실적의 인정 모델 이름."""
+    from app.core.schema.history import C_RECORD
+    from app.core.schema.record import Record
+
+    ctx = _ctx([P_POT, P_PAN])
+    r = _row("89850000409030", "SET OF 3 BABY RANGE")
+    r.set_ai(C_RECORD, "202400000602 (2024.03.02)")
+    assert product_for(r, ctx) is P_PAN
+
+    ctx.records = [Record(record_no="202300009999", products=["STAINLESS POT"])]
+    past = _row("89850000409030", "")
+    past.row_id = "old"
+    past.set_ai(C_RECORD, "202300009999 (2023.01.01)")
+    ctx.history = [past]
+    assert product_for(_row("89850000409030", "SET OF 3 BABY RANGE"), ctx) is P_POT

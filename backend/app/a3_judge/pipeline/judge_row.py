@@ -89,11 +89,15 @@ def _names(row: HistoryRow, past: HistoryRow | None, from_main: bool, product: d
         # 영문명도 탭 2 신고서 이름으로(12/04 사용자 요청: 서류 영문명과 달라도 신고서 이름을 씀). 서류 이름은 근거 메모에
         doc_en = row.text(C_NAME_EN)
         if en and doc_en.strip().upper() != en.strip().upper():
-            note = "이전 수입신고서 영문명" + (f" (서류: {doc_en})" if _real_name(doc_en, row.model) else "")
+            note = "이전 수입신고서 영문명" + (
+                f" (서류: {doc_en})" if _real_name(doc_en, row.model) else ""
+            )
             row.set_ai(C_NAME_EN, en, [ev("IMPORT_DECL", product.get("receipt_no", ""), note)])
         return
     if not _real_name(row.text(C_NAME_KO), row.model):
-        row.set_ai(C_NAME_KO, None, flag="need_check", memo="이력·수입신고서 없음: 한글 제품명 입력 필요")
+        row.set_ai(
+            C_NAME_KO, None, flag="need_check", memo="이력·수입신고서 없음: 한글 제품명 입력 필요"
+        )
 
 
 def _doc_maker(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str, str]:
@@ -274,12 +278,19 @@ def product_for(row: HistoryRow, ctx: JudgeContext) -> dict | None:
     hit = ctx.products.get(row.model.upper()) if row.model else None
     if hit:
         return hit
+    hit = _by_record_no(row, ctx)
+    if hit:
+        return hit
     key = name_key(row.text(C_NAME_EN))
     if len(key) < 4:
         return None
 
     def keys(p: dict) -> set[str]:
-        return {k for k in (name_key(str(p.get("model", ""))), name_key(str(p.get("product_en", "")))) if k}
+        return {
+            k
+            for k in (name_key(str(p.get("model", ""))), name_key(str(p.get("product_en", ""))))
+            if k
+        }
 
     same = [p for p in ctx.products.values() if key in keys(p)]
     if not same:
@@ -307,7 +318,46 @@ def product_for(row: HistoryRow, ctx: JudgeContext) -> dict | None:
 
 
 def _name_words(text: str) -> set[str]:
-    return {w for w in re.split(r"[^0-9A-Z]+", (text or "").upper()) if len(w) > 1 and not w.isdigit()}
+    return {
+        w for w in re.split(r"[^0-9A-Z]+", (text or "").upper()) if len(w) > 1 and not w.isdigit()
+    }
+
+
+def _row_record_nos(row: HistoryRow, ctx: JudgeContext) -> list[str]:
+    """행의 실적접수번호: 행 칸 → 같은 모델 과거 이력 칸 순서."""
+    nos: list[str] = []
+    texts = [row.text(C_RECORD)] + [
+        h.text(C_RECORD)
+        for h in ctx.history
+        if row.model and h.row_id != row.row_id and h.model.upper() == row.model.upper()
+    ]
+    for t in texts:
+        for part in re.split(r"[,/\n]", t or ""):
+            no, _ = parse_record_cell(part)
+            if no and no not in nos:
+                nos.append(no)
+    return nos
+
+
+def _by_record_no(row: HistoryRow, ctx: JudgeContext) -> dict | None:
+    """실적접수번호로 수입신고서 찾기(12/04 B사: 드라이브 폴더가 실적번호별). 같은 접수번호 신고서 →
+    그 실적의 인정 모델(탭 2 이름) 신고서. 여럿이면 내용이 같을 때만(_same_content)."""
+    for no in _row_record_nos(row, ctx):
+        cands = [p for p in ctx.products.values() if str(p.get("receipt_no") or "") == no]
+        if not cands:
+            rec = next((r for r in ctx.records if r.record_no == no), None)
+            names = {name_key(m) for m in (rec.products if rec else [])} - {""}
+            cands = [
+                p
+                for p in ctx.products.values()
+                if names
+                & {name_key(str(p.get("model") or "")), name_key(str(p.get("product_en") or ""))}
+            ]
+        uniq = {id(p): p for p in cands}.values()
+        hit = _same_content(list(uniq)) if uniq else None
+        if hit:
+            return hit
+    return None
 
 
 def _same_content(cands: list[dict]) -> dict | None:
