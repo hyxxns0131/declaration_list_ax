@@ -5,15 +5,25 @@
 - 드라이브는 읽기만(쓰기·이동·삭제 없음). 기존 기능 2 판독·등록 함수(create_upload·commit_upload)를 그대로 쓴다.
 - 이미 가져온 파일(드라이브 파일 id + 수정 시각)은 DATA_DIR/registry_drive_import.json에 적어 두고 다시 넣지 않는다.
 - 파일 이름·값은 로그에 찍지 않는다(개수만).
+- 12/04 A사: 수입신고서는 '서류'지만 모델 폴더 안에 빈 폴더 '정밀 실적 {실적접수번호}{날짜}'가 있다 →
+  폴더 이름에서 실적번호·날짜를 읽어 실적으로 등록(재질·제조업소는 같은 모델 폴더 수입신고서 기준, 확인 필요).
+  날짜가 이름에 없으면 수입식품정보마루 상세의 신고필증발급일자로 채운다(mfds_detail, 실패하면 확인 필요).
 """
 
 import json
 import logging
+import re
 
+from app.a2_registry.drive_import import mfds_detail
+from app.a2_registry.products.service import latest_for_model
+from app.a2_registry.records import service as records
 from app.a2_registry.upload.service import commit_upload, create_upload
 from app.a3_judge.model_docs.service import shipper_folder_names
 from app.core.config import get_settings
+from app.core.schema.fields import Evidence
+from app.core.schema.record import Record
 from app.core.storage import drive, google_auth
+from app.core.storage import work_db_more as store
 
 log = logging.getLogger(__name__)
 
@@ -60,15 +70,78 @@ def _find(parent: str, names: list[str], h: dict[str, str]) -> dict | None:
     return None
 
 
-def _walk(folder_id: str, h: dict[str, str], depth: int = 0) -> list[dict]:
+RECORD_DIR_RE = re.compile(r"정밀\s*실적.*?(\d{12})(.*)")
+DATE_RE = re.compile(r"(\d{4})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})|(\d{4})(\d{2})(\d{2})")
+
+
+def record_folder(name: str) -> tuple[str, str] | None:
+    """'정밀 실적 202300233982 (2023.04.25)' → ('202300233982', '2023-04-25'). 날짜 없으면 ''. 아니면 None."""
+    m = RECORD_DIR_RE.search(name or "")
+    if not m:
+        return None
+    d = DATE_RE.search(m.group(2))
+    if not d:
+        return m.group(1), ""
+    y, mo, da = [g for g in d.groups() if g][:3]
+    return m.group(1), f"{int(y):04d}-{int(mo):02d}-{int(da):02d}"
+
+
+def _walk(
+    folder_id: str,
+    h: dict[str, str],
+    depth: int = 0,
+    parent_name: str = "",
+    found: list | None = None,
+) -> list[dict]:
+    """서류 파일 목록. '정밀 실적 …' 폴더는 found에 (실적번호, 날짜, 모델 폴더 이름)으로 모은다."""
     out: list[dict] = []
     for k in drive.list_children(folder_id, h):
+        name = str(k.get("name", ""))
         if k.get("mimeType") == drive.FOLDER_MIME:
+            rec = record_folder(name)
+            if rec and found is not None:
+                found.append((rec[0], rec[1], parent_name))
             if depth < MAX_DEPTH:
-                out += _walk(k["id"], h, depth + 1)
-        elif _kind(str(k.get("name", ""))):
+                out += _walk(k["id"], h, depth + 1, name, found)
+        elif _kind(name):
             out.append(k)
     return out
+
+
+def register_record_folders(shipper_id: str, found: list[tuple[str, str, str]]) -> list[str]:
+    """'정밀 실적' 폴더 → 실적 등록. 이미 있는 승인일은 덮지 않는다. 돌려주는 값: 등록·갱신한 실적번호."""
+    saved: list[str] = []
+    for record_no, day, model in found:
+        got = store.get_record(record_no)
+        rec = got[0] if got else Record(record_no=record_no)
+        source = "폴더 이름"
+        if not day and not rec.approved_on:
+            day = mfds_detail.accepted_date(record_no)
+            source = "수입식품정보마루 신고필증발급일자"
+        if day and not rec.approved_on:
+            rec.approved_on = day
+        prod = latest_for_model(shipper_id, model.upper()) if model else None
+        if prod:
+            # 실적 재질 = 같은 모델 수입신고서 재질(이 실적을 빌려 쓴 서류 신고) — 확인 필요
+            rec.materials = rec.materials or list(prod.get("materials") or [])
+            rec.factory_code = rec.factory_code or prod.get("maker_code") or ""
+            rec.factory_name = rec.factory_name or prod.get("maker_name") or ""
+            rec.factory_address = rec.factory_address or prod.get("maker_address") or ""
+        if model and model.upper() not in rec.products:
+            rec.products.append(model.upper())
+        ref = f"drive-folder:{record_no}"
+        if all(e.ref != ref for e in rec.evidence):
+            note = f"드라이브 '정밀 실적' 폴더({model}), 승인일 출처: {source}"
+            rec.evidence.append(Evidence(source="RULE", ref=ref, note=note))
+        notes = [] if rec.approved_on else ["승인일 확인 필요"]
+        if prod is None or not rec.materials:
+            notes.append("재질·제조업소 확인 필요(같은 모델 수입신고서 없음)")
+        else:
+            notes.append("재질은 같은 모델 수입신고서 기준 - 확인 필요")
+        rec.memo = " · ".join(notes)
+        records.save(rec, shipper_id)
+        saved.append(record_no)
+    return saved
 
 
 def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> dict:
@@ -86,7 +159,8 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
     docs = _find(shipper["id"], DOCS_DIRS, h)
     if not docs:
         return {"ok": False, "reason": f"화주 폴더에 '{DOCS_DIRS[0]}' 폴더가 없습니다"}
-    files = _walk(docs["id"], h)
+    record_dirs: list[tuple[str, str, str]] = []
+    files = _walk(docs["id"], h, found=record_dirs)
     seen = {} if force else _load_seen()
     todo = [f for f in files if seen.get(f["id"]) != f.get("modifiedTime", "1")]
     got: list[tuple[str, bytes]] = []
@@ -106,6 +180,7 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
         "upload_id": "",
     }
     if not got:
+        out["records"] = register_record_folders(shipper_id, record_dirs)
         return out
     body = create_upload(shipper_id, got, known)
     res = commit_upload(body["upload_id"], [])
@@ -116,7 +191,10 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
     log.info("drive import %s: %d files, %d products", shipper_id, len(got), res["products"])
     out.update(
         products=res["products"],
-        records=res["records"],
+        # 폴더 실적은 수입신고서 등록 뒤에(재질 기준)
+        records=list(
+            dict.fromkeys(res["records"] + register_record_folders(shipper_id, record_dirs))
+        ),
         skipped=res["skipped"],
         doc_only=res.get("doc_only", 0),
         upload_id=body["upload_id"],
