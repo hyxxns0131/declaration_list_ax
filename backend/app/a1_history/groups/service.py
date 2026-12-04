@@ -5,12 +5,15 @@
 - 같은 group_override를 가진 행 = 한 신고건(번호 = 그 값). 키(모선·제조업소·재질)가 섞이면 막지 않고 경고만 단다.
 - 승인된 행은 옮기지 않는다. 되돌리기 = group_override를 지우고 자동 묶기로.
 - LSY 변경 요청: grouping.split.group_rows가 row.group_override를 먼저 보고 그 값으로 묶으면 이 덧씌우기가 필요 없다.
+- 규칙 기간(AGENTS 5-6, JUJ 요청 ③ 12/04): 규칙 기간이 다른 행은 한 신고건으로 옮기거나 합치지 않는다(409).
+  이전 기간 행만으로 된 사람이 정한 신고건은 저장된 그대로 둔다(새 규칙으로 키·실적을 다시 계산하지 않음).
 """
 
 import re
 
 from app.a3_judge.grouping.service import declarations_for
 from app.a3_judge.grouping.service import recompute as auto_recompute
+from app.a4_settings.engine.service import period_key, split_by_period
 from app.core.errors import AppError
 from app.core.schema.declaration import Declaration, DeclarationKey
 from app.core.schema.history import HistoryRow
@@ -18,6 +21,10 @@ from app.core.storage import local_db, work_db, work_db_more
 
 W_MANUAL = "수동 조정: 담당자가 정한 신고건"
 W_MIXED = "수동 조정: 모선·제조업소·재질이 다른 행이 섞임 — 신청 전 확인 필요"
+E_MIXED_PERIOD = (
+    "규칙 기간이 다른 행은 한 신고건으로 묶을 수 없습니다"
+    " — 기업 설정을 바꾸기 전 행과 바꾼 뒤 행입니다(AGENTS 5-6)."
+)
 _NUM = re.compile(r"-D(\d+)$")
 
 
@@ -36,15 +43,31 @@ def apply_overrides(shipper_id: str) -> list[Declaration]:
     decls = work_db_more.list_declarations(shipper_id)
     if not pinned:
         return decls
+    # 이전 규칙 기간 행만으로 된, 이미 저장된 사람이 정한 신고건 → 저장된 그대로 둔다(JUJ 요청 ③)
+    _cur, old = split_by_period(shipper_id, rows)
+    old_ids = {r.row_id for r in old}
+    saved = {d.declaration_id: d for d in decls}
+    frozen = {
+        did
+        for did, rs in pinned.items()
+        if did in saved
+        and all(r.row_id in old_ids for r in rs)
+        and {r.row_id for r in rs} <= set(saved[did].row_ids)
+    }
     moved = {r.row_id for rs in pinned.values() for r in rs}
     out: list[Declaration] = []
     for d in decls:
+        if d.declaration_id in frozen:
+            out.append(d)
+            continue
         if d.declaration_id in pinned:
             continue  # 사람이 정한 번호는 아래에서 새로 만든다
         keep = [rid for rid in d.row_ids if rid not in moved]
         if keep:
             out.append(d.model_copy(update={"row_ids": keep}))
     for did, rs in pinned.items():
+        if did in frozen:
+            continue
         auto = declarations_for(shipper_id, rs)  # 키·실적·반입일 계산은 LSY 함수 그대로
         first = auto[0] if auto else None
         keys = {(a.key.vessel_key, a.key.factory_code, a.key.material) for a in auto}
@@ -102,6 +125,11 @@ def _next_id(shipper_id: str) -> str:
     return f"{shipper_id}-D{max(used + [0]) + 1:03d}"
 
 
+def _check_one_period(rows: list[HistoryRow]) -> None:
+    if len({period_key(r) for r in rows}) > 1:
+        raise AppError("mixed_period", E_MIXED_PERIOD, 409)
+
+
 def move(shipper_id: str, row_ids: list[str], target: str) -> dict:
     """행들을 target 신고건으로 옮긴다. target='new'면 새 신고건으로 나눈다."""
     rows = _rows(shipper_id, row_ids)
@@ -118,6 +146,14 @@ def move(shipper_id: str, row_ids: list[str], target: str) -> dict:
             if r.declaration_id == target and not r.group_override and not r.locked
         ]
         rows += others
+        # 옮겨 갈 신고건에 이미 있는 행(사람이 정한 행 포함)과 규칙 기간이 같아야 한다
+        members = [
+            r
+            for r in work_db.list_rows(shipper_id)
+            if r.declaration_id == target or r.group_override == target
+        ]
+        _check_one_period(rows + members)
+    _check_one_period(rows)
     for r in rows:
         r.group_override = target
         r.group_note = f"MANUAL: 담당자가 신고건 {target}(으)로 정함"

@@ -3,6 +3,7 @@
 > 상태: 초안 · 작성일: 2026-11-24 · 작성: KHS(PM)
 > 기준 자료: ① 기업 제안서(hwpx, 첨부 화면 2장) ② SAMC 발표자료 PDF(기구·용기 검역 실무와 프로그램 구현 현황) ③ 11/24 SAMC 미팅 정리 ④ Leafn 저장소 구조 ⑤ SAMC 기존 도구 공유본(SAMC_CUSTOMS_share: 코드, AGENTS.md, MAINTENANCE.md, 프로그램 초기 세팅.md, 검역 이력·품목사항 양식, 검역 데이터 JSON, 법령자료 00~12)
 > 자료가 충돌하면 ③ 미팅 > ① 제안서 > ② PDF 순서로 따른다. 제안서와 달라진 점은 "제안서와 다름: 미팅 11/24 합의"로 표시한다.
+> 팀 변경(HS 12/04): YHS가 팀에서 빠져 2번 영역(`a2_registry/`, 탭 2 서류 등록·만료 알림, `components/registry/`, `lib/api/registry.ts`)은 KHS가 맡는다. 아래 표의 담당도 KHS로 바꿨다(개인 브랜치 YHS는 기록으로만 남김).
 
 **한 줄 정의:** 화주가 보낸 선적서류를 올리면 검역이력 행을 만들고, 재질·실적을 근거와 함께 골라 신고건으로 묶은 뒤, 담당자가 유니패스에 그대로 올릴 품목사항 엑셀을 만들어 주는 프로토타입이다. 실제 신고는 하지 않는다. 최종 판단은 언제나 담당자가 한다.
 
@@ -114,11 +115,11 @@ SAMC 기존 도구의 AGENTS.md 1장 규칙을 그대로 이어받는다.
 | A1-5 | 처리완료 폴더 이동(드라이브) | 1 | KHS | P1 | [재사용] | `drive_inbox.py` |
 | A1-6 | 유니패스 반입 상태·반입일·반입지·입항일 갱신 | 1 | KHS | P2 | [재사용] | `common/unipass_client.py`, `progress.py` (계정 전 mock) |
 | A1-7 | 가격(USD) = 관세환율 자동 계산 | 1 | KHS | P1 | [재사용] | `sheet_writer.fill_new_columns`, `core/fx.py` |
-| A2-1 | 수입신고서·검사성적서 업로드 → 제품별 재질·해외제조업소·실적 등록 | 2 | YHS | P1 | [개선] | `declarations.py`, `test_report.py`, `material_json.py` |
-| A2-2 | 실적 탭: 제조사·모델 필터, 신청일·승인일·만료일·성적서·서류검사 내역, 만료 건 취소선 | 2 | YHS | P1 | [개선] | `record_sheet.py`(구글 시트 → 우리 화면) |
-| A2-3 | 실적 만료 알림 이메일(3개월 전·1개월 전) | 2 | YHS | P1 | [개선] | `precise.expiry_alerts`(기존 6개월·3개월, 시트 표시) — 제안서와 다름: 미팅 11/24 합의(이메일, 3·1개월) |
-| A2-4 | 서류 업로드 시 구글 드라이브에도 자동 저장(이력 확인용) | 2 | YHS | P1 | [신규] | 기존은 드라이브에 직접 올림 |
-| A2-5 | 해외제조업소 코드 갱신 알림: 등록된 해외제조업소 코드별 등록(갱신)일 + 2년(설정값) 만료일 계산, 3개월·1개월 전 알림(실적 만료 알림과 같은 메일·발송 기록 방식) | 2 | YHS | P1 | [신규] | 기존 도구 없음(회사 별도 프로그램) — 제안서 2번, HS 결정 11/25로 범위에 다시 넣음 |
+| A2-1 | 수입신고서·검사성적서 업로드 → 제품별 재질·해외제조업소·실적 등록 | 2 | KHS | P1 | [개선] | `declarations.py`, `test_report.py`, `material_json.py` |
+| A2-2 | 실적 탭: 제조사·모델 필터, 신청일·승인일·만료일·성적서·서류검사 내역, 만료 건 취소선 | 2 | KHS | P1 | [개선] | `record_sheet.py`(구글 시트 → 우리 화면) |
+| A2-3 | 실적 만료 알림 이메일(3개월 전·1개월 전) | 2 | KHS | P1 | [개선] | `precise.expiry_alerts`(기존 6개월·3개월, 시트 표시) — 제안서와 다름: 미팅 11/24 합의(이메일, 3·1개월) |
+| A2-4 | 서류 업로드 시 구글 드라이브에도 자동 저장(이력 확인용) | 2 | KHS | P1 | [신규] | 기존은 드라이브에 직접 올림 |
+| A2-5 | 해외제조업소 코드 갱신 알림: 등록된 해외제조업소 코드별 등록(갱신)일 + 2년(설정값) 만료일 계산, 3개월·1개월 전 알림(실적 만료 알림과 같은 메일·발송 기록 방식) | 2 | KHS | P1 | [신규] | 기존 도구 없음(회사 별도 프로그램) — 제안서 2번, HS 결정 11/25로 범위에 다시 넣음 |
 | A3-1 | 재질 판단: 이력 → 이전 수입신고서 → 시험성적서 → 현품사진·라벨, 재질 코드 후보 제시 | 3 | LSY | P0(이력만)/P1 | [재사용] | `declarations.resolve_material`, `material_equiv.py` |
 | A3-2 | 실적 선택: 같은 공장·재질을 모두 포함하는 유효 실적 중 가장 포괄적인 것 | 3 | LSY | P1 | [재사용] | `precise.choose_approval`, `covers_product`, `spec_filter` |
 | A3-3 | 제조사(해외제조업소 코드) 매칭: 주소 표기 차이 | 3 | LSY | P1 | [재사용] | `overseas_maker.choose_factory`, `addr_score`, `factories.py` |
@@ -146,7 +147,7 @@ SAMC 기존 도구의 AGENTS.md 1장 규칙을 그대로 이어받는다.
 |---|---|---|---|---|---|
 | 0 | 홈 (전체 현황) | `/` | 전체 현황 | 4개 탭의 숫자 요약·다가오는 만료·연결 상태·하루 작업 순서 | KHS |
 | 1 | 1. 기업 설정 | `/settings` | 화주 선택·관리 `/settings`(작업 화주 고르기·추가·삭제, 기본 A·B 삭제 불가) · 규칙 설정 `/settings/rules` | 4. 기업 설정(규칙 표준화) | JUJ (화주 선택 화면 배치 KHS) |
-| 2 | 2. 서류 등록·만료 알림 | `/registry` | 실적 현황 `/registry` · 해외제조업소 코드 `/registry/factories` · 만료 알림 `/registry/alerts` | 2. [기구·용기] 수입신고서·검사성적서 등록 및 만료 알림(실적·해외제조업소 코드) | YHS |
+| 2 | 2. 서류 등록·만료 알림 | `/registry` | 실적 현황 `/registry` · 해외제조업소 코드 `/registry/factories` · 만료 알림 `/registry/alerts` | 2. [기구·용기] 수입신고서·검사성적서 등록 및 만료 알림(실적·해외제조업소 코드) | KHS |
 | 3 | 3. 검역 리스트 | `/history` | 검역이력 표 `/history` · 확인 필요 `/history/review` · 서류 올리기 `/history/upload` | 1. [기구·용기] 검역 리스트 자동 작성 (서류 판독→검역이력 행, 자료 추가 필요, 서류 대조, 검수 패널, 버튼 4개) | KHS |
 | 4 | 4. 재질·실적 판단 | `/judge` | 신고건 묶음 `/judge` · 판단 근거 `/judge/evidence` | 3. 재질·실적 판단 및 신고 묶음 | LSY |
 | 5 | 5. 품목사항 엑셀 | `/item-sheet` | 품목사항 내려받기 `/item-sheet`(신고건별 · 전체 ZIP · 같은 품목끼리 ZIP) | 3. 재질·실적 판단 및 신고 묶음(품목사항) — 판단 탭에서 분리, HS 요청 11/26 | LSY (품목사항 로직 `a3_judge/item_sheet`) |
@@ -204,7 +205,7 @@ SAMC 기존 도구의 AGENTS.md 1장 규칙을 그대로 이어받는다.
 
 | 단계 | 담당 | 입력 | 출력 | 사람 검토 |
 |---|---|---|---|---|
-| ① 접수 | KHS·YHS | 파일(폴더 1개 = 1건) | 드라이브 사본, 로컬 작업 폴더 | — |
+| ① 접수 | KHS | 파일(폴더 1개 = 1건) | 드라이브 사본, 로컬 작업 폴더 | — |
 | ② 판독 | KHS | 서류 파일 | `ParsedDocument` | 검수 패널에서 서류별 값 확인 |
 | ③ 검역이력 | KHS | `ParsedDocument[]`, 화주 설정 | `HistoryRow[]`, `Mismatch[]` | 칸 수정(= `final_value`) |
 | ④ 유니패스 | KHS | B/L, 화물관리번호 | 반입 상태 칸 | — |
@@ -238,7 +239,7 @@ declaration_list/
 │  │  ├─ law_data/             (KHS) 공개 정보 수집 → Supabase
 │  │  ├─ a0_reader/            (KHS) 1번 서류 판독
 │  │  ├─ a1_history/           (KHS) 1번 검역이력 행·서류 대조
-│  │  ├─ a2_registry/          (YHS) 2번 서류 등록·실적·만료 알림
+│  │  ├─ a2_registry/          (KHS) 2번 서류 등록·실적·만료 알림
 │  │  ├─ a3_judge/             (LSY) 3번 재질·실적·제조사·신고건·품목사항
 │  │  └─ a4_settings/          (JUJ) 4번 화주 설정·규칙 엔진
 │  ├─ prompts/<영역>/<이름>.v<N>.md   (각 영역 담당)
@@ -254,7 +255,7 @@ declaration_list/
 │  │  ├─ login/page.tsx        (KHS) 첫 화면: 로그인
 │  │  ├─ page.tsx              (KHS) 홈(전체 현황 대시보드): 각 탭 API 숫자만 모음
 │  │  ├─ settings/             (JUJ) 탭 1. 기업 설정: page.tsx(화주 선택·관리, 배치 KHS) rules/(규칙 설정)
-│  │  ├─ registry/             (YHS) 탭 2. 서류 등록·만료 알림: page.tsx(실적 현황) factories/ alerts/
+│  │  ├─ registry/             (KHS) 탭 2. 서류 등록·만료 알림: page.tsx(실적 현황) factories/ alerts/
 │  │  ├─ history/              (KHS) 탭 3. 검역 리스트(메인 화면): page.tsx(검역이력 표) review/ upload/
 │  │  ├─ judge/                (LSY) 탭 4. 재질·실적 판단: page.tsx(신고건 묶음) evidence/ item-sheet/
 │  │  ├─ item-sheet/           (LSY) 탭 5. 품목사항 엑셀: page.tsx(신고건별·전체·같은 품목끼리, HS 요청 11/26)
@@ -266,14 +267,14 @@ declaration_list/
 │  │  ├─ reader/               (KHS) UploadDialog/
 │  │  ├─ review/               (KHS) ReviewPanel/ SourceViewer/
 │  │  ├─ judge/                (LSY) DeclarationGroups/ ItemSheetButton/ JudgeEvidence/
-│  │  ├─ registry/             (YHS) RecordTable/ RecordUpload/ ExpiryAlerts/ FactoryCodeTable/
+│  │  ├─ registry/             (KHS) RecordTable/ RecordUpload/ ExpiryAlerts/ FactoryCodeTable/
 │  │  ├─ settings/             (JUJ) ShipperList/ RuleGroups/ DryRunCompare/
 │  │  └─ connections/          (KHS) ConnectionsView(전체 연결 표·AI 모델 카드 공용)
 │  └─ lib/
 │     ├─ nav.ts                (KHS) 상단 탭·사이드바 메뉴 목록(경로·순서는 여기 한 곳)
 │     ├─ hooks/useShipper.ts   (KHS) 화주 목록·고른 화주(모든 화면 공유)
 │     ├─ api/client.ts         (KHS) 공통 fetch·오류 처리
-│     ├─ api/<영역>.ts          core·reader·history(KHS) registry(YHS) judge(LSY) settings(JUJ)
+│     ├─ api/<영역>.ts          core·reader·history(KHS) registry(KHS) judge(LSY) settings(JUJ)
 │     ├─ types/                (KHS) 백엔드 스키마와 같은 타입
 │     └─ text/<영역>.ts         화면 문구 상수. 영역별 파일(공통 문구는 common.ts, KHS)
 │
@@ -321,7 +322,7 @@ a3_judge/
 | | `archive/` | A1-5 | 처리완료 폴더 이동 | `drive_inbox.py` |
 | | `arrival/` | A1-6 | 반입 상태·반입일·반입지 갱신(후순위) | `progress.py` |
 | | `price/` | A1-7 | 가격(USD) 계산 | `fill_new_columns` |
-| **a2_registry** (YHS) | `upload/` | A2-1 | 수입신고서·검사성적서 판독 → 등록 후보 → 저장 (`import_decl.py` `test_report.py`) | `declarations.py` `test_report.py` |
+| **a2_registry** (KHS) | `upload/` | A2-1 | 수입신고서·검사성적서 판독 → 등록 후보 → 저장 (`import_decl.py` `test_report.py`) | `declarations.py` `test_report.py` |
 | | `products/` | A2-1 | 제품별 재질·해외제조업소 | `material_json.py` |
 | | `records/` | A2-2 | 실적 조회·수정·유효/만료 상태 | `record_sheet.py` |
 | | `alerts/` | A2-3·A2-5 | 만료 3개월·1개월 전 메일(실적·해외제조업소 코드), 발송 기록 | `precise.expiry_alerts` |
@@ -344,7 +345,7 @@ a3_judge/
 | `core/schema/` | 모두 칸을 추가하려 함 | 파일을 모델별로 나눔. 변경은 PR 설명으로 요청 → KHS 반영 |
 | `requirements.txt` `package.json` | 라이브러리 추가 | KHS만 수정([RULES.md 9장](RULES.md#9-의존성-추가-절차)) |
 | `frontend/app/layout.tsx`, `frontend/lib/nav.ts` | 메뉴 추가 | 홈 + 탭 6개 고정(1. 기업 설정 · 2. 서류 등록·만료 알림 · 3. 검역 리스트 · 4. 재질·실적 판단 · 5. 품목사항 엑셀 · 6. 연결 설정 — HS 요청 11/26 · 탭 순서 변경: 로직 점검 반영 11/25). 사이드바 메뉴 추가는 `lib/nav.ts`에 PM이 반영 |
-| `frontend/app/*/page.tsx` | 탭에 부품 넣기 | 탭 페이지는 그 탭 담당만 수정(홈 KHS, 탭 1 JUJ(첫 화면 화주 선택은 KHS), 탭 2 YHS, 탭 3 KHS, 탭 4 LSY, 탭 5 LSY, 탭 6 KHS). 다른 담당은 부품을 만들어 props만 알려 줌([RULES.md 6장](RULES.md#6-탭과-부품의-경계)) |
+| `frontend/app/*/page.tsx` | 탭에 부품 넣기 | 탭 페이지는 그 탭 담당만 수정(홈 KHS, 탭 1 JUJ(첫 화면 화주 선택은 KHS), 탭 2 KHS, 탭 3 KHS, 탭 4 LSY, 탭 5 LSY, 탭 6 KHS). 다른 담당은 부품을 만들어 props만 알려 줌([RULES.md 6장](RULES.md#6-탭과-부품의-경계)) |
 | 화면 문구 | 한 파일에 모두 추가 | `lib/text/<영역>.ts`로 나눔 |
 | `rules/shippers/*.json` | 설정 키 추가 | JUJ만 수정. 다른 담당은 필요한 키를 요청 |
 | `samples/` | 가상 서류 추가 | 화주·B/L 폴더 단위로 추가, 기존 폴더 파일은 만든 사람만 수정 |
@@ -450,8 +451,8 @@ a3_judge/                                  (LSY)
 
 | 필요한 것 | 어디서 | 담당 |
 |---|---|---|
-| 실적 목록, 만료 판정(승인일+5년) | `a2_registry/records/` | YHS |
-| 이전 수입신고서·성적서 재질, 제품별 제조업소 | `a2_registry/products/` | YHS |
+| 실적 목록, 만료 판정(승인일+5년) | `a2_registry/records/` | KHS |
+| 이전 수입신고서·성적서 재질, 제품별 제조업소 | `a2_registry/products/` | KHS |
 | 화주 설정 스위치 | `a4_settings/engine/` `get_rules(shipper_id)` | JUJ |
 | 검역이력 행 읽기·ai_value 쓰기 | `a1_history/rows/` | KHS |
 | 재질 코드·약어(Supabase), 식약처 공장 API, LLM | `core/storage/public_db.py`, `core/`, `core/llm.py` | KHS |
@@ -479,7 +480,7 @@ a3_judge/                                  (LSY)
 - **모선명(HS 결정 11/27, 기존 도구 merger.check_against_unipass 11/11 실무 확인과 같음):** 유니패스 모선명이 있으면 **그 값을 자동으로 넣는다**(근거 `UNIPASS`, note "유니패스 모선명: …"). 서류(CI·PL·B/L) 모선과 배 이름이 달라도(환적 등) 불일치로 막지 않고 **참고로만** 보인다 — ② 검수 패널 회색 "참고"와 유니패스 칸, ③ 비고 "참고: 모선: 유니패스 값 사용, 서류 …". 검수할 일·미해결 수에 세지 않는다. 유니패스 값이 없으면(키 없음·조회 실패, 지금 mock) 서류끼리 대조하고 다르면 불일치 → 담당자가 고른다. final_value는 덮지 않는다. (11/26의 "다르면 불일치로 막기"는 11/27 결정으로 바뀜)
 - **스캔본·사진(HS 결정 11/26 "캡쳐본으로, 화주명 먼저 가리고 png로"):** 페이지를 PNG로 만들고 Windows 기본 OCR(`a0_reader/extract/win_ocr.ps1`, 새 라이브러리 없음)로 낱말 위치를 찾아 화주명(화주 설정 `mask_names`, 회사 형태 글자 뺀 이름도)을 검은 칸으로 덮은 쪽만 OpenAI로 보낸다. 이름을 못 찾은 쪽·가릴 이름이 없는 화주·OCR이 안 되는 PC는 보내지 않고 "화주명을 가리지 못해 AI로 보내지 않음 - 직접 입력"으로 둔다.
 - **입수 = 전체 개수(PCS 합계) (HS 결정 11/26):** 실제 검역이력이 그렇게 쓴다(A기업 57행: 입수 < 카톤 0행, 1개 1카톤 47행, 부분품 9행은 PCS 합계 / B기업은 카톤 칸 없이 입수만). 값은 서류의 수량(PCS·QUANTITY·수량) 칸, 없으면 카톤당 수량 × 카톤 수(`DocumentLine.pcs()`), 둘 다 없으면 비운다. 카톤당 수량은 `lines[].qty_per_carton`과 입수 칸 근거 메모("카톤당 N")에 남긴다. 합친 부분품 행은 부분품 줄 전체 개수의 합(`rows/build.py`). 서류 대조의 '입수' 항목도 전체 개수로 비교한다. **LSY 변경 요청:** `a3_judge/spare_parts/merge.py`가 합친 줄의 `quantity`도 채우게(지금은 build.py가 대신 채움). 품목사항 엑셀은 입수를 쓰지 않아 영향 없음.
-- **등록 정보가 바뀌면:** a2_registry가 수입신고필증·시험성적서를 저장한 뒤 `a1_history.fill.service.on_registry_changed(shipper_id, product_models, record_nos)`를 부른다 → 해당 행만 다시 판단(final_value는 그대로). **YHS 변경 요청(미반영).**
+- **등록 정보가 바뀌면:** a2_registry가 수입신고필증·시험성적서를 저장(또는 실적 수정)한 뒤 `a1_history.fill.service.fill(shipper_id)`를 부른다 → 지금 규칙 기간 행을 다시 판단하고 '서류 등록 필요' 비고를 고친다(final_value·이전 규칙 기간 행은 그대로). 새 실적은 다른 모델 행(같은 공장·재질)에도 쓰일 수 있어 영향 행만 고르지 않는다. 몇 개만 바뀐 것을 알면 `on_registry_changed(shipper_id, product_models, record_nos)`. (반영: KHS 12/04)
 - 평가: `backend/scripts/eval/eval_reader.py --ai on|off [--reuse]` (Supabase 읽기만, 결과·가린 PNG 예시는 `data/eval/`, 값·이름은 찍지 않음). 정답은 검역이력 파일의 화주 탭(A기업·B기업)만, 묶음은 제품과 같게 폴더 1개 = 선적 1건. **AI 켬은 `data/eval/mask_names.json`(실제 화주명 목록, PC 안에만)이 있을 때만 돈다** — Supabase의 화주 표기('A기업' 등)는 가명이라 서류의 실제 회사명을 가리지 못한다(11/26 확인).
 - **화주명 가리기 목록(HS 결정 11/26):** PC에 목록이 없으면 백엔드가 **DB(Supabase samc_*, 읽기만)에서 자동으로 만든다** — 서버가 뜰 때 뒤에서 1번, AI가 필요할 때 1번(실패하면 30분 뒤 다시, 그동안 AI 전송은 막힘). 로직은 `core/mask_names.py`, 상태(있음/없음·개수만)는 연결 설정 화면. 수동으로는 `backend/scripts/make_mask_names.py`가 실제 선적서류의 수하인·구매자·수입자·통지처 칸에서 모아 만든다(이름은 화면·로그에 찍지 않고 화주별 개수만, `--check`로 가림 비율 확인).  실제 화주명은 PC 전용 파일 `DATA_DIR/mask_names.json`(기본 `data/mask_names.json`, .gitignore)에만 둔다. rules/shippers/*.json 등 커밋되는 파일에는 두지 않고, 그 안의 `mask_names`는 읽지 않는다. 형식: `{"A": ["A기업", "A기업 영문 표기"], "B": ["B기업"]}`(화주 id → 서류에 적히는 이름들, 배열만 두면 공통). **이 파일이 없거나 비어 있으면 `core/llm.py`가 서류 글자·이미지를 OpenAI로 보내지 않고**, 서류에는 "화주명 목록이 없어 AI로 보내지 않음 - 직접 입력"이 붙는다. 있으면 모든 화주 이름을 가린 뒤 보낸다(스캔본은 OCR로 찾은 이름을 검은 칸으로). 평가 스크립트도 같은 파일을 쓴다.
 
@@ -515,7 +516,7 @@ a3_judge/                                  (LSY)
 | `samc_json` | path, category, shipper, body(jsonb) | 검역 데이터·회사 프로그램 JSON / **로그인만** |
 | `samc_sheet_rows` | workbook, sheet, row_no, cells(jsonb) | 검역 이력·품목사항·선적서류 엑셀 행 / **로그인만** |
 | Storage `samc-originals` | `<sha256><확장자>` 원본 파일 | `samc_files.storage_path`로 찾음 / **로그인만** |
-| `rule_versions` | shipper(A사·B사 가명), version_no, name, valid_from, valid_to, changed(jsonb), rules(jsonb), snapshot(jsonb, 검역이력·품목사항 결과물), created_at | 기업 설정 저장 시 프로그램이 추가 / **로그인만 읽기·추가**, 고치기·지우기 없음(5-6) |
+| `rule_versions` | shipper(가명 A사·B사, 새 화주는 C사처럼 약칭 1~3자 + 사), version_no, name, valid_from(날짜), started_at(시작 시각, 시간대 포함), start_unknown(시작일 미상이면 true, 날짜 칸 둘 다 비움), valid_to, changed(jsonb), rules(jsonb), snapshot(jsonb, 검역이력·품목사항 결과물), created_at — 칸 보강: JUJ 요청 ④ 12/04 | 기업 설정 저장 시 프로그램이 추가 / **로그인만 읽기·추가**, 고치기·지우기 없음(5-6) |
 
 ### 5-4. 로컬 SQLite 테이블
 | 테이블 | 내용 | 담당 |
@@ -527,10 +528,10 @@ a3_judge/                                  (LSY)
 | `history_rows` | 검역이력 행(아래 5-5), 칸마다 ai/final/evidence | KHS(생성)·LSY(재질·실적 칸) |
 | `mismatches` | 서류 대조 결과(행마다 항목 목록: CI·PL·B/L 값, code_different, ai, status 일치·불일치·해결됨·비어 있음, chosen). 다시 대조해도 담당자 선택(chosen)은 이어받는다 | KHS |
 | `declarations` | 신고건(묶음) | LSY |
-| `records` | 정밀검사 실적 | YHS |
-| `products` | 제품별 재질·해외제조업소(수입신고서·성적서 등록) | YHS |
-| `alerts_sent` | 만료 알림 발송 기록(종류 kind=record·factory_code, 대상·단계별 1회) | YHS |
-| `factories` | 해외제조업소 코드(code, name, address, registered_on, expires_on, status, source) — A2-5 | YHS |
+| `records` | 정밀검사 실적 | KHS |
+| `products` | 제품별 재질·해외제조업소(수입신고서·성적서 등록) | KHS |
+| `alerts_sent` | 만료 알림 발송 기록(종류 kind=record·factory_code, 대상·단계별 1회) | KHS |
+| `factories` | 해외제조업소 코드(code, name, address, registered_on, expires_on, status, source) — A2-5 | KHS |
 | `shipper_settings` | 화주 설정 사본(원본은 `rules/*.json`) | JUJ |
 
 ### 5-5. 핵심 데이터 칸 정의
@@ -658,13 +659,13 @@ B사 탭은 `색상` 열이 재질 다음에 있다. 행에는 추가로 `row_id
 | `GET /history/mismatches?shipper_id=&status=` | KHS (HS 요청 11/26) | 대조 항목 목록. 기본은 불일치·해결됨(일치·비어 있음은 `status`로 지정할 때만) | P0 |
 | `PATCH /history/{row_id}/resolve` (choices: item·source CI/PL/BL/manual·value·memo) | KHS (HS 요청 11/26) | 담당자가 고른 값 → final_value + 근거 `MANUAL: CI 값 선택`/`MANUAL: 직접 입력`, 항목 '해결됨'. 승인 행은 거부 | P0 |
 | `POST /history/fill?shipper_id=` | KHS (HS 요청 11/26) | 등록 정보로 제조사·재질·재질 구분·실적 다시 채우기(a2·a3 공개 함수만 호출). 자료가 없으면 비고 "서류 등록 필요" | P1 |
-| `POST /registry/upload` (multipart) | YHS | 수입신고서·성적서 → 등록 후보 | P1 |
-| `GET /registry/records?shipper_id=&maker=&model=` | YHS | 실적 탭 | P1 |
-| `PATCH /registry/records/{record_no}` | YHS | 실적 수정 | P1 |
-| `GET /registry/alerts?within_days=` | YHS | 만료 임박 | P1 |
-| `POST /registry/alerts/send` | YHS | 만료 알림 메일 발송(수동·예약). 실적·해외제조업소 코드 둘 다 | P1 |
-| `GET /registry/factories?within_days=` | YHS | 해외제조업소 코드 목록·만료일·상태(A2-5) | P1 |
-| `PATCH /registry/factories/{code}` | YHS | 등록(갱신)일 수정 → 만료일 다시 계산 | P1 |
+| `POST /registry/upload` (multipart) | KHS | 수입신고서·성적서 → 등록 후보 | P1 |
+| `GET /registry/records?shipper_id=&maker=&model=` | KHS | 실적 탭 | P1 |
+| `PATCH /registry/records/{record_no}` | KHS | 실적 수정 | P1 |
+| `GET /registry/alerts?within_days=` | KHS | 만료 임박 | P1 |
+| `POST /registry/alerts/send` | KHS | 만료 알림 메일 발송(수동·예약). 실적·해외제조업소 코드 둘 다 | P1 |
+| `GET /registry/factories?within_days=` | KHS | 해외제조업소 코드 목록·만료일·상태(A2-5) | P1 |
+| `PATCH /registry/factories/{code}` | KHS | 등록(갱신)일 수정 → 만료일 다시 계산 | P1 |
 | `GET /judge/{row_id}` | LSY | 재질·실적·제조사 판단 근거와 후보 | P1 |
 | `POST /judge/declarations?shipper_id=` | LSY | 신고건 나누기 계산 | P0 |
 | `POST /judge/item-sheet` (body: row_ids) | LSY | 한 신고건 확인 → 품목사항 엑셀 생성 | P0 |
@@ -700,8 +701,8 @@ B사 탭은 `색상` 열이 재질 다음에 있다. 행에는 추가로 `row_id
 
 | 연동 | 용도 | 담당 | 규칙 |
 |---|---|---|---|
-| 구글 드라이브 | 서류 접수 폴더 → 처리완료 이동, 업로드 사본 저장 | KHS(접수·이동), YHS(성적서) | 공유본 폴더 ID만 `.env`에. 운영 폴더 ID 금지. 지우기 대신 휴지통 |
-| Gmail | 실적·해외제조업소 코드 만료 알림(3개월·1개월 전) | YHS | 같은 대상·같은 단계는 1번만. 발신 계정은 열린 질문 |
+| 구글 드라이브 | 서류 접수 폴더 → 처리완료 이동, 업로드 사본 저장 | KHS(접수·이동·성적서) | 공유본 폴더 ID만 `.env`에. 운영 폴더 ID 금지. 지우기 대신 휴지통 |
+| Gmail | 실적·해외제조업소 코드 만료 알림(3개월·1개월 전) | KHS | 같은 대상·같은 단계는 1번만. 발신 계정은 열린 질문 |
 | 유니패스 | 반입 상태·반입일·반입지·입항일, 검사검역내역(승인일), 관세환율 | KHS | `UNIPASS_MODE=mock`이면 `samples/unipass/*.json` 반환. **신청서 작성·전송 금지** |
 | 식약처·공공데이터포털 | 재질 코드, 해외제조업소 | KHS(law_data) | 결과는 Supabase(공개)·로컬 캐시 |
 | 식품안전나라 | 기구 및 용기·포장 공전 기준 | KHS | |
@@ -772,7 +773,7 @@ frontend: NEXT_PUBLIC_API_BASE
 - [ ] 시험성적서 원본 보관 기간(기존 도구: 실적 만료 + 2개월 뒤 휴지통)
 - [ ] 신고건 정렬 기준(품목군 등)과 재질 판단 근거 순서를 화주마다 어디까지 설정으로 열지
 - [ ] B사 한글 제품명 규칙, `same_record_same_spec` A사·B사 값
-- [ ] 폴더별 CODEOWNERS에 넣을 팀원 GitHub 아이디(YHS·LSY·JUJ)
+- [ ] 폴더별 CODEOWNERS에 넣을 팀원 GitHub 아이디(LSY·JUJ)
 
 자료
 - [ ] 선적서류 샘플(CI·PL·B/L·원산지증명서): 공유본에 없음 → 가상 서류 제작 또는 SAMC 요청
@@ -847,7 +848,7 @@ frontend/app/history/page.tsx 에 검역이력 표를 만들어라. DESIGN.md 3�
 - 버튼은 서류 올리기·품목사항 만들기·새로고침·설정 네 개만 둔다.
 ```
 
-**YHS — 실적 등록·만료 알림 (A2-1, A2-3, P1)**
+**KHS(예전 YHS) — 실적 등록·만료 알림 (A2-1, A2-3, P1)**
 ```
 backend/app/a2_registry/ 에 수입신고서·검사성적서 등록과 만료 알림을 만들어라.
 - 1단계: samples/registry/의 판독값 JSON(기존 도구 수입신고서.json 형식)을 Record·Product로 등록하는 API(POST /registry/upload).

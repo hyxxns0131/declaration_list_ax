@@ -14,3 +14,12 @@ class ShipperSettings(BaseModel):
     color_check: bool = False
     max_rows_per_declaration: int | None = None
     sort_by: list[str] = PField(default_factory=list)
+    # A3 판단·신고건 나누기 스위치(LSY 요청, 12/04 정식 등록). 기본값 = rules/default.json과 같다. RULES 11-11
+    prefer_past_factory_code: bool = (
+        False  # 제조업소 코드: 이전 신고 코드를 먼저(A사 예외, 확인 필요 8)
+    )
+    spare_same_as_model: bool = False  # 부속품만 신고 → 본품 실적 사용
+    group_by_maker: bool = True  # 신고건 키에 제조업소(공통, 끌 수 없음 — RULES 11-6)
+    group_by_color: bool = False  # 신고건 키에 색상(B사)
+    one_record_per_declaration: bool = True  # 신고건당 실적 1개(끄면 여러 개, B사)
+    same_record_same_spec: bool = True  # 실적은 재질 구분이 같은 것만(A·B사 값 확인 필요)

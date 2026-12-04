@@ -162,3 +162,77 @@ def test_sensitive_values_are_stripped(monkeypatch):
     assert drive_like not in body and "someone@example.com" not in body and "'x'" not in body
     assert sent[0]["rules"]["max_rows_per_declaration"] == 5
     assert "26VSTR101010001" in body and "BLTEST001" in body  # 화물관리번호·B/L은 남김
+
+
+def test_start_time_kept_and_day_filled(monkeypatch):
+    sent = _fake(monkeypatch, existing=[])
+    res = _save(valid_from=None, started_at="2026-11-25T14:05:09+09:00")
+    assert res["ok"]
+    assert sent[0]["started_at"] == "2026-11-25T14:05:09+09:00"
+    assert sent[0]["valid_from"] == "2026-11-25" and sent[0]["start_unknown"] is False
+
+
+def test_start_time_needs_timezone(monkeypatch):
+    sent = _fake(monkeypatch, existing=[])
+    assert not _save(valid_from=None, started_at="2026-11-25T14:05:09")["ok"]
+    assert sent == []
+
+
+def test_start_unknown_is_sent_without_any_date(monkeypatch):
+    sent = _fake(monkeypatch, existing=[])
+    res = _save(valid_from=None, name=rule_versions.default_name("A", None, "2026-12-03"))
+    assert res["ok"]
+    assert sent[0]["start_unknown"] is True
+    assert sent[0]["valid_from"] is None and sent[0]["started_at"] is None
+    assert sent[0]["name"] == "A사 규칙 시작일 미상 ~ 2026-12-03"
+
+
+def test_new_shipper_uses_alias_not_internal_id(monkeypatch):
+    sent = _fake(monkeypatch, existing=[])
+    res = rule_versions.save_version(
+        "S0003",
+        alias="C사",
+        name="C사 규칙",
+        valid_from="2026-12-01",
+        valid_to=None,
+        changed=[],
+        rules={},
+        snapshot={"shipper": "C사"},
+        user_token="user-token",
+    )
+    assert res["ok"] and sent[0]["shipper"] == "C사"
+    assert "S0003" not in str(sent[0])
+    # 가명 없이 새 화주, 형식이 틀린 가명은 보내지 않는다
+    for alias in (None, "C기업", "ABCD사"):
+        bad = rule_versions.save_version(
+            "S0003",
+            alias=alias,
+            name="x",
+            valid_from="2026-12-01",
+            valid_to=None,
+            changed=[],
+            rules={},
+            snapshot={},
+            user_token="user-token",
+        )
+        assert not bad["ok"] and not bad.get("queued")
+    assert len(sent) == 1
+
+
+def test_list_checked_tells_empty_from_failure(monkeypatch):
+    _fake(monkeypatch, existing=[])
+    assert rule_versions.list_versions_checked("A", "user-token") == {"ok": True, "rows": []}
+    assert not rule_versions.list_versions_checked("A", None)["ok"]
+
+    def down(*a, **kw):
+        raise httpx.ConnectError("offline")
+
+    monkeypatch.setattr(rule_versions.httpx, "get", down)
+    out = rule_versions.list_versions_checked("A", "user-token")
+    assert out["ok"] is False and out["rows"] == [] and out["reason"]
+    assert rule_versions.list_versions("A", "user-token") == []
+
+    monkeypatch.setattr(
+        rule_versions.httpx, "get", lambda *a, **kw: _resp(401, {"message": "jwt expired"})
+    )
+    assert "로그인" in rule_versions.list_versions_checked("A", "user-token")["reason"]

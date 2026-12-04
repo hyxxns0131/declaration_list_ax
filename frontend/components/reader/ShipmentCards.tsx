@@ -234,7 +234,7 @@ function Card({
     setErr("");
     try {
       const out = await setShipmentBl(shipperId, s.folder_ids, bl);
-      onChanged(CARDS.blSaved(out.bl_no));
+      onChanged(out.held ? `${CARDS.blSaved(out.bl_no)} · ${out.held}` : CARDS.blSaved(out.bl_no));
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -259,7 +259,8 @@ function Card({
     setErr("");
     try {
       const out = await rereadShipment(shipperId, s.folder_ids);
-      onChanged(CARDS.rereadDone(out.documents, out.bl_no));
+      const done = CARDS.rereadDone(out.documents, out.bl_no);
+      onChanged(out.held ? `${done} · ${out.held}` : done);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {

@@ -12,6 +12,7 @@ from fastapi import APIRouter, File, Form, UploadFile
 from pydantic import BaseModel
 from pydantic import Field as PField
 
+from app.a1_history.fill import service as fill_service
 from app.a1_history.rows import service as rows_service
 from app.a2_registry.alerts import service as alerts
 from app.a2_registry.factory_codes.router import router as factory_codes_router
@@ -51,8 +52,9 @@ async def upload_docs(shipper_id: str = Form(...), files: list[UploadFile] = Fil
 @router.post("/upload/{upload_id}/commit")
 def commit(upload_id: str, body: CommitIn) -> dict:
     out = upload.commit_upload(upload_id, body.edits)
-    # 등록하면 재질·제조사·실적 판단을 이 데이터로 다시 계산한다(DESIGN 6장)
-    out["rejudged"] = rows_service.rejudge(out["shipper_id"])
+    # 등록하면 재질·제조사·실적 판단을 이 데이터로 다시 계산하고 '서류 등록 필요' 비고도 고친다(DESIGN 6장, AGENTS 4-6).
+    # 지금 규칙 기간 행만, final_value 유지(AGENTS 5-6)
+    out["rejudged"] = fill_service.fill(out["shipper_id"])["judged"]
     up = store.get_upload(upload_id) or {}
     out["drive"] = drive.status()
     if out["drive"]["ok"]:
@@ -98,7 +100,7 @@ def patch_record(record_no: str, body: RecordPatch) -> Record:
     rec = records.update_record(record_no, body.changes)
     got = store.get_record(record_no)
     if got and got[1]:
-        rows_service.rejudge(got[1])
+        fill_service.fill(got[1])
     return rec
 
 

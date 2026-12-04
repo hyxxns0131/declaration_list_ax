@@ -12,6 +12,7 @@
 from app.a1_history.rows import service as rows_service
 from app.a2_registry.products.service import products_for
 from app.a2_registry.records.service import list_records
+from app.a4_settings.engine.service import split_by_period
 from app.core.schema.history import C_RECORD, HistoryRow
 from app.core.storage import work_db
 
@@ -45,7 +46,8 @@ def fill(shipper_id: str, row_ids: list[str] | None = None) -> dict:
     judged = rows_service.rejudge(
         shipper_id, row_ids
     )  # a3 판단(제조사·재질·재질 구분·실적), final_value 유지
-    rows = work_db.list_rows(shipper_id)
+    # 이전 규칙 기간 행은 비고도 건드리지 않는다(AGENTS 5-6, JUJ 요청 ② 12/04)
+    rows, _old = split_by_period(shipper_id, work_db.list_rows(shipper_id))
     if row_ids is not None:
         rows = [r for r in rows if r.row_id in set(row_ids)]
     changed = mark_unregistered(rows, _registered_models(shipper_id))
@@ -56,7 +58,8 @@ def fill(shipper_id: str, row_ids: list[str] | None = None) -> dict:
 def on_registry_changed(
     shipper_id: str, product_models: list[str] | None = None, record_nos: list[str] | None = None
 ) -> dict:
-    """서류 등록 탭에서 제품·실적이 등록·수정된 뒤 YHS가 부른다(변경 요청). 영향받는 행만 다시 채운다."""
+    """제품·실적 몇 개만 바뀐 것을 알 때 영향받는 행만 다시 채운다. 서류 등록 탭 저장은 fill(전체)을 부른다 —
+    새 실적은 다른 모델 행(같은 공장·재질)에도 쓰일 수 있어서(KHS 12/04, 예전 YHS 변경 요청)."""
     models = {m.upper() for m in product_models or []}
     nos = set(record_nos or [])
     for no in nos:  # 실적에 묶인 모델도 영향 범위
@@ -76,7 +79,7 @@ def on_registry_changed(
 
 
 # ── 등록 정보가 바뀌었으면 자동으로 다시 채우기 (HS 요청 11/27: 버튼 안 눌러도) ─────────────────
-# YHS(a2)가 저장할 때 on_registry_changed를 부르기 전까지, ③을 열 때 등록 정보 지문을 비교해 바뀌었으면 fill()을 돈다.
+# 서류 등록 탭 저장은 fill()을 바로 부른다(KHS 12/04). 그 밖의 경로(직접 DB 변경 등)를 위해 ③을 열 때 등록 정보 지문을 비교해 바뀌었으면 fill()을 돈다.
 def registry_fingerprint(shipper_id: str) -> str:
     import hashlib
     import json

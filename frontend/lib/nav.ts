@@ -1,5 +1,5 @@
 // 화면 길잡이: 상단 탭(홈 + 5개)과 탭별 사이드바 메뉴. 경로·순서는 이 파일 한 곳에서만 정한다. 담당: KHS
-// 탭 순서: 1 기업 설정(JUJ) → 2 서류 등록·만료 알림(YHS) → 3 검역 리스트(KHS) → 4 재질·실적 판단(LSY) → 5 연결 설정(KHS). 예전 5 품목사항 엑셀은 탭 4 사이드바로 합침(HS 요청 12/02).
+// 탭 순서: 1 기업 설정(JUJ) → 2 서류 등록·만료 알림(KHS, 12/04까지 YHS) → 3 검역 리스트(KHS) → 4 재질·실적 판단(LSY) → 5 연결 설정(KHS). 예전 5 품목사항 엑셀은 탭 4 사이드바로 합침(HS 요청 12/02).
 // 데이터 흐름 순서(설정 → 실적 등록 → 검역이력 → 판단). 탭 순서 변경: 로직 점검 반영 11/25
 import { T } from "@/lib/text/common";
 
@@ -39,13 +39,15 @@ export const TABS: readonly Tab[] = [
     side: [
       { href: "/settings/", label: T.side.settings.shippers, icon: "◉" },
       { href: "/settings/rules/", label: T.side.settings.rules, icon: "☑" },
+      // 규칙 버전 기록·과거 결과물 보기(JUJ, AGENTS 5-6). 메뉴 추가 JUJ 요청 ⑤ 12/04
+      { href: "/settings/versions/", label: T.side.settings.versions, icon: "⟲" },
     ],
   },
   {
     key: "registry",
     href: "/registry/",
     label: T.tabs.registry,
-    owner: "YHS",
+    owner: "KHS", // YHS 팀에서 빠져 KHS가 맡음(HS 12/04)
     side: [
       { href: "/registry/", label: T.side.registry.records, icon: "▤" },
       { href: "/registry/factories/", label: T.side.registry.factories, icon: "⌂" },

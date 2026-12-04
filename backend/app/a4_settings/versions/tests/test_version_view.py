@@ -88,7 +88,7 @@ def supa(monkeypatch):
             )
         shipper = params["shipper"].split(".", 1)[1]
         body = [
-            {k: r[k] for k in rule_versions.LIST_FIELDS.split(",")}
+            {k: r.get(k) for k in rule_versions.LIST_FIELDS.split(",")}
             for r in rows
             if r["shipper"] == shipper
         ]

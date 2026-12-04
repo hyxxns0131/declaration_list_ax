@@ -20,11 +20,18 @@
     )
 버전 이름 규칙·적용 시작일 자동 채우기·마지막 날 입력은 기업 설정(JUJ)이 정한다. 아래 helper는 기본값일 뿐이다.
 재판단 규칙(PM 결정 12/03): 이전 규칙 기간의 행은 새 규칙으로 다시 판단하지 않는다. final_value는 그대로.
+
+보강(JUJ 요청 ④ 12/04, supabase/migrations/20261204000000_rule_versions_v2.sql):
+- A. 시작 시각: started_at(ISO, 시간대 포함)을 그대로 올린다. valid_from(날짜)은 started_at의 날짜로 채운다.
+- B. 시작일 미상: valid_from·started_at을 둘 다 비우면 start_unknown=True로 올린다(임의 날짜 금지).
+- C. 새 화주: 화주 id가 한 글자가 아니면(S0003 등) alias에 표시 가명(C사 등, 약칭 1~3자 + 사)을 준다.
+  내부 id·실명은 올리지 않는다.
+- 목록 조회는 list_versions_checked로 '기록 0건'과 '조회 실패'를 나눠 받을 수 있다.
 """
 
 import json
 import re
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -35,9 +42,12 @@ from app.core.config import get_settings
 from app.core.storage import local_db
 
 TABLE = "rule_versions"
-LIST_FIELDS = "id,shipper,version_no,name,valid_from,valid_to,changed,created_at"
+LIST_FIELDS = (
+    "id,shipper,version_no,name,valid_from,started_at,start_unknown,valid_to,changed,created_at"
+)
 MAX_BYTES = 5_000_000  # 한 버전 묶음 상한(Supabase 요청 크기·비용 보호). 넘으면 저장하지 않고 이유를 돌려준다.
 _SHIPPER_ID = re.compile(r"^[A-Z]$")
+_ALIAS = re.compile(r"^[A-Z]{1,3}사$")  # 표시 가명: 화주 등록 약칭(^[A-Z]{1,3}$) + 사
 PENDING_FILE = "rule_versions_pending.jsonl"
 DROPPED = "[제외]"
 # 키 이름에 이 글자가 들어가면 값을 통째로 뺀다(대소문자 무시).
@@ -53,10 +63,12 @@ _ID_LIKE = re.compile(
 
 
 class RuleVersionIn(BaseModel):
-    shipper: str = Field(pattern=r"^[A-Z]사$")
+    shipper: str = Field(pattern=r"^[A-Z]{1,3}사$")
     version_no: int = Field(gt=0)
     name: str = Field(min_length=1, max_length=200)
-    valid_from: date
+    valid_from: date | None = None  # 시작일 미상이면 None
+    started_at: datetime | None = None  # 시작 시각(시·분·초·시간대). 날짜만 알면 None
+    start_unknown: bool = False
     valid_to: date | None = None
     changed: list[dict[str, Any]] = []
     rules: dict[str, Any]
@@ -68,6 +80,13 @@ class RuleVersionIn(BaseModel):
         start = info.data.get("valid_from")
         if v is not None and start is not None and v < start:
             raise ValueError("적용 마지막 날이 시작일보다 앞입니다.")
+        return v
+
+    @field_validator("started_at")
+    @classmethod
+    def _tz(cls, v: datetime | None) -> datetime | None:
+        if v is not None and v.tzinfo is None:
+            raise ValueError("시작 시각에 시간대가 없습니다(예: 2026-12-03T14:05:09+09:00).")
         return v
 
 
@@ -89,16 +108,25 @@ def strip_sensitive(value: Any) -> Any:
     return value
 
 
-def pseudonym(shipper_id: str) -> str:
-    """'A' → 'A사'. 가명 id(A~Z 한 글자)가 아니면 ValueError."""
+def pseudonym(shipper_id: str, alias: str | None = None) -> str:
+    """표에 적을 화주 가명. 'A' → 'A사'. 새 화주(S0003 등)는 alias(C사 등, 약칭 1~3자 + 사)를 쓴다.
+    alias를 주면 그 값을 쓴다(형식이 틀리면 ValueError). 둘 다 안 되면 ValueError."""
+    if alias:
+        if not _ALIAS.match(alias):
+            raise ValueError(f"화주 가명은 영문 대문자 1~3자 + '사'여야 합니다: {alias!r}")
+        return alias
     if not _SHIPPER_ID.match(shipper_id):
-        raise ValueError(f"화주 id는 A~Z 한 글자여야 합니다: {shipper_id!r}")
+        raise ValueError(f"새 화주({shipper_id!r})는 표시 가명(alias, 예: C사)이 필요합니다.")
     return f"{shipper_id}사"
 
 
-def default_name(shipper_id: str, valid_from: str, valid_to: str | None) -> str:
-    """기본 버전 이름: 'A사 규칙 2026-11-25 ~ 2026-12-03'(마지막 날이 없으면 '~'). JUJ가 바꿔 써도 된다."""
-    return f"{pseudonym(shipper_id)} 규칙 {valid_from} ~ {valid_to or ''}".rstrip()
+def default_name(
+    shipper_id: str, valid_from: str | None, valid_to: str | None, alias: str | None = None
+) -> str:
+    """기본 버전 이름: 'A사 규칙 2026-11-25 ~ 2026-12-03'(마지막 날이 없으면 '~', 시작일 미상이면 '시작일 미상').
+    JUJ가 바꿔 써도 된다."""
+    start = valid_from or "시작일 미상"
+    return f"{pseudonym(shipper_id, alias)} 규칙 {start} ~ {valid_to or ''}".rstrip()
 
 
 def _ready(user_token: str | None) -> str:
@@ -118,15 +146,24 @@ def _url() -> str:
     return f"{get_settings().supabase_url}/rest/v1/{TABLE}"
 
 
-def list_versions(shipper_id: str, user_token: str | None, limit: int = 100) -> list[dict]:
-    """화주의 버전 목록(최신 먼저, 묶음·규칙 본문 없이). 못 읽으면 빈 목록."""
-    if _ready(user_token):
-        return []
+def list_versions_checked(
+    shipper_id: str, user_token: str | None, limit: int = 100, alias: str | None = None
+) -> dict:
+    """화주의 버전 목록(최신 먼저, 묶음·규칙 본문 없이)과 조회 성공 여부.
+    {"ok": True, "rows": [...]} — rows가 비면 정말 기록 0건.
+    {"ok": False, "rows": [], "reason": "..."} — 설정·로그인·연결·Supabase 문제로 못 읽음."""
+    reason = _ready(user_token)
+    if reason:
+        return {"ok": False, "rows": [], "reason": reason}
+    try:
+        shipper = pseudonym(shipper_id, alias)
+    except ValueError as e:
+        return {"ok": False, "rows": [], "reason": str(e)}
     try:
         r = httpx.get(
             _url(),
             params={
-                "shipper": f"eq.{pseudonym(shipper_id)}",
+                "shipper": f"eq.{shipper}",
                 "select": LIST_FIELDS,
                 "order": "version_no.desc",
                 "limit": str(limit),
@@ -135,8 +172,23 @@ def list_versions(shipper_id: str, user_token: str | None, limit: int = 100) -> 
             timeout=30,
         )
     except httpx.HTTPError:
-        return []
-    return r.json() if r.status_code < 300 else []
+        return {"ok": False, "rows": [], "reason": "Supabase에 연결하지 못했습니다."}
+    if r.status_code in (401, 403):
+        return {
+            "ok": False,
+            "rows": [],
+            "reason": "Supabase 로그인이 만료됐거나 권한이 없습니다. 다시 로그인해 주세요.",
+        }
+    if r.status_code >= 300:
+        return {"ok": False, "rows": [], "reason": f"Supabase 조회 실패({r.status_code})"}
+    return {"ok": True, "rows": r.json()}
+
+
+def list_versions(
+    shipper_id: str, user_token: str | None, limit: int = 100, alias: str | None = None
+) -> list[dict]:
+    """화주의 버전 목록(최신 먼저, 묶음·규칙 본문 없이). 못 읽으면 빈 목록(구분이 필요하면 list_versions_checked)."""
+    return list_versions_checked(shipper_id, user_token, limit, alias)["rows"]
 
 
 def get_version(version_id: int, user_token: str | None) -> dict | None:
@@ -156,9 +208,11 @@ def get_version(version_id: int, user_token: str | None) -> dict | None:
     return rows[0] if rows else None
 
 
-def next_valid_from(shipper_id: str, user_token: str | None, fallback: str) -> str:
+def next_valid_from(
+    shipper_id: str, user_token: str | None, fallback: str, alias: str | None = None
+) -> str:
     """새 버전의 적용 시작일 기본값 = 바로 전 버전을 저장한 날(YYYY-MM-DD). 첫 버전이면 fallback."""
-    rows = list_versions(shipper_id, user_token, limit=1)
+    rows = list_versions(shipper_id, user_token, limit=1, alias=alias)
     if rows and rows[0].get("created_at"):
         return str(rows[0]["created_at"])[:10]
     return fallback
@@ -273,24 +327,33 @@ def save_version(
     shipper_id: str,
     *,
     name: str,
-    valid_from: str,
+    valid_from: str | None,
     valid_to: str | None,
     changed: list[dict[str, Any]],
     rules: dict[str, Any],
     snapshot: dict[str, Any],
     user_token: str | None,
+    started_at: str | None = None,
+    alias: str | None = None,
 ) -> dict:
     """버전 한 줄 추가.
+    started_at: 시작 시각(ISO, 시간대 포함). 주면 valid_from을 비워도 그 날짜로 채운다.
+    valid_from·started_at이 둘 다 없으면 '시작일 미상'(start_unknown)으로 올린다 — 임의 날짜를 넣지 않는다.
+    alias: 새 화주(S0003 등)의 표시 가명(C사 등). 한 글자 화주 id(A·B)는 비워도 된다.
     성공 {"ok": True, "version_no"} / 보관 {"ok": False, "queued": True, "reason"} / 실패 {"ok": False, "reason"}."""
     from app.core.masking import mask_screen  # 늦게 불러 순환 import를 피한다
 
+    if started_at and not valid_from:
+        valid_from = started_at[:10]  # 시작 시각의 (그 시간대) 날짜
     try:
-        shipper = pseudonym(shipper_id)
+        shipper = pseudonym(shipper_id, alias)
         item = RuleVersionIn(
             shipper=shipper,
             version_no=1,  # 자리표시: 실제 번호는 올릴 때 정한다
             name=name,
             valid_from=valid_from,  # type: ignore[arg-type]
+            started_at=started_at,  # type: ignore[arg-type]
+            start_unknown=not valid_from,
             valid_to=valid_to,  # type: ignore[arg-type]
             changed=changed,
             rules=rules,
