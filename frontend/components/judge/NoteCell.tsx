@@ -3,9 +3,11 @@
 // 검역이력 표(FinalEditTable)는 엑셀처럼 한 줄, 마우스를 올리면 전체. 담당: LSY
 import { useState } from "react";
 
+import { colors, font } from "@/components/ui/tokens";
 import { JUDGE } from "@/lib/text/judge";
 
 const F = JUDGE.finalEdit;
+const MAX_LINES = 3; // 접었을 때 ⚠️ 3줄까지(12/04 LSY)
 
 export function NoteCell({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
@@ -18,11 +20,14 @@ export function NoteCell({ text }: { text: string }) {
       onClick={() => setOpen((o) => !o)}
       style={{ display: "block", cursor: "pointer", whiteSpace: open ? "normal" : "nowrap", maxWidth: "100%" }}
     >
-      {parts.map((t, i) => (
+      {(open ? parts : parts.slice(0, MAX_LINES)).map((t, i) => (
         <span key={i} style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis" }}>
           {t}
         </span>
       ))}
+      {!open && parts.length > MAX_LINES && (
+        <span style={{ display: "block", color: colors.primary, fontSize: font.sm }}>{F.noteMore(parts.length - MAX_LINES)}</span>
+      )}
     </span>
   );
 }

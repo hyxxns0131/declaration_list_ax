@@ -164,6 +164,7 @@ export const JUDGE = {
     noteOpen: "눌러서 비고 전체 보기",
     resizeCol: "끌어서 칸 너비 바꾸기 · 두 번 누르면 원래대로",
     noteClose: "눌러서 접기",
+    noteMore: (n: number) => `+${n}개 더 보기`,
     checkEmpty: "확인 필요", // 문제 칸이 비었을 때(12/04)
     title: "최종 확인",
     sub: "검역이력 행 전체입니다. 고친 값은 담당자 확정 값으로 저장되고, 몇 초 뒤 결과물 드라이브의 검역이력 시트에 자동 반영됩니다.",
