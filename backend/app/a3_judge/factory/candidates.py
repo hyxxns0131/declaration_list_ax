@@ -10,7 +10,7 @@
 import json
 import os
 
-from app.a3_judge.factory.name_match import name_variants, same_company
+from app.a3_judge.factory.name_match import core_name, name_variants, same_company
 from app.core.config import REPO_ROOT
 from app.core.mfds import MfdsError, factories
 
@@ -40,6 +40,22 @@ def _registered(company: str) -> list[dict]:
     ]
 
 
+def _site_names(company: str) -> list[str]:
+    """크롤링으로 넣어 볼 이름들: 서류 그대로 → 회사 형태 바꾼 이름 → 띄어쓰기 다르게(12/04 LSY:
+    사이트 등록 이름과 띄어쓰기가 달라 못 찾는 일). 같은 이름은 한 번만."""
+    base = [company, *name_variants(company)]
+    core = core_name(company)
+    spaced = []
+    if core:
+        tight = core.replace(" ", "")
+        spaced = [tight, f"{tight} CO.,LTD.", f"{tight}CO.,LTD.", f"{core}CO.,LTD."]
+    out: list[str] = []
+    for n in base + spaced:
+        if n and n not in out:
+            out.append(n)
+    return out
+
+
 _SITE_CACHE: dict[str, list[dict]] = {}
 
 
@@ -54,7 +70,7 @@ def _site(company: str) -> list[dict]:
     from app.a2_registry.factory_codes.service import search_site
 
     found: list[dict] = []
-    for v in [company, *name_variants(company)]:
+    for v in _site_names(company):
         found = [
             f for f in search_site(v) if f.get("code") and same_company(f.get("name", ""), company)
         ]
