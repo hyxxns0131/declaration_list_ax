@@ -135,3 +135,27 @@ def update_registered_on(
         }
     )
     return model
+
+
+def refresh_from_mfds(lookup=None, today: date | None = None) -> dict:
+    """등록일이 빈 코드만 수입식품정보마루에서 등록(승인)일을 가져온다(google-test 전용, LSY 12/04).
+    담당자가 넣은 등록일은 덮지 않는다. 사이트 만료일이 계산값과 다르면 note에 남긴다."""
+    from app.a2_registry.factory_codes import mfds_bssh
+
+    lookup = lookup or mfds_bssh.lookup
+    sync()
+    filled, failed = [], []
+    for row in store.list_factories():
+        if row.get("registered_on"):
+            continue
+        got = lookup(row["code"])
+        if not got.get("registered_on"):
+            failed.append(row["code"])
+            continue
+        update_registered_on(row["code"], got["registered_on"], today)
+        new = store.get_factory(row["code"]) or row
+        new["name"] = new.get("name") or got.get("name", "")
+        new["source"] = "식약처 조회(수입식품정보마루)"
+        store.save_factory(new)
+        filled.append(row["code"])
+    return {"filled": filled, "failed": failed}

@@ -54,6 +54,10 @@ export const patchFactory = (code: string, registeredOn: string | null) =>
     body: JSON.stringify({ registered_on: registeredOn }),
   });
 
+/** 등록일 빈 해외제조업소 코드를 수입식품정보마루에서 채우기(google-test 전용, 12/04) */
+export const refreshFactories = () =>
+  api<{ filled: string[]; failed: string[] }>(`/registry/factories/refresh`, { method: "POST" });
+
 export const sendAlerts = (shipperId: string) =>
   api<SendOut>(`/registry/alerts/send${qs({ shipper_id: shipperId })}`, { method: "POST" });
 
