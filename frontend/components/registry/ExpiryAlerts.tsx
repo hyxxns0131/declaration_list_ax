@@ -2,7 +2,6 @@
 // 만료 임박 + 알림 메일 (DESIGN 6장): 3개월·1개월 전, 실적·해외제조업소 코드, 같은 대상·같은 단계 1번만. 담당: YHS
 import { useCallback, useEffect, useState } from "react";
 
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { ErrorLine, Notice } from "@/components/ui/StateBox";
@@ -69,27 +68,59 @@ export function ExpiryAlerts({ shipperId, reloadKey }: { shipperId: string; relo
       {error !== null && <ErrorLine error={error} onRetry={load} />}
       {data && data.items.length === 0 && <p style={{ color: colors.muted }}>{A.none}</p>}
       {data && data.items.length > 0 && (
-        <ul style={{ fontSize: font.md, paddingLeft: space.lg }}>
-          {data.items.map((a) => (
-            <li key={`${a.kind}:${a.record_no}`} style={{ marginBottom: space.xs }}>
-              <Badge tone={a.stage <= 30 ? "mismatch" : "edited"}>{A.days(a.days_left)}</Badge>{" "}
-              <Badge tone={a.kind === "factory_code" ? "info" : "neutral"}>{A.kind[a.kind] ?? a.kind}</Badge>{" "}
-              {a.kind === "factory_code" ? a.factory : `${a.record_no} · ${a.factory} · ${a.materials.join(", ")}`} · 만료{" "}
-              {fmtDate(a.expires_on)}
-              {a.sent && (
-                <span style={{ color: colors.ok, fontSize: font.sm }}>
-                  {" "}
-                  ✓ {A.already}
-                </span>
-              )}
-              <div style={{ color: colors.muted, fontSize: font.sm }}>
-                {a.kind === "factory_code"
-                  ? A.renew
-                  : `이 실적을 쓰는 모델: ${a.models.join(", ") || "-"} → ${A.alt(a.alternative)}`}
+        // 12/04 시안: 정밀검사 실적 / 해외제조업소 두 카드. 카드마다 만료 가까운 순. 화면이 좁으면 위아래로
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: space.md, marginTop: space.md }}>
+          {(["record", "factory_code"] as const).map((kind) => {
+            const items = data.items.filter((a) => a.kind === kind).sort((x, y) => x.days_left - y.days_left);
+            return (
+              <div key={kind} style={{ background: colors.bg, border: `1px solid ${colors.border}`, borderRadius: 12, overflow: "hidden" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.sm}px ${space.md}px`, borderBottom: `1px solid ${colors.border}` }}>
+                  <span aria-hidden style={{ fontSize: 22 }}>{kind === "record" ? "📋" : "🏭"}</span>
+                  <strong style={{ fontSize: font.lg }}>{A.cardTitle[kind]}</strong>
+                  <span style={{ color: colors.muted }}>({items.length})</span>
+                </div>
+                {items.length === 0 && <p style={{ color: colors.muted, padding: space.md, margin: 0 }}>{A.cardNone}</p>}
+                {items.map((a, i) => {
+                  const soon = a.days_left <= 30;
+                  return (
+                    <div
+                      key={`${a.kind}:${a.record_no}`}
+                      style={{ padding: `${space.sm}px ${space.md}px`, borderTop: i ? `1px solid ${colors.border}` : undefined }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+                        <span
+                          title={soon ? A.band1Full : A.band3Full}
+                          style={{
+                            background: soon ? colors.mismatchSoft : colors.pillWarnSoft,
+                            color: soon ? colors.mismatch : colors.edited,
+                            borderRadius: 8,
+                            padding: "2px 10px",
+                            fontWeight: 700,
+                            fontSize: font.sm,
+                          }}
+                        >
+                          {soon ? A.band1 : A.band3} · {A.days(a.days_left)}
+                        </span>
+                        <span style={{ marginLeft: "auto", fontSize: font.sm, color: a.sent ? colors.ok : colors.muted }}>
+                          {a.sent ? `✓ ${A.stageSent(a.stage)}` : A.notSent}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: font.lg, fontWeight: 700, marginTop: 4 }}>
+                        {a.kind === "factory_code" ? a.factory : a.record_no}
+                      </div>
+                      <div>{A.expires(fmtDate(a.expires_on))}</div>
+                      <div style={{ color: colors.muted, fontSize: font.sm }}>
+                        {a.kind === "factory_code"
+                          ? A.renew
+                          : `${a.factory}${a.materials.length ? ` · ${a.materials.join(", ")}` : ""} · ${A.modelsInUse(a.models.length)} · ${A.alt(a.alternative)}`}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
-            </li>
-          ))}
-        </ul>
+            );
+          })}
+        </div>
       )}
       {preview && (
         <Modal
