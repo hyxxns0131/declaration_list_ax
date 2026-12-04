@@ -7,11 +7,12 @@ import { colors, font } from "@/components/ui/tokens";
 import { JUDGE } from "@/lib/text/judge";
 
 const F = JUDGE.finalEdit;
-const MAX_LINES = 3; // 접었을 때 ⚠️ 3줄까지(12/04 LSY)
+const MAX_LINES = 3; // 접었을 때 모두 3줄 안: ⚠️ 3개까지는 그대로, 넘으면 2줄 + '+N개 더 보기'(12/04 LSY)
 
 export function NoteCell({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
   const parts = text.split(/(?=⚠)/).map((t) => t.trim()).filter(Boolean);
+  const keep = parts.length > MAX_LINES ? MAX_LINES - 1 : parts.length;
   return (
     <span
       role="button"
@@ -20,13 +21,13 @@ export function NoteCell({ text }: { text: string }) {
       onClick={() => setOpen((o) => !o)}
       style={{ display: "block", cursor: "pointer", whiteSpace: open ? "normal" : "nowrap", maxWidth: "100%" }}
     >
-      {(open ? parts : parts.slice(0, MAX_LINES)).map((t, i) => (
+      {(open ? parts : parts.slice(0, keep)).map((t, i) => (
         <span key={i} style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis" }}>
           {t}
         </span>
       ))}
-      {!open && parts.length > MAX_LINES && (
-        <span style={{ display: "block", color: colors.primary, fontSize: font.sm }}>{F.noteMore(parts.length - MAX_LINES)}</span>
+      {!open && parts.length > keep && (
+        <span style={{ display: "block", color: colors.primary, fontSize: font.sm }}>{F.noteMore(parts.length - keep)}</span>
       )}
     </span>
   );
