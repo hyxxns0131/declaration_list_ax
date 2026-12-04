@@ -74,7 +74,7 @@ def test_factory_by_form_labels_with_ocr_errors():
 def test_fix_factory_code():
     from app.a2_registry.drive_import.shipping_decl import fix_factory_code
 
-    assert fix_factory_code("7H1234S6789") == ""  # 7은 영문으로 못 고침
+    assert fix_factory_code("7H1234S6789") == "??123456789"  # 앞 2자를 못 고치면 뒤 9자리만
     assert fix_factory_code("CN 1234S6789") == "CN123456789"
     assert fix_factory_code("123-45-67890") == ""
 
@@ -88,3 +88,14 @@ def test_factory_code_on_later_line_and_skip_business_no():
         "해외제조업소", "등록번호", "회사명", "CN 12345678 9", "COMPANY B", "주소 1 SAMPLE ROAD",
     ])
     assert [g["code"] for g in got] == ["CN123456789"]
+
+
+def test_partial_code_when_letters_read_as_digits():
+    """12/04 진단: OCR이 앞 영문 2자를 숫자로 읽음 → '??'+9자리, 탭 2에 뒤 9자리가 같은 코드가 하나면 그것. 가상 값."""
+    from app.a2_registry.drive_import.shipping_decl import fix_factory_code, resolve_partial
+
+    part = fix_factory_code("74123456789")
+    assert part == "??123456789"
+    assert resolve_partial(part, {"TH123456789", "CN000000001"}) == "TH123456789"
+    assert resolve_partial(part, {"TH123456789", "VN123456789"}) == ""  # 여럿이면 안 고름
+    assert resolve_partial(part, set()) == ""

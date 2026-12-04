@@ -74,7 +74,28 @@ def fix_factory_code(token: str) -> str:
     if len(t) != 11:
         return ""
     t = t[:2].translate(TO_LETTER) + t[2:].translate(TO_DIGIT)
-    return t if re.fullmatch(r"[A-Z]{2}\d{9}", t) else ""
+    if re.fullmatch(r"[A-Z]{2}\d{9}", t):
+        return t
+    # 앞 영문 2자를 OCR이 다른 숫자로 읽음(12/04 진단: '등록번호 99999999999') → 뒤 9자리만 믿고 '??'로 남긴다.
+    # 탭 2에 등록된 코드 중 뒤 9자리가 같은 것이 하나면 그것으로 바꾼다(resolve_partial).
+    return "??" + t[2:] if re.fullmatch(r"\d{9}", t[2:]) else ""
+
+
+def resolve_partial(code: str, known: set[str]) -> str:
+    """'??'+숫자 9자리 → 탭 2에 아는 코드 중 뒤 9자리가 같은 유일한 코드. 없거나 여럿이면 ''."""
+    if not code.startswith("??"):
+        return code
+    hits = {k for k in known if len(k) == 11 and k[2:] == code[2:]}
+    return hits.pop() if len(hits) == 1 else ""
+
+
+def _known_codes() -> set[str]:
+    from app.core.storage import work_db_more as store
+
+    out = {str(f.get("code", "")).upper() for f in store.list_factories()}
+    out |= {str(p.get("maker_code", "")).upper() for p in store.list_products()}
+    out |= {str(r.factory_code or "").upper() for r, _ in store.list_records()}
+    return {c for c in out if c}
 
 
 def _after(line: str, label: str) -> str:
@@ -226,6 +247,7 @@ def import_item_codes(shipper_id: str, force: bool = False) -> dict:
     ]
     read = 0
     facs = decl_factories()
+    known = _known_codes()
     for x in files:
         if not force and x.get("id") in done:
             continue
@@ -246,10 +268,18 @@ def import_item_codes(shipper_id: str, force: bool = False) -> dict:
         if len(addrs) == 1:
             for code in parse_lines(lines):
                 table[code]["factory_address"] = addrs[0]
+        found = []
         for fac in parse_factories(lines):
-            cur = facs.setdefault(fac["code"], {"name": "", "address": "", "shipper": shipper_id})
+            code = resolve_partial(fac["code"], known)
+            if not code:
+                continue  # 앞 2자를 못 읽고 탭 2에도 없는 번호는 넣지 않는다(확인 필요)
+            found.append(code)
+            cur = facs.setdefault(code, {"name": "", "address": "", "shipper": shipper_id})
             cur["name"] = cur["name"] or fac["name"]
             cur["address"] = cur["address"] or fac["address"]
+        if len(set(found)) == 1:  # 신고서에 공장이 하나면 그 품목코드들에 업소코드도 붙인다(탭 4 실적 고르기용)
+            for code in parse_lines(lines):
+                table[code]["factory_code"] = found[0]
     _path().parent.mkdir(parents=True, exist_ok=True)
     _path().write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     _fpath().write_text(json.dumps(facs, ensure_ascii=False, indent=1), encoding="utf-8")

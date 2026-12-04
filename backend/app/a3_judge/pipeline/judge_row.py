@@ -613,6 +613,8 @@ def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address
         _record_from_history(row, past, ctx)
         return detail
     _, code = split_maker(row.text(C_MAKER))
+    if not code:  # 선적서류 수입신고서 등록번호(12/04, 품목코드 표에 붙은 값)
+        code = str(ctx.item_codes.get(re.sub(r"\s", "", row.model or ""), {}).get("factory_code") or "")
     detail["factory"] = {"code": code, "basis": _maker_basis(row, address)}
     mats = material_list(row.text(C_MATERIAL))
     name_ko = row.text(C_NAME_KO)
