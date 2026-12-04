@@ -119,6 +119,19 @@ def _save_photo_models(shipper_id: str, models: set[str]) -> None:
     _photo_path().write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def _photo_names(path: tuple[str, ...]) -> set[str]:
+    """사진 파일 위 폴더 이름들 → 비교 키. 실적 폴더·12자리 숫자가 든 폴더는 실적번호로."""
+    out: set[str] = set()
+    for n in path:
+        rec = record_folder(n)
+        if rec:
+            out.add(rec[0])
+            continue
+        out.add(n.strip().upper())
+        out.update(re.findall(r"(?<!\d)\d{12}(?!\d)", n))
+    return out
+
+
 def _walk(
     folder_id: str,
     h: dict[str, str],
@@ -139,11 +152,18 @@ def _walk(
             if depth < MAX_DEPTH:
                 out += _walk(k["id"], h, depth + 1, name, found, photos, (*path, name))
         elif photos is not None and path and _is_photo(name):
-            # 위 폴더 이름 모두(연도·월 폴더가 끼어도 모델 폴더가 들어가게). 정밀 실적 폴더는 뺌
-            photos.update(n.strip().upper() for n in path if not record_folder(n))
+            # 위 폴더 이름 모두(연도·월 폴더가 끼어도 모델 폴더가 들어가게). 실적 폴더는 실적번호만
+            # (12/04 LSY: B사는 '현품 사진 및 라벨/<실적번호 폴더>/<영문 제품명>.pdf·png·xlsx')
+            photos.update(_photo_names(path))
             continue
         if k.get("mimeType") != drive.FOLDER_MIME and _kind(name):
-            out.append({**k, "_folder": folder_id, "_folder_name": "" if record_folder(parent_name) else parent_name})
+            out.append(
+                {
+                    **k,
+                    "_folder": folder_id,
+                    "_folder_name": "" if record_folder(parent_name) else parent_name,
+                }
+            )
     return out
 
 

@@ -388,3 +388,14 @@ def test_one_row_per_model_and_rule_guess():
     )
     got = _guess(rows, [rec])[0]
     assert got["guess"].startswith("202200000009")
+
+
+def test_photo_names_keep_record_number():
+    """B사: 사진 폴더가 실적번호별이면 실적번호를 남긴다(12/04)."""
+    from app.a2_registry.drive_import.service import _photo_names
+
+    assert "202400000011" in _photo_names(("현품 사진 및 라벨", "202400000011"))
+    assert "202400000012" in _photo_names(
+        ("현품 사진 및 라벨", "정밀 실적 202400000012 (2024.05.01)")
+    )
+    assert "XYZ-1" in _photo_names(("현품 사진 및 라벨", "XYZ-1"))
