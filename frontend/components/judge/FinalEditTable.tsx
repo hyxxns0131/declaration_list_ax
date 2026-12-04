@@ -62,29 +62,8 @@ const tdBase = {
 
 type Pos = { r: number; c: number };
 
-const NOTE_COL = "비고";
+const NOTE_COL = "비고"; // 마우스 올림 글자만 ⚠️마다 줄바꿈(칸은 한 줄)
 const WIDTH_KEY = "lsy.finalEdit.colWidths";
-/** 비고: ⚠️ 하나에 한 줄(12/04 LSY). 누르면 전체 글자 펼침/접기 — 검역이력(드라이브 시트)에는 줄바꿈 안 함 */
-function NoteCell({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  const parts = text.split(/(?=⚠)/).map((t) => t.trim()).filter(Boolean);
-  return (
-    <span
-      role="button"
-      tabIndex={-1}
-      title={open ? F.noteClose : F.noteOpen}
-      onClick={() => setOpen((o) => !o)}
-      // 펼치면 칸을 넓혀 읽기 쉽게(12/04 LSY), 접으면 다른 칸과 같은 너비
-      style={{ display: "block", cursor: "pointer", whiteSpace: open ? "normal" : "nowrap", width: open ? 440 : undefined, maxWidth: open ? 440 : 260 }}
-    >
-      {parts.map((t, i) => (
-        <span key={i} style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis" }}>
-          {t}
-        </span>
-      ))}
-    </span>
-  );
-}
 type Line = { row: HistoryRow; group: string; newGroup: boolean; vals: string[]; declId: string; declRows: string[]; matColor?: string; diff?: string };
 
 function toValue(column: string, text: string): CellValue {
@@ -164,12 +143,13 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
               onDown(r, c, e.shiftKey);
             }}
             onDoubleClick={() => onStart(r, c)}
-            title={c === 0 ? undefined : [v, manual ? F.manual : "", check && field?.memo ? field.memo : ""].filter(Boolean).join(" · ")}
+            // 검역이력은 엑셀처럼 한 줄(12/04 LSY). 마우스를 올리면 전체 — 비고는 ⚠️마다 줄을 나눠 보임
+            title={c === 0 ? undefined : [columns[c - 1] === NOTE_COL ? String(v ?? "").replace(/\s*(?=⚠)/g, "\n").trim() : v, manual ? F.manual : "", check && field?.memo ? field.memo : ""].filter(Boolean).join(" · ")}
             style={{
               ...tdBase,
               // 칸 너비: 머리글에서 끌어 바꾼 값(표의 CSS 변수 --w{c}, 12/04 LSY). 없으면 기본(최대 260)
               width: `var(--w${c}, auto)`,
-              maxWidth: columns[c - 1] === NOTE_COL && String(v ?? "").includes("⚠") ? `var(--w${c}, none)` : `var(--w${c}, 260px)`, // 비고는 펼칠 때 넓어지게(NoteCell이 너비를 정함)
+              maxWidth: `var(--w${c}, 260px)`,
               ...stickyCol(c, check ? colors.needCheckSoft : lock ? colors.bgSubtle : colors.bg),
               cursor: canEdit ? "cell" : "default",
               // 문제 칸(12/04): 빨간 굵은 글자로만 표시(LSY: 색·표시 중 하나만). 빈 칸은 '확인 필요'
@@ -231,8 +211,6 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                   {line.diff ?? ""}
                 </span>
               </span>
-            ) : columns[c - 1] === NOTE_COL && String(v ?? "").includes("⚠") ? (
-              <NoteCell text={String(v)} />
             ) : check ? (
               <span>{String(v ?? "").trim() ? v : F.checkEmpty}</span>
             ) : (
