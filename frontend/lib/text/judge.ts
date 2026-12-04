@@ -16,6 +16,12 @@ export const JUDGE = {
     part: "부분품",
     noRecord: "실적 없음",
     flaggedRows: (n: number) => `확인할 행 ${n}개`,
+    // 회의 피드백 12/04: 신고건 줄만 보고 '무엇이 들어 있고 왜 나뉘었는지' 알게
+    groupWhy: (vessel: string, factory: string, material: string, color: string) =>
+      [`모선 ${vessel || "미정"}`, `제조업소 ${factory || "미정"}`, `재질 ${material || "미정"}`, color && `색상 ${color}`]
+        .filter(Boolean)
+        .join(" · "),
+    groupProducts: (names: string[], more: number) => `제품: ${names.join(", ")}${more > 0 ? ` 외 ${more}개` : ""}`,
     openDetail: "재질·제조업소·실적 근거 보기",
     editCell: "근거",
     sameAsDecl: "신고건 묶음 값과 같음(흐리게). 다를 때만 진하게 보입니다",

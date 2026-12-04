@@ -203,7 +203,16 @@ export default function JudgePage() {
                         </span>
                       )}
                     </td>
-                    <td colSpan={6} style={{ padding: space.xs }}>
+                    <td colSpan={6} style={{ padding: space.xs, fontSize: font.sm }}>
+                      <span style={{ marginRight: space.sm }}>
+                        {P.groupWhy(d.key.vessel_key.replace(/^모선명:/, ""), d.key.factory_code, d.key.material, d.key.color ?? "")}
+                      </span>
+                      <span style={{ color: colors.muted, marginRight: space.sm }}>
+                        {(() => {
+                          const names = productNames(d.row_ids.map((id) => byId.get(id)).filter((r): r is HistoryRow => !!r));
+                          return names.length ? P.groupProducts(names.slice(0, 3), names.length - 3) : null;
+                        })()}
+                      </span>
                       {d.warnings.map((w) => (
                         <Badge key={w} tone="mismatch" title={w}>
                           ⚠ {w.replace(/^\?\s*/, "")}
@@ -254,4 +263,17 @@ export default function JudgePage() {
       )}
     </div>
   );
+}
+
+
+/** 신고건 안 제품 이름(겹치지 않게): 영문 제품명 → 한글 제품명 → 모델. 숫자뿐인 품목코드는 이름이 없을 때만(12/04) */
+function productNames(rows: HistoryRow[]): string[] {
+  const out: string[] = [];
+  for (const r of rows) {
+    const en = String(shown(r.cells["영문 제품명"]) ?? "").trim();
+    const ko = String(shown(r.cells["한글 제품명(모델넘버)"]) ?? "").trim();
+    const name = [en, ko, r.model].find((v) => v && !/^\d+$/.test(v)) ?? r.model;
+    if (name && !out.includes(name)) out.push(name);
+  }
+  return out;
 }
