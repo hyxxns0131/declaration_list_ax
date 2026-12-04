@@ -13,7 +13,7 @@
 from datetime import datetime
 
 from app.a3_judge.history_sheet.service import build_values
-from app.a3_judge.item_sheet.alias_mask import alias_values
+from app.a3_judge.item_sheet.alias_mask import alias_values, shipper_label
 from app.a3_judge.item_sheet.build import FORM_HEADERS, build_item_sheet
 from app.core.schema.declaration import Declaration
 from app.core.schema.history import HistoryRow
@@ -42,7 +42,8 @@ def build_snapshot(
         )
     return {
         "snapshot_version": SNAPSHOT_VERSION,
-        "shipper": f"{shipper_id}사",
+        "shipper": shipper_label(shipper_id),  # 표시 가명(새 화주도 'C사' 등, 12/03 JUJ 요청)
+        "shipper_id": shipper_id,  # 내부 화주 id(가명과 구분)
         "at": at,
         "counts": {"rows": len(rows), "declarations": len(decls)},
         "history": {"columns": history[1], "rows": alias_values(history[2:])},

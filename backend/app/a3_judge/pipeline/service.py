@@ -70,7 +70,9 @@ def judge_rows(
     owners = {r.shipper_id for r in targets if r.shipper_id}
     if len(owners) <= 1:
         sid = next(iter(owners), shipper_id) or shipper_id
-        ctx = build_context(sid, history, targets, today, settings if sid == shipper_id else None, extra_docs)
+        ctx = build_context(
+            sid, history, targets, today, settings if sid == shipper_id else None, extra_docs
+        )
         return _judge_rows(targets, ctx)
     done: dict[str, HistoryRow] = {}
     for sid in sorted(owners):

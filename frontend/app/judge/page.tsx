@@ -14,7 +14,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, PageHeader } from "@/components/ui/Card";
 import { ShipperSelect } from "@/components/ui/ShipperSelect";
-import { EmptyState, ErrorLine, Skeleton } from "@/components/ui/StateBox";
+import { EmptyState, ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { shippers as getShippers } from "@/lib/api/core";
 import { getColumns, getHistory } from "@/lib/api/history";
@@ -113,6 +113,8 @@ export default function JudgePage() {
   // 신고건 요약표도 엑셀처럼(칸 고르기·이동·Ctrl+C 복사). 펼친 행 표는 따로 동작(12/01)
   const keyText = (d: Declaration) => [d.key.vessel_key, d.key.factory_code, d.key.material, d.key.color, ...d.record_nos].join(" ");
   const all = (decls ?? []).map((d, i) => ({ d, n: i + 1 }));
+  // 재질이 없어 한 행씩 따로 둔 신고건 수 — 탭 2 등록 자료가 없으면 전부 여기에 걸린다(12/04)
+  const noMaterial = (decls ?? []).filter((d) => d.warnings.some((w) => w.startsWith("재질이 정해지지 않아"))).length;
   const filterCols = useMemo(() => Object.keys(rows[0]?.cells ?? {}).filter((c) => c !== "비고"), [rows]);
   // 신고건은 그 안의 행 하나라도 거르기를 통과하면 보인다. '확인할 것만'은 신고건 경고(반입일 없음 등)도 포함
   const vis = all.filter(({ d }) => {
@@ -166,6 +168,7 @@ export default function JudgePage() {
       {!shipperId && <EmptyState text={T.pickShipper} />}
       {shipperId && decls === null && error === null && <Skeleton lines={4} />}
       {decls && decls.length === 0 && <EmptyState text={P.empty} />}
+      {noMaterial > 0 && decls && <Notice tone="warn">{P.noMaterial(noMaterial, decls.length)}</Notice>}
 
       {decls && decls.length > 0 && (
         <Card>

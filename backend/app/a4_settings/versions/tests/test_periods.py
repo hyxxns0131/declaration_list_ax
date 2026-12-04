@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.a4_settings.engine import service as engine
-from app.a4_settings.engine.service import RULES_DIR, get_rules
+from app.a4_settings.engine.service import RULES_DIR, current_rules_since, get_rules
 from app.a4_settings.shippers import overrides
 from app.a4_settings.shippers import service as shippers
 from app.a4_settings.versions import held
@@ -153,17 +153,18 @@ def test_past_records_not_changed_by_later_changes(rules):
 # --- 새 규칙 기간의 행에는 새 규칙 ---
 def test_new_rows_follow_new_rules(rules):
     _change(rules, {"max_rows_per_declaration": 1})
-    work_db.save_rows([_row("n1", "M-1"), _row("n2", "M-2")])  # 변경 뒤 새로 생긴 행
+    now = current_rules_since(
+        "A"
+    )  # 새 행은 build_rows가 지금 기간을 적는다(KHS 12/04) — 여기서는 직접
+    work_db.save_rows(
+        [r.model_copy(update={"rule_since": now}) for r in (_row("n1", "M-1"), _row("n2", "M-2"))]
+    )  # 변경 뒤 새로 생긴 행
     _group_now()
     decl_of = {r.row_id: r.declaration_id for r in work_db.list_rows("A")}
     assert decl_of["n1"] and decl_of["n2"] and decl_of["n1"] != decl_of["n2"]  # 최대 1행 규칙 적용
 
 
-# --- KHS·LSY 경로: 아직 과거 행에 새 규칙을 적용한다(변경 요청, 문서 참고) ---
-@pytest.mark.xfail(
-    strict=True,
-    reason="a3_judge/grouping/service.recompute(LSY)가 규칙 기간을 모르고 전체 행을 새 규칙으로 다시 묶는다",
-)
+# --- KHS·LSY 경로: 묶음은 반영됨(LSY #45 + KHS rule_since 12/04). 재판단(rejudge)은 아직 KHS 변경 요청 ---
 def test_regroup_after_change_keeps_old_declarations(rules):
     work_db.save_rows([_row("r1", "M-1"), _row("r2", "M-2"), _row("r3", "M-3")])
     _group_now()
@@ -175,18 +176,15 @@ def test_regroup_after_change_keeps_old_declarations(rules):
     assert after == before
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="행 칸 rule_since가 없어(core/schema/history.py, KHS) 기간이 다른 행을 구분하지 못해 한 신고건으로 묶는다",
-)
 def test_rows_of_different_periods_not_in_one_declaration(rules):
     work_db.save_rows([_row("old1", "M-1")])
     _group_now()
     _change(rules, {"color_check": not get_rules("A", rules).model_dump()["color_check"]})
-    work_db.save_rows([_row("new1", "M-2")])  # 변경 뒤 같은 모선·제조업소·재질
+    new1 = _row("new1", "M-2").model_copy(update={"rule_since": current_rules_since("A")})
+    work_db.save_rows([new1])  # 변경 뒤 같은 모선·제조업소·재질
     _group_now()
     d = {r.row_id: r.declaration_id for r in work_db.list_rows("A")}
-    assert d["old1"] != d["new1"]
+    assert d["new1"] and d["old1"] != d["new1"]  # 새 행은 묶이되, 이전 기간 행과는 따로
 
 
 @pytest.mark.xfail(

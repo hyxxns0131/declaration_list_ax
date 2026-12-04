@@ -18,7 +18,12 @@ DOC = "No.8 Demo East Road, Alpha Town"  # 서류 주소는 CN1과 같음 → �
 
 def _ctx() -> JudgeContext:
     co = ParsedDocument(
-        doc_id="co1", shipper_id="T", folder_id="f", doc_type="CO", manufacturer_name="DEMO", manufacturer_address=DOC
+        doc_id="co1",
+        shipper_id="T",
+        folder_id="f",
+        doc_type="CO",
+        manufacturer_name="DEMO",
+        manufacturer_address=DOC,
     )
     return JudgeContext(
         settings=merge_rules({"required_docs": ["CI"]}, {}, "T"),

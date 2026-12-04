@@ -4,7 +4,15 @@ from app.a3_judge.rule_check.photo_rule import check_photo, color_targets, is_co
 
 
 def _run(**kw):
-    base = dict(mode="reuse", has_photo=False, color_required=False, color_products="", model="RC-100", name_ko="전기밥솥(RC-100)", name_en="RICE COOKER")
+    base = dict(
+        mode="reuse",
+        has_photo=False,
+        color_required=False,
+        color_products="",
+        model="RC-100",
+        name_ko="전기밥솥(RC-100)",
+        name_en="RICE COOKER",
+    )
     base.update(kw)
     return check_photo(**base)
 

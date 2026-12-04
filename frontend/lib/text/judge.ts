@@ -6,6 +6,8 @@ export const JUDGE = {
     sub: "동일 모선·제조업소·재질로 묶은 신고건입니다. 묶음을 펼쳐 행별 재질·실적·제조사를 봅니다.",
     rejudged: (n: number) => `기업 설정으로 ${n}행을 다시 판단했습니다 (확정 값 유지)`,
     empty: "신고건이 없습니다. 탭 3(검역 리스트)에서 서류를 올리면 묶음이 만들어집니다.",
+    noMaterial: (n: number, total: number) =>
+      `재질이 비어 따로 둔 신고건 ${n}건 (전체 ${total}건). 재질은 이력 → 수입신고필증 → 시험성적서 순서로 찾습니다. 탭 2(서류 등록)에 수입신고필증·시험성적서를 등록하거나 재질을 직접 입력하면 다시 묶입니다.`,
     group: (i: number) => `신고건 ${i}`,
     cols: { vessel: "모선", factory: "제조업소", material: "재질", records: "실적", rows: "행 수", warnings: "경고" },
     rowCols: {
