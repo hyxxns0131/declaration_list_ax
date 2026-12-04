@@ -4,6 +4,7 @@ import type { HistoryRow } from "@/lib/types/history";
 import { shown } from "@/lib/format";
 
 export const GROUP_COL = "구분(같은 신고건 안 차이)";
+export const SAME = "모든 칸 같음(중복 행인지 확인)";
 const MODEL = "모델";
 const RECORD = "실적접수번호 (승인일)";
 const DIFF_COLS = [MODEL, "영문 제품명", "색상", "한글 제품명(모델넘버)", "재질 구분 (깊이·용량·용도)", RECORD, "B/L Number"];
@@ -14,14 +15,19 @@ function val(r: HistoryRow, c: string): string {
 }
 
 /** 행 id → '칸: 값'. 행이 2개 이상이고 값이 갈리는 첫 칸. 숫자뿐인 모델(품목코드)은 맨 뒤로. */
-export function groupLabels(rows: HistoryRow[]): Map<string, string> {
+export function groupLabels(rows: HistoryRow[], extra: string[] = []): Map<string, string> {
   const out = new Map<string, string>();
   if (rows.length < 2) return out;
-  const vals = new Map(DIFF_COLS.map((c) => [c, rows.map((r) => val(r, c))]));
+  // 12/04: 주요 칸이 다 같으면 나머지 칸(입수·카톤·가격 등, 화면 칸 순서)에서 다른 첫 칸. 그래도 같으면 '같은 값'
+  const cols = [...DIFF_COLS, ...extra.filter((c) => !DIFF_COLS.includes(c) && c !== "비고")];
+  const vals = new Map(cols.map((c) => [c, rows.map((r) => val(r, c))]));
   const numeric = (vals.get(MODEL) ?? []).every((v) => !v || /^\d+$/.test(v));
-  const order = numeric ? [...DIFF_COLS.filter((c) => c !== MODEL), MODEL] : DIFF_COLS;
+  const order = numeric ? [...cols.filter((c) => c !== MODEL), MODEL] : cols;
   const pick = order.find((c) => new Set(vals.get(c)).size > 1);
-  if (!pick) return out;
+  if (!pick) {
+    rows.forEach((r) => out.set(r.row_id, SAME));
+    return out;
+  }
   rows.forEach((r, i) => out.set(r.row_id, `${pick}: ${vals.get(pick)?.[i] || "(빈 칸)"}`));
   return out;
 }

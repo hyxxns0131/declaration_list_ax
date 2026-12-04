@@ -103,7 +103,12 @@ def _diff_value(r: HistoryRow, col: str) -> str:
     return (r.model or "").strip() if col == _MODEL else _text(r, col).strip()
 
 
-def group_labels(rows: list[HistoryRow], decl_order: list[list[str]]) -> dict[str, str]:
+SAME_LABEL = "모든 칸 같음(중복 행인지 확인)"
+
+
+def group_labels(
+    rows: list[HistoryRow], decl_order: list[list[str]], extra: list[str] | None = None
+) -> dict[str, str]:
     """행 id → '칸 이름: 값'(순수 함수). 신고건에 행이 2개 이상일 때만, 값이 갈리는 첫 칸으로.
     숫자뿐인 모델(품목코드)은 사람이 읽기 어려워 이름·색상이 갈리지 않을 때만 쓴다."""
     by_id = {r.row_id: r for r in rows}
@@ -112,7 +117,9 @@ def group_labels(rows: list[HistoryRow], decl_order: list[list[str]]) -> dict[st
         part = [by_id[i] for i in order if i in by_id]
         if len(part) < 2:
             continue
-        cols = _diff_cols(COLOR_COLUMN)
+        base = _diff_cols(COLOR_COLUMN)
+        # 12/04: 주요 칸이 다 같으면 나머지 칸(입수·카톤 등)에서, 그래도 같으면 '모든 칸 같음'
+        cols = base + [c for c in (extra or []) if c not in base and c != "비고"]
         vals = {c: [_diff_value(r, c) for r in part] for c in cols}
         numeric_model = all(v.isdigit() for v in vals[_MODEL] if v)
         order_cols = [c for c in cols if not (c == _MODEL and numeric_model)] + (
@@ -120,6 +127,7 @@ def group_labels(rows: list[HistoryRow], decl_order: list[list[str]]) -> dict[st
         )
         pick = next((c for c in order_cols if len(set(vals[c])) > 1), None)
         if not pick:
+            out.update({r.row_id: SAME_LABEL for r in part})
             continue
         for r, v in zip(part, vals[pick], strict=True):
             out[r.row_id] = f"{pick}: {v or '(빈 칸)'}"
@@ -132,7 +140,7 @@ def build_values(
     """시트에 쓸 값(순수 함수). decl_order = 신고건마다 행 id 목록(순서대로). 신고건 밖 행은 맨 뒤.
     검역이력 칸(B/L Number가 맨 앞, 예전 시트와 같게) 뒤 맨 끝 열 = 같은 신고건 안 차이(GROUP_COL, 12/04)."""
     cols = columns_for(shipper_id)
-    labels = group_labels(rows, decl_order)
+    labels = group_labels(rows, decl_order, cols)
     out: list[list[str]] = [[f"{NOTICE} (마지막 반영 {now})"], [*cols, GROUP_COL]]
     out += [
         [] if r is None else [*(_text(r, c) for c in cols), labels.get(r.row_id, "")]

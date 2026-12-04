@@ -241,7 +241,7 @@ export function FinalEditTable({
     const used = new Set<string>();
     decls.forEach((d, i) => {
       // 같은 신고건 안에서 행끼리 무엇이 다른지(12/04 피드백) — 탭 4·드라이브 시트와 같은 규칙
-      const diffs = groupLabels(d.row_ids.map((id) => byId.get(id)).filter((r): r is HistoryRow => !!r));
+      const diffs = groupLabels(d.row_ids.map((id) => byId.get(id)).filter((r): r is HistoryRow => !!r), columns);
       d.row_ids.forEach((id) => {
         const r = byId.get(id);
         if (r && !used.has(id)) {
@@ -252,7 +252,7 @@ export function FinalEditTable({
     });
     data.filter((r) => !used.has(r.row_id)).forEach((r) => out.push({ row: r, group: F.noGroup, declId: "", declRows: [] }));
     return out;
-  }, [data, decls]);
+  }, [data, decls, columns]);
 
   // 칸 글자 기억: 칸 목록이 바뀌면 새로(행이 칸 목록보다 먼저 와서 첫 칸만 보이던 문제, 12/01)
   const cache = useRef(new WeakMap<HistoryRow, { cols: string[]; vals: string[] }>());
