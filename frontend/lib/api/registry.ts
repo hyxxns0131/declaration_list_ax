@@ -82,6 +82,13 @@ export const driveImportRegistry = (shipperId: string, force = false) =>
     method: "POST",
   });
 
+export type ItemCodesOut = { ok: boolean; reason?: string; files?: number; read?: number; codes?: number; factories?: number };
+/** 선적서류 폴더의 '수입신고서' PDF → 품목코드 표(오래 걸려 따로, 12/04) */
+export const driveItemCodes = (shipperId: string, force = false) =>
+  api<ItemCodesOut>(`/registry/drive-item-codes?shipper_id=${encodeURIComponent(shipperId)}${force ? "&force=true" : ""}`, {
+    method: "POST",
+  });
+
 /** 모델별 수입신고서 전부 + 연결된 실적번호(규칙 확인용, google-test 전용 12/04) */
 export type DeclRow = {
   model: string;

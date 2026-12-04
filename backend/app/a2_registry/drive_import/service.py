@@ -347,7 +347,6 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
     if not got:
         out["records"] = _records_in_order(shipper_id, record_dirs, root, h, out)
         out["need_record"] = models_without_record(shipper_id)
-        out["item_codes"] = _item_codes(shipper_id, force)
         return out
     body = create_upload(shipper_id, got, known, folders)
     res = commit_upload(body["upload_id"], [])
@@ -367,12 +366,11 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
         upload_id=body["upload_id"],
     )
     out["need_record"] = models_without_record(shipper_id)
-    out["item_codes"] = _item_codes(shipper_id, force)
     return out
 
 
-def _item_codes(shipper_id: str, force: bool) -> dict:
-    """선적서류 폴더의 수입신고서 → 품목코드 표(12/04). 실패해도 가져오기는 그대로 끝낸다."""
+def import_item_codes(shipper_id: str, force: bool = False) -> dict:
+    """선적서류 폴더의 수입신고서 → 품목코드 표(12/04). 오래 걸려(폴더 전체·OCR) 가져오기와 분리, 따로 버튼(12/04)."""
     try:
         return shipping_decl.import_item_codes(shipper_id, force)
     except Exception as e:  # noqa: BLE001 - 드라이브·OCR 오류는 이유만 돌려준다

@@ -10,7 +10,7 @@ import { Card, PageHeader, StatCard, StatGrid } from "@/components/ui/Card";
 import { EmptyState, ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { space } from "@/components/ui/tokens";
 import { shippers as getShippers } from "@/lib/api/core";
-import { driveImportRegistry, getRecords, linkRounds } from "@/lib/api/registry";
+import { driveImportRegistry, driveItemCodes, getRecords, linkRounds } from "@/lib/api/registry";
 import { T } from "@/lib/text/common";
 import { REGISTRY } from "@/lib/text/registry";
 import type { Shipper } from "@/lib/types/core";
@@ -85,6 +85,25 @@ export default function RegistryPage() {
       .catch(() => setDriveMsg("가져오지 못함: 서버 오류"))
       .finally(() => setDriveBusy(false));
   };
+  // 선적서류 폴더 '수입신고서' PDF → 품목코드·업소번호(오래 걸려 따로, 12/04). 이미 읽은 파일은 건너뜀
+  const fromShipDecl = () => {
+    setDriveBusy(true);
+    setDriveMsg("선적서류 폴더의 수입신고서를 읽는 중… (처음엔 스캔본 글자 읽기로 오래 걸림, 다음부턴 새 파일만)");
+    driveItemCodes(shipperId)
+      .then((o) =>
+        setDriveMsg(
+          o.ok
+            ? `[${name}] 선적서류 수입신고서 ${o.files ?? 0}개 중 새로 읽음 ${o.read ?? 0}개 · 품목코드 ${o.codes ?? 0}개 · 해외제조업소 ${o.factories ?? 0}개`
+            : `읽지 못함: ${o.reason ?? ""}`,
+        ),
+      )
+      .then(() => {
+        load();
+        setOverviewKey((k) => k + 1);
+      })
+      .catch(() => setDriveMsg("읽지 못함: 서버 오류"))
+      .finally(() => setDriveBusy(false));
+  };
   // 정밀실적마다 유니패스 차수 조회 → 같이 신고된 모델 연결(google-test 전용, 12/04)
   const fromRounds = () => {
     setDriveBusy(true);
@@ -119,6 +138,9 @@ export default function RegistryPage() {
             </Button>
             <Button disabled={!shipperId || driveBusy} onClick={() => fromDrive(true)}>
               처음부터 다시 가져오기
+            </Button>
+            <Button disabled={!shipperId || driveBusy} onClick={fromShipDecl}>
+              선적서류 수입신고서 읽기(품목코드)
             </Button>
             <Button disabled={!shipperId || driveBusy} onClick={fromRounds}>
               유니패스로 같이 신고된 모델 연결

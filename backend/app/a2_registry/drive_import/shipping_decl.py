@@ -237,7 +237,8 @@ def import_item_codes(shipper_id: str, force: bool = False) -> dict:
         return {"ok": False, "reason": why}
     data = _load()
     table = data.setdefault(shipper_id, {})
-    done = {v.get("file_id") for v in table.values()}
+    # 이미 읽은 파일(id → 수정 시각): 코드가 안 나온 파일도 다시 OCR하지 않는다(12/04 속도)
+    read_log: dict[str, str] = data.setdefault("_read", {}).setdefault(shipper_id, {})
     files = [
         x
         for f in folders
@@ -249,13 +250,15 @@ def import_item_codes(shipper_id: str, force: bool = False) -> dict:
     facs = decl_factories()
     known = _known_codes()
     for x in files:
-        if not force and x.get("id") in done:
+        stamp = str(x.get("modifiedTime", "1"))
+        if not force and read_log.get(str(x.get("id"))) == stamp:
             continue
         got = drive.download_doc(x)
         if not got:
             continue
         lines, ocr = _lines_of(got[1], str(x.get("name", "")))
         read += 1
+        read_log[str(x.get("id"))] = stamp
         for code, v in parse_lines(lines).items():
             old = table.get(code)
             if old and old.get("name_en") and not v["name_en"]:

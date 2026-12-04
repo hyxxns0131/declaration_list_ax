@@ -49,6 +49,17 @@ async def upload_docs(shipper_id: str = Form(...), files: list[UploadFile] = Fil
     return body
 
 
+@router.post("/drive-item-codes")
+def drive_item_codes(shipper_id: str, force: bool = False) -> dict:
+    """선적서류 폴더 '수입신고서' PDF → 품목코드·업소번호 표(오래 걸려 따로, 12/04) → 다시 판단."""
+    from app.a2_registry.drive_import.service import import_item_codes
+
+    out = import_item_codes(shipper_id, force)
+    if out.get("ok") and out.get("read"):
+        out["rejudged"] = rows_service.rejudge(shipper_id)
+    return out
+
+
 @router.post("/drive-import")
 def drive_import(shipper_id: str, force: bool = False) -> dict:
     """드라이브 '현품 사진 및 라벨' 폴더의 수입신고서 JSON·시험성적서 → 등록 → 다시 판단(google-test 전용, 12/04)."""
