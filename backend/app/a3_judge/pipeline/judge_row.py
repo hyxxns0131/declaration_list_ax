@@ -568,14 +568,19 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
         row.set_note(TAG_SPEC, None)
         return
     if not (cell and cell.value):
-        # 12/04 LSY: 성적서에서 못 찾으면 막지 않는다(경고·확인 필요 없이 빈칸, 근거 메모만). 확정은 담당자
+        # 12/04 LSY: 재질이 유리제·도자기제·법랑·옹기류면 재질 구분은 필수 → 입력 필요(비고 ⚠️, 품목사항 막음).
+        # 그 밖의 재질은 구분이 없어 이 함수 위(families 없음)에서 끝난다.
+        need = (
+            f"재질({', '.join(j.families)})이라 재질 구분 필요 — {j.note or '깊이·용량·용도 입력'}"
+        )
         row.set_ai(
             C_SPEC,
             None,
             [ev("RULE", "spec_class", j.evidence)],
-            memo=f"참고(필수 아님): {j.note or '깊이·용량 정보 없음'}",
+            flag="need_input",
+            memo=need,
         )
-        row.set_note(TAG_SPEC, None)
+        row.set_note(TAG_SPEC, need)
         return
     row.set_note(TAG_SPEC, j.note or None)
 

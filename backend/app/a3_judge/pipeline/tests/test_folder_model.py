@@ -261,3 +261,19 @@ def test_same_record_same_spec_follows_history():
         again, JudgeContext(settings=merge_rules({}, {}, "T"), history=[old, other], products={})
     )
     assert again.text(spec) == ""
+
+
+def test_spec_required_for_glass_only():
+    """12/04 LSY: 유리제·도자기제·법랑·옹기류면 재질 구분 필수(입력 필요 + 품목사항 막음), 다른 재질은 상관없음."""
+    from app.a3_judge.item_sheet.bulk import spec_missing
+    from app.a3_judge.pipeline.judge_row import _spec
+    from app.core.schema.history import C_MATERIAL, C_SPEC, HistoryRow
+
+    glass = HistoryRow(row_id="g", shipper_id="T", model="AF-1")
+    glass.set_ai(C_MATERIAL, "도자기제")
+    _spec(glass)
+    assert glass.cells[C_SPEC].flag == "need_input" and spec_missing(glass)
+    steel = HistoryRow(row_id="s", shipper_id="T", model="AF-2")
+    steel.set_ai(C_MATERIAL, "금속제(스테인레스)")
+    _spec(steel)
+    assert not spec_missing(steel)
