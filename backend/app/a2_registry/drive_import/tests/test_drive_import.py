@@ -167,6 +167,24 @@ def test_declarations_overview(fake):
     assert got["BBB-2"]["status"] == "확인 필요"
 
 
+def test_overview_precise_decl_is_its_own_record(fake):
+    """B사: 모델명 없는 정밀 신고서 + 같은 접수번호 실적 등록 → '실적'(추측 아님, 12/04). 가상 값."""
+    from app.a2_registry.drive_import import service as di
+    from app.a2_registry.products.service import save_product
+    from app.core.schema.record import Record
+    from app.core.storage import work_db_more as store
+
+    save_product(
+        "B",
+        {"model": "", "product_en": "STONEWARE (WHITE SET)", "receipt_no": "202400000701",
+         "receipt_date": "2024-03-02", "inspection_type": "정밀"},
+    )
+    store.save_record(Record(record_no="202400000701", products=["WHITE SET"]), "B")
+    got = di.declarations_overview("B")[0]
+    assert got["status"] == "실적" and got["record_nos"] == ["202400000701"]
+    assert got["guess"] == ""
+
+
 def test_history_sheet_records(fake):
     """검역 이력 공유본: 1번째 시트 = A사, V열 '{번호} (YYYY.MM.DD)' → 실적(LSY 12/04). 가상 값."""
     import io

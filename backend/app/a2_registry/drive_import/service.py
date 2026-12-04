@@ -183,7 +183,12 @@ def declarations_overview(shipper_id: str) -> list[dict]:
             # 모델 코드 없는 신고서(내솥 등): 공유본 X열 영문 제품명이 같은 줄의 실적번호(12/04)
             key = history_sheet.name_key(str(p.get("product_en", "")))
             nos = sorted(raw.get(key, {}).get("nos", [])) if key else []
-        is_record = p.get("inspection_type") == "정밀" and p.get("receipt_no") in nos
+        # 정밀검사 신고서이고 그 접수번호로 실적이 등록돼 있으면 그 자체가 실적(12/04 B사: 모델명이 없어
+        # 모델로는 실적과 못 이어져 '추측'으로만 보이던 문제 — 실적번호 폴더 = 그 신고서 접수번호)
+        own = p.get("receipt_no")
+        if p.get("inspection_type") == "정밀" and own and own in {r.record_no for r in recs}:
+            nos = sorted({*nos, own})
+        is_record = p.get("inspection_type") == "정밀" and own in nos
         out.append(
             {
                 "model": model or f"(모델 없음) {p.get('product_en', '')}".strip(),
