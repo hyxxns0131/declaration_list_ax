@@ -47,7 +47,21 @@ const th = {
 // 왼쪽 고정 칸: 신고건·B/L (가로로 넘겨도 어느 행인지 보이게)
 const STICKY_LEFT = [0]; // 신고건 칸만 고정(B/L은 고정 안 함), 너비는 내용에 딱 맞게(12/03)
 const stickyCol = (c: number, bg: string) =>
-  c < STICKY_LEFT.length ? ({ position: "sticky", left: STICKY_LEFT[c], background: bg, zIndex: 1, ...(c === STICKY_LEFT.length - 1 ? { boxShadow: `inset -2px 0 0 ${colors.border}` } : {}) } as const) : {};
+  c < STICKY_LEFT.length ? ({ position: "sticky", left: STICKY_LEFT[c], background: bg, zIndex: 1 } as const) : {};
+// 신고건 칸 고정 너비 + 그 옆 구분 칸(따로 한 칸, 12/04 LSY): 둘 다 왼쪽 고정, 구분 오른쪽에 진한 선으로 B/L과 나눔
+const GROUP_W = 150;
+const DIFF_W = 170;
+const diffCell = (bg: string) =>
+  ({
+    position: "sticky",
+    left: GROUP_W,
+    zIndex: 1,
+    background: bg,
+    width: DIFF_W,
+    minWidth: DIFF_W,
+    maxWidth: DIFF_W,
+    borderRight: `3px solid ${colors.muted}`,
+  }) as const;
 const tdBase = {
   padding: "4px 8px",
   borderBottom: `1px solid ${colors.border}`,
@@ -100,6 +114,14 @@ type RowProps = {
   onPick: (line: Line) => void;
 };
 
+function diffTdOf(line: Line, lock: boolean) {
+  return (
+    <td key="diff" title={line.diff || undefined} style={{ ...tdBase, ...diffCell(lock ? colors.bgSubtle : colors.bg), color: colors.text }}>
+      {line.diff ?? ""}
+    </td>
+  );
+}
+
 const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, picked, pickable, onPick }: RowProps) {
   const lock = locked(line.row);
   // 확인할 칸 이름 — 가로로 넘기기 전에도 보이게 맨 앞(신고건 칸)에 ⚠ 표시(피드백 11월 '첫 열에 느낌표', 12/03)
@@ -148,8 +170,9 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
             style={{
               ...tdBase,
               // 칸 너비: 머리글에서 끌어 바꾼 값(표의 CSS 변수 --w{c}, 12/04 LSY). 없으면 기본(최대 260)
-              width: `var(--w${c}, auto)`,
-              maxWidth: c === 0 ? `var(--w0, 480px)` : `var(--w${c}, 260px)`, // 첫 칸은 구분(차이) 글자까지 보이게 넓게(12/04)
+              ...(c === 0
+                ? { width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W }
+                : { width: `var(--w${c}, auto)`, maxWidth: `var(--w${c}, 260px)` }),
               ...stickyCol(c, check ? colors.needCheckSoft : lock ? colors.bgSubtle : colors.bg),
               cursor: canEdit ? "cell" : "default",
               // 문제 칸(12/04): 빨간 굵은 글자로만 표시(LSY: 색·표시 중 하나만). 빈 칸은 '확인 필요'
@@ -194,7 +217,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
               />
             ) : c === 0 ? (
               // 칸 자리 고정(12/03 '밤티' 피드백): [체크][신고건 N][⚠][⬇] — 같은 신고건 아래 행은 이름·⬇ 자리만 비움
-              <span style={{ display: "grid", gridTemplateColumns: "16px 62px 16px 26px auto", alignItems: "center", gap: 4 }}>
+              <span style={{ display: "grid", gridTemplateColumns: "16px 62px 16px 26px", alignItems: "center", gap: 4 }}>
                 {box}
                 <span style={{ whiteSpace: "nowrap" }}>{line.newGroup ? v : ""}</span>
                 <span style={{ textAlign: "center" }}>{warn}</span>
@@ -202,13 +225,6 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                   {line.newGroup && line.declId ? (
                     <ItemSheetButton shipperId={shipperId} selectedRowIds={line.declRows} declarationId={line.declId} onCreated={noop} lazy compact />
                   ) : null}
-                </span>
-                {/* 같은 신고건 안 차이(12/04): 예 '영문 제품명: ○○' */}
-                <span
-                  title={line.diff || undefined}
-                  style={{ fontSize: font.sm, color: colors.text, minWidth: 140, maxWidth: 340, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                >
-                  {line.diff ?? ""}
                 </span>
               </span>
             ) : check ? (
@@ -218,7 +234,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
             )}
           </td>
         );
-      })}
+      }).flatMap((td, c) => (c === 0 ? [td, diffTdOf(line, lock)] : [td]))}
     </tr>
   );
 });
@@ -693,7 +709,11 @@ export function FinalEditTable({
         >
           <thead>
             <tr>
-              <th style={{ ...th, ...stickyCol(0, colors.bg), zIndex: 5 /* 옆으로 넘길 때 다른 머리글이 위로 지나가지 않게(12/04) */ }}>{F.groupCol}{diffCol ? ` · ${F.diffHead(diffCol)}` : ""}</th>
+              <th style={{ ...th, ...stickyCol(0, colors.bg), width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W, zIndex: 5 /* 옆으로 넘길 때 다른 머리글이 위로 지나가지 않게(12/04) */ }}>{F.groupCol}</th>
+              <th title={diffCol ? F.diffHead(diffCol) : F.diffTitle} style={{ ...th, ...diffCell(colors.bg), zIndex: 5, overflow: "hidden", textOverflow: "ellipsis" }}>
+                {F.diffCol}
+                {diffCol && <span style={{ color: colors.muted, fontWeight: 400 }}> {diffCol.split(" (")[0].split("(")[0]}</span>}
+              </th>
               {columns.map((c, j) => (
                 <th
                   key={c}
