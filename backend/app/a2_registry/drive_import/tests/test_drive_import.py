@@ -120,3 +120,16 @@ def test_mfds_detail_parse():
     )
     f = mfds_detail.parse_detail(html)
     assert f["구분"] == "기구또는용기.포장" and f["신고필증발급일자"] == "2021-11-29"
+
+
+def test_models_without_record(fake):
+    """서류 신고만 있고 실적이 없는 모델만 '실적번호 확인 필요'(LSY 12/04)."""
+    from app.a2_registry.drive_import import service as di
+    from app.a2_registry.products.service import save_product
+    from app.core.schema.record import Record
+    from app.core.storage import work_db_more as store
+
+    for model, kind in (("AAA-1", "서류"), ("BBB-2", "서류"), ("CCC-3", "정밀")):
+        save_product("A", {"model": model, "receipt_no": "202600000001", "inspection_type": kind})
+    store.save_record(Record(record_no="202300000001", products=["AAA-1"]), "A")
+    assert di.models_without_record("A") == ["BBB-2"]

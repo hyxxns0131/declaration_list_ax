@@ -15,7 +15,7 @@ import logging
 import re
 
 from app.a2_registry.drive_import import mfds_detail
-from app.a2_registry.products.service import latest_for_model
+from app.a2_registry.products.service import latest_for_model, products_for
 from app.a2_registry.records import service as records
 from app.a2_registry.upload.service import commit_upload, create_upload
 from app.a3_judge.model_docs.service import shipper_folder_names
@@ -144,6 +144,18 @@ def register_record_folders(shipper_id: str, found: list[tuple[str, str, str]]) 
     return saved
 
 
+def models_without_record(shipper_id: str) -> list[str]:
+    """서류검사 신고만 있고 실적(정밀 실적 폴더·정밀 신고서·성적서)이 없는 모델(LSY 12/04 결정).
+    서류 신고 번호는 실적이 아니라서 실적으로 만들지 않는다 → 담당자가 실적번호를 찾아 넣는다."""
+    with_record = {m.upper() for rec, _ in store.list_records() for m in rec.products}
+    out = {
+        str(p.get("model", "")).upper()
+        for p in products_for(shipper_id)
+        if p.get("model") and p.get("inspection_type") != "정밀"
+    }
+    return sorted(m for m in out - with_record if m)
+
+
 def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> dict:
     """{ok, reason, found, new, products, records, skipped, upload_id}. 연결·폴더 없으면 ok=False + 이유."""
     st = drive.status()
@@ -185,6 +197,7 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
     }
     if not got:
         out["records"] = register_record_folders(shipper_id, record_dirs)
+        out["need_record"] = models_without_record(shipper_id)
         return out
     body = create_upload(shipper_id, got, known, folders)
     res = commit_upload(body["upload_id"], [])
@@ -203,4 +216,5 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
         doc_only=res.get("doc_only", 0),
         upload_id=body["upload_id"],
     )
+    out["need_record"] = models_without_record(shipper_id)
     return out
