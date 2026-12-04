@@ -61,6 +61,28 @@ const tdBase = {
 } as const;
 
 type Pos = { r: number; c: number };
+
+const NOTE_COL = "비고";
+/** 비고: ⚠️ 하나에 한 줄(12/04 LSY). 누르면 전체 글자 펼침/접기 — 검역이력(드라이브 시트)에는 줄바꿈 안 함 */
+function NoteCell({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const parts = text.split(/(?=⚠)/).map((t) => t.trim()).filter(Boolean);
+  return (
+    <span
+      role="button"
+      tabIndex={-1}
+      title={open ? F.noteClose : F.noteOpen}
+      onClick={() => setOpen((o) => !o)}
+      style={{ display: "block", cursor: "pointer", whiteSpace: open ? "normal" : "nowrap" }}
+    >
+      {parts.map((t, i) => (
+        <span key={i} style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis" }}>
+          {t}
+        </span>
+      ))}
+    </span>
+  );
+}
 type Line = { row: HistoryRow; group: string; newGroup: boolean; vals: string[]; declId: string; declRows: string[]; matColor?: string; diff?: string };
 
 function toValue(column: string, text: string): CellValue {
@@ -204,6 +226,8 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                   {line.diff ?? ""}
                 </span>
               </span>
+            ) : columns[c - 1] === NOTE_COL && String(v ?? "").includes("⚠") ? (
+              <NoteCell text={String(v)} />
             ) : check ? (
               <span>{String(v ?? "").trim() ? v : F.checkEmpty}</span>
             ) : (
