@@ -11,6 +11,7 @@ import uuid
 
 from app.a1_history.missing.service import MARK_COLUMNS, apply_missing, is_mark
 from app.a3_judge.spare_parts.merge import merge_spare_lines
+from app.a4_settings.engine.service import current_rules_since
 from app.core.schema.document import DocumentLine, ParsedDocument
 from app.core.schema.fields import Evidence, Field
 from app.core.schema.history import (
@@ -223,11 +224,13 @@ def build_rows(
     if not lines:
         lines = [DocumentLine()]  # 서류에 품목이 없어도 B/L 행 1개는 만든다
 
+    since = current_rules_since(shipper_id)  # 새 행 = 지금 규칙 기간(AGENTS 5-6)
     rows: list[HistoryRow] = []
     for line in lines:
         row = HistoryRow(
             row_id=uuid.uuid4().hex[:12],
             shipper_id=shipper_id,
+            rule_since=since,
             shipment_bl=bl_no,
             model=line.model,
             is_part=line.is_part,
