@@ -103,16 +103,19 @@ export function FactoryCodeTable({ reloadKey, onChanged }: { reloadKey: number; 
                   ) : (
                     <span style={{ display: "inline-flex", gap: space.xs, alignItems: "baseline", flexWrap: "wrap" }}>
                       {f.expires_on ? fmtDate(f.expires_on) : <span style={{ color: colors.needCheck }}>? {F.unknown}</span>}
-                      <Button
-                        small
-                        variant="ghost"
-                        onClick={() => {
-                          setEditing(f.code);
-                          setValue(f.expires_on ?? "");
-                        }}
-                      >
-                        {F.edit}
-                      </Button>
+                      {/* 12/04: 만료일을 불러온 줄은 입력 버튼 숨김 — 못 불러온 줄만 직접 입력(사이트·가명 이름 대비) */}
+                      {!f.expires_on && (
+                        <Button
+                          small
+                          variant="ghost"
+                          onClick={() => {
+                            setEditing(f.code);
+                            setValue("");
+                          }}
+                        >
+                          {F.edit}
+                        </Button>
+                      )}
                       {!f.expires_on && f.name && (
                         <Button small variant="ghost" disabled={busy} onClick={() => search(f)}>
                           {F.search}
