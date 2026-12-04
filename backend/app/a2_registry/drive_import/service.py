@@ -104,7 +104,7 @@ def _walk(
             if depth < MAX_DEPTH:
                 out += _walk(k["id"], h, depth + 1, name, found)
         elif _kind(name):
-            out.append({**k, "_folder": folder_id})
+            out.append({**k, "_folder": folder_id, "_folder_name": "" if record_folder(parent_name) else parent_name})
     return out
 
 
@@ -326,11 +326,13 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
     todo = [f for f in files if seen.get(f["id"]) != f.get("modifiedTime", "1")]
     got: list[tuple[str, bytes]] = []
     folders: list[str] = []
+    names: list[str] = []
     for f in todo:
         d = drive.download_doc(f)
         if d:
             got.append(d)
             folders.append(str(f.get("_folder", "")))
+            names.append(str(f.get("_folder_name", "")))
     out = {
         "ok": True,
         "reason": "",
@@ -348,7 +350,7 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
         out["records"] = _records_in_order(shipper_id, record_dirs, root, h, out)
         out["need_record"] = models_without_record(shipper_id)
         return out
-    body = create_upload(shipper_id, got, known, folders)
+    body = create_upload(shipper_id, got, known, folders, names)
     res = commit_upload(body["upload_id"], [])
     seen = _load_seen()
     for f in todo:

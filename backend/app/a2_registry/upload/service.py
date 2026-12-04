@@ -252,6 +252,7 @@ def create_upload(
     files: list[tuple[str, bytes]],
     known: set[str],
     folders: list[str] | None = None,
+    folder_names: list[str] | None = None,
 ) -> dict:
     cands: list[Candidate] = []
     for i, (filename, data) in enumerate(files):
@@ -259,6 +260,7 @@ def create_upload(
         kind, parsed, parser, warns = read_file(path, filename)
         c = make_candidate(shipper_id, kind, parsed, filename, doc_id, parser, warns, known)
         c.folder = folders[i] if folders and i < len(folders) else ""
+        c.folder_name = folder_names[i] if folder_names and i < len(folder_names) else ""
         cands.append(c)
     fill_missing_receipt_no(cands)
     upload_id = uuid.uuid4().hex[:12]
@@ -392,6 +394,7 @@ def commit_upload(upload_id: str, edits: list[dict]) -> dict:
                     "accepted_date": c.approved_on,
                     "inspection_type": c.inspection_type,
                     "source": c.doc_id,
+                    "folder_name": c.folder_name,
                 },
             )
             saved_products += 1
