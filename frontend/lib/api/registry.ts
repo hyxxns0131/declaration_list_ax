@@ -54,9 +54,23 @@ export const patchFactory = (code: string, registeredOn: string | null) =>
     body: JSON.stringify({ registered_on: registeredOn }),
   });
 
-/** 등록일 빈 해외제조업소 코드를 수입식품정보마루에서 채우기(google-test 전용, 12/04) */
+/** 만료일 빈 해외제조업소 코드를 수입식품정보마루에서 채우기(12/04). fixed = 숫자 하나 더 읽힌 코드 → 사이트 코드 */
 export const refreshFactories = () =>
-  api<{ filled: string[]; failed: string[] }>(`/registry/factories/refresh`, { method: "POST" });
+  api<{ filled: string[]; failed: string[]; fixed?: { code: string; site_code: string }[] }>(`/registry/factories/refresh`, {
+    method: "POST",
+  });
+
+/** 담당자 만료일(직접 입력 또는 업소명 검색 결과에서 고름, 12/04). null = 모름 */
+export const patchFactoryExpires = (code: string, expiresOn: string | null, name = "") =>
+  api<FactoryCode>(`/registry/factories/${encodeURIComponent(code)}/expires`, {
+    method: "PATCH",
+    body: JSON.stringify({ expires_on: expiresOn, name }),
+  });
+
+export type SiteFactory = { code: string; name: string; country: string; address: string; expires_on: string };
+/** 업소명으로 수입식품정보마루 찾기(코드를 잘못 가져온 경우, 12/04) */
+export const searchFactorySite = (name: string) =>
+  api<SiteFactory[]>(`/registry/factories/search${qs({ name })}`);
 
 export const sendAlerts = (shipperId: string) =>
   api<SendOut>(`/registry/alerts/send${qs({ shipper_id: shipperId })}`, { method: "POST" });

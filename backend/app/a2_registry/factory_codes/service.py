@@ -10,6 +10,7 @@
 공개 함수(다른 영역·alerts는 이것만): expires_on, status_for, list_factories, update_registered_on
 """
 
+import re
 from datetime import date
 
 from app.a2_registry.factory_codes.models import FactoryCode, FactoryStatus
@@ -88,12 +89,33 @@ def sync() -> None:
 
 
 MFDS_SOURCE = "식약처 조회(수입식품정보마루)"
+MANUAL_EXPIRES = "담당자 만료일"  # 담당자가 만료일을 직접 넣거나 업소명 검색 결과에서 고름(12/04)
+CODE_RE = re.compile(r"^[A-Z]{2}\d{9}$")  # 해외제조업소 등록번호: 영문 2 + 숫자 9
+
+
+def code_variants(code: str) -> list[str]:
+    """형식이 틀린 코드(숫자 10자리 등, 12/04 '0이 하나 더 읽힘') → 숫자 하나를 뺀 후보(0 먼저). 맞는 형식이면 []."""
+    c = (code or "").strip().upper()
+    if CODE_RE.match(c):
+        return []
+    m = re.match(r"^([A-Z]{2})(\d{10})$", c)
+    if not m:
+        return []
+    head, digits = m.groups()
+    zeros = [i for i, d in enumerate(digits) if d == "0"]
+    others = [i for i in range(len(digits)) if i not in zeros]
+    out = [head + digits[:i] + digits[i + 1 :] for i in zeros + others]
+    return list(dict.fromkeys(out))
 
 
 def _to_model(row: dict, today: date, stages: list[int]) -> FactoryCode:
     reg = to_date(row.get("registered_on"))
     status, exp, days = status_for(reg, today, stages)
-    official = to_date(row.get("expires_on")) if row.get("source") == MFDS_SOURCE else None
+    official = (
+        to_date(row.get("expires_on"))
+        if row.get("source") in (MFDS_SOURCE, MANUAL_EXPIRES)
+        else None
+    )
     if official:
         # 사이트 만료일은 갱신이 반영된 값 → 계산값(처음 등록일 + 2년) 대신 그대로 쓴다(LSY 12/04)
         exp, days = official, (official - today).days
@@ -115,7 +137,11 @@ def list_factories(within_days: int | None = None, today: date | None = None) ->
     sync()
     today = today or date.today()
     stages = get_settings().alert_days
-    out = [_to_model(r, today, stages) for r in store.list_factories() if r.get("source") != SAMPLE_SOURCE]
+    out = [
+        _to_model(r, today, stages)
+        for r in store.list_factories()
+        if r.get("source") != SAMPLE_SOURCE
+    ]
     if within_days is not None:
         out = [f for f in out if f.days_left is not None and 0 <= f.days_left <= within_days]
     order = {"만료": 0, "만료 임박": 1, "확인 필요": 2, "유효": 3}
@@ -158,15 +184,28 @@ def refresh_from_mfds(lookup=None, today: date | None = None) -> dict:
     sync()
     today = today or date.today()
     filled, failed = [], []
+    suggested: list[dict] = []
     for row in store.list_factories():
         if row.get("source") == SAMPLE_SOURCE:
             continue  # 가상 샘플은 사이트에 조회하지 않음(12/04)
-        if row.get("registered_on") and row.get("source") == "담당자":
+        if row.get("source") == MANUAL_EXPIRES or (
+            row.get("registered_on") and row.get("source") == "담당자"
+        ):
             continue
         got = lookup(row["code"])
+        fixed = ""
+        if not got.get("expires_on"):
+            # 숫자가 하나 더 읽힌 코드(10자리) → 하나씩 빼서 다시 조회, 딱 하나만 찾히면 그 만료일(12/04)
+            hits = [
+                (v, g) for v in code_variants(row["code"]) if (g := lookup(v)).get("expires_on")
+            ]
+            if len(hits) == 1:
+                fixed, got = hits[0]
         if not got.get("registered_on") and not got.get("expires_on"):
             failed.append(row["code"])
             continue
+        if fixed:
+            suggested.append({"code": row["code"], "site_code": fixed})
         new = {
             **row,
             "name": row.get("name") or got.get("name", ""),
@@ -178,4 +217,31 @@ def refresh_from_mfds(lookup=None, today: date | None = None) -> dict:
         new["expires_on"], new["status"] = m.expires_on, m.status
         store.save_factory(new)
         filled.append(row["code"])
-    return {"filled": filled, "failed": failed}
+    return {"filled": filled, "failed": failed, "fixed": suggested}
+
+
+def set_expires(
+    code: str, expires_on: str | None, name: str = "", today: date | None = None
+) -> FactoryCode:
+    """담당자가 만료일을 직접 넣거나 업소명 검색 결과에서 고른다(12/04). 비우면 '확인 필요'로 되돌림."""
+    row = store.get_factory(code.upper())
+    if not row:
+        raise AppError("not_found", f"해외제조업소 코드 {code}이(가) 없습니다.", 404)
+    exp = to_date(expires_on) if expires_on else None
+    new = {
+        **row,
+        "name": row.get("name") or name,
+        "expires_on": exp.isoformat() if exp else None,
+        "source": MANUAL_EXPIRES if exp else "담당자",
+    }
+    model = _to_model(new, today or date.today(), get_settings().alert_days)
+    new["status"] = model.status
+    store.save_factory(new)
+    return model
+
+
+def search_site(name: str) -> list[dict]:
+    """업소명으로 수입식품정보마루 찾기(만료일 포함)."""
+    from app.a2_registry.factory_codes import mfds_bssh
+
+    return mfds_bssh.search_by_name(name)

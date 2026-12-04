@@ -13,15 +13,18 @@ export default function FactoriesPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
-  // 등록일 빈 코드 → 수입식품정보마루 등록(승인)일(google-test 전용, 12/04)
+  // 만료일 빈 코드 → 수입식품정보마루 만료일(12/04). 숫자가 하나 더 읽힌 코드는 하나씩 빼서 다시 찾음
   const refresh = () => {
     setBusy(true);
-    setMsg("식약처 사이트에서 등록일 가져오는 중…");
+    setMsg("식약처 사이트에서 만료일 가져오는 중…");
     refreshFactories()
       .then((o) =>
         setMsg(
-          `등록일 채움 ${o.filled.length}개` +
-            (o.failed.length ? `, 못 찾음 ${o.failed.length}개(직접 입력 필요): ${o.failed.slice(0, 5).join(", ")}` : ""),
+          `만료일 채움 ${o.filled.length}개` +
+            (o.fixed?.length
+              ? ` · 코드 숫자가 하나 더 읽힌 것 ${o.fixed.length}개(사이트 코드로 찾음, 확인 필요): ${o.fixed.map((f) => `${f.code}→${f.site_code}`).join(", ")}`
+              : "") +
+            (o.failed.length ? ` · 못 찾음 ${o.failed.length}개(업소명으로 찾기·직접 입력): ${o.failed.slice(0, 5).join(", ")}` : ""),
         ),
       )
       .catch(() => setMsg("가져오지 못함: 서버 오류"))
@@ -37,7 +40,7 @@ export default function FactoriesPage() {
         sub={REGISTRY.factoriesSub}
         actions={
           <Button disabled={busy} onClick={refresh}>
-            식약처에서 등록일 가져오기
+            식약처에서 만료일 가져오기
           </Button>
         }
       />

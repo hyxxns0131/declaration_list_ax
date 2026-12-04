@@ -94,3 +94,31 @@ def test_list_marks_unknown_and_alert_sent_once(db, monkeypatch):
     assert "[해외제조업소 코드]" in sent_mail[0]
     # 같은 코드·같은 단계는 다시 보내지 않는다
     assert alerts.send(None, "전체", today=today)["sent"] == 0
+
+
+def test_code_variants_extra_zero_first():
+    from app.a2_registry.factory_codes.service import code_variants
+
+    assert code_variants("AB123456789") == []  # 맞는 형식
+    v = code_variants("AB1230456789")  # 숫자 10자리(0이 하나 더)
+    assert v[0] == "AB123456789" and all(len(x) == 11 for x in v)
+
+
+def test_refresh_fixes_ten_digit_code_and_manual_expires(db):
+    from app.a2_registry.factory_codes import service
+    from app.core.storage import work_db_more as store
+
+    base = {"name": "", "address": "", "registered_on": None, "expires_on": None, "status": "확인 필요"}
+    store.save_factory({**base, "code": "ZZ1230456789", "source": "실적"})
+    store.save_factory({**base, "code": "ZZ999999999", "source": "실적"})
+
+    def fake(code: str) -> dict:
+        return {"expires_on": "2027-05-01", "name": "가상"} if code == "ZZ123456789" else {}
+
+    got = service.refresh_from_mfds(lookup=fake, today=date(2026, 12, 4))
+    assert got["fixed"] == [{"code": "ZZ1230456789", "site_code": "ZZ123456789"}]
+    assert "ZZ999999999" in got["failed"]
+    m = service.set_expires("ZZ999999999", "2027-01-31", today=date(2026, 12, 4))
+    assert (m.expires_on, m.status) == ("2027-01-31", "만료 임박")
+    rows = {f.code: f for f in service.list_factories(today=date(2026, 12, 4))}
+    assert rows["ZZ1230456789"].expires_on == "2027-05-01"

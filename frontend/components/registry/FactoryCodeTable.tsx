@@ -1,6 +1,6 @@
 "use client";
-// 해외제조업소 코드 표 (DESIGN 6장, A2-5): 코드·업소명·등록(갱신)일·만료일·상태, 등록일 입력. 담당: YHS
-// 만료일 계산은 백엔드(factory_codes)에서 한다. 이 부품은 그리기와 등록일 저장만.
+// 해외제조업소 코드 표 (DESIGN 6장, A2-5): 코드·업소명·만료일·상태. 담당: LSY(12/04부터)
+// 12/04: 등록일은 안 씀 — 만료일만(사이트 값). 못 찾으면 만료일 직접 입력 또는 업소명으로 사이트 찾기 → 고르기.
 import { useCallback, useEffect, useState } from "react";
 
 import { Badge, type Tone } from "@/components/ui/Badge";
@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { fmtDate } from "@/lib/format";
-import { getFactories, patchFactory } from "@/lib/api/registry";
+import { getFactories, patchFactoryExpires, searchFactorySite, type SiteFactory } from "@/lib/api/registry";
 import { REGISTRY } from "@/lib/text/registry";
 import type { FactoryCode, FactoryStatus } from "@/lib/types/registry";
 
@@ -25,6 +25,7 @@ export function FactoryCodeTable({ reloadKey, onChanged }: { reloadKey: number; 
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [found, setFound] = useState<{ code: string; items: SiteFactory[] } | null>(null);
 
   const load = useCallback(() => {
     setError(null);
@@ -35,11 +36,22 @@ export function FactoryCodeTable({ reloadKey, onChanged }: { reloadKey: number; 
     load();
   }, [load, reloadKey]);
 
-  const save = async (code: string, registeredOn: string | null) => {
+  const search = async (f: FactoryCode) => {
     setBusy(true);
     try {
-      await patchFactory(code, registeredOn);
+      setFound({ code: f.code, items: await searchFactorySite(f.name) });
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = async (code: string, expiresOn: string | null, name = "") => {
+    setBusy(true);
+    try {
+      await patchFactoryExpires(code, expiresOn, name);
       setEditing(null);
+      setFound(null);
       setMsg(F.saved(code));
       load();
       onChanged();
@@ -64,7 +76,6 @@ export function FactoryCodeTable({ reloadKey, onChanged }: { reloadKey: number; 
             <tr>
               <th style={th}>{F.cols.code}</th>
               <th style={th}>{F.cols.name}</th>
-              <th style={th}>{F.cols.registered}</th>
               <th style={th}>{F.cols.expires}</th>
               <th style={th}>{F.cols.status}</th>
               <th style={th}>{F.cols.source}</th>
@@ -75,7 +86,7 @@ export function FactoryCodeTable({ reloadKey, onChanged }: { reloadKey: number; 
               <tr key={f.code} style={{ color: f.status === "만료" ? colors.expired : colors.text }}>
                 <td style={td}>{f.code}</td>
                 <td style={td}>{f.name || "-"}</td>
-                <td style={td}>
+                <td style={{ ...td, textDecoration: f.status === "만료" ? "line-through" : "none" }}>
                   {editing === f.code ? (
                     <span style={{ display: "inline-flex", gap: space.xs }}>
                       <input type="date" value={value} onChange={(e) => setValue(e.target.value)} />
@@ -90,23 +101,41 @@ export function FactoryCodeTable({ reloadKey, onChanged }: { reloadKey: number; 
                       </Button>
                     </span>
                   ) : (
-                    <span style={{ display: "inline-flex", gap: space.xs, alignItems: "baseline" }}>
-                      {f.registered_on ? fmtDate(f.registered_on) : <span style={{ color: colors.needCheck }}>? {F.unknown}</span>}
+                    <span style={{ display: "inline-flex", gap: space.xs, alignItems: "baseline", flexWrap: "wrap" }}>
+                      {f.expires_on ? fmtDate(f.expires_on) : <span style={{ color: colors.needCheck }}>? {F.unknown}</span>}
                       <Button
                         small
                         variant="ghost"
                         onClick={() => {
                           setEditing(f.code);
-                          setValue(f.registered_on ?? "");
+                          setValue(f.expires_on ?? "");
                         }}
                       >
                         {F.edit}
                       </Button>
+                      {!f.expires_on && f.name && (
+                        <Button small variant="ghost" disabled={busy} onClick={() => search(f)}>
+                          {F.search}
+                        </Button>
+                      )}
                     </span>
                   )}
-                </td>
-                <td style={{ ...td, textDecoration: f.status === "만료" ? "line-through" : "none" }}>
-                  {f.expires_on ? fmtDate(f.expires_on) : "—"}
+                  {found?.code === f.code && (
+                    <div style={{ marginTop: space.xs, fontSize: font.sm }}>
+                      {found.items.length === 0 && <span style={{ color: colors.muted }}>{F.searchEmpty}</span>}
+                      {found.items.map((it) => (
+                        <div key={it.code} style={{ display: "flex", gap: space.xs, alignItems: "baseline", flexWrap: "wrap" }}>
+                          <b>{it.code}</b> {it.name} {it.country && `(${it.country})`} · {F.cols.expires} {it.expires_on || "—"}
+                          {it.address && <span style={{ color: colors.muted }}>{it.address}</span>}
+                          {it.expires_on && (
+                            <Button small variant="primary" disabled={busy} onClick={() => save(f.code, it.expires_on, it.name)}>
+                              {F.pick}
+                            </Button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </td>
                 <td style={td}>
                   <Badge tone={TONE[f.status]}>

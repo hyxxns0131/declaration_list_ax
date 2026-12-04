@@ -20,3 +20,8 @@ class FactoryCode(BaseModel):
 
 class FactoryPatch(BaseModel):
     registered_on: str | None = None  # 비우면 등록일 모름("확인 필요")으로 되돌린다
+
+
+class ExpiresPatch(BaseModel):
+    expires_on: str | None = None  # 담당자 만료일(12/04). 비우면 확인 필요
+    name: str = ""
