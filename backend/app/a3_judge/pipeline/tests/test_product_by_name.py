@@ -5,10 +5,22 @@ from app.a3_judge.pipeline.judge_row import judge_row, product_for
 from app.a4_settings.engine.service import merge_rules
 from app.core.schema.history import C_MATERIAL, C_NAME_EN, HistoryRow
 
-P_POT = {"model": "STAINLESS POT", "product_en": "STAINLESS POT", "receipt_no": "202400000501",
-         "receipt_date": "2024-03-02", "materials": ["스테인레스"], "inspection_type": "정밀"}
-P_PAN = {"model": "FRYING PAN COATED", "product_en": "FRYING PAN", "receipt_no": "202400000602",
-         "receipt_date": "2024-03-02", "materials": ["금속제(불소수지도장)"], "inspection_type": "정밀"}
+P_POT = {
+    "model": "STAINLESS POT",
+    "product_en": "STAINLESS POT",
+    "receipt_no": "202400000501",
+    "receipt_date": "2024-03-02",
+    "materials": ["스테인레스"],
+    "inspection_type": "정밀",
+}
+P_PAN = {
+    "model": "FRYING PAN COATED",
+    "product_en": "FRYING PAN",
+    "receipt_no": "202400000602",
+    "receipt_date": "2024-03-02",
+    "materials": ["금속제(불소수지도장)"],
+    "inspection_type": "정밀",
+}
 
 
 def _ctx(products: list[dict]) -> JudgeContext:
@@ -94,8 +106,15 @@ def test_word_overlap_stoneware():
     """CI 'STONEWARE DINNER SET WHITE' ↔ 신고서 모델 빈칸·품명 'STONEWARE (WHITE SET)' (12/04 B사 JSON)."""
     from app.core.schema.history import C_NAME_KO
 
-    p = {"model": "", "product_en": "STONEWARE (WHITE SET)", "product_ko": "식탁용식기",
-         "receipt_no": "", "receipt_date": "2022-07-25", "materials": ["도자기제"], "inspection_type": "정밀"}
+    p = {
+        "model": "",
+        "product_en": "STONEWARE (WHITE SET)",
+        "product_ko": "식탁용식기",
+        "receipt_no": "",
+        "receipt_date": "2022-07-25",
+        "materials": ["도자기제"],
+        "inspection_type": "정밀",
+    }
     q = dict(p, product_en="GLASS CUP", product_ko="컵", materials=["유리제"])
     ctx = _ctx([])
     ctx.products = {"STONEWARE (WHITE SET)": p, "GLASS CUP": q}
@@ -105,7 +124,12 @@ def test_word_overlap_stoneware():
 
 
 def test_tie_same_content_ok_different_content_none():
-    a = {"model": "STONEWARE WHITE", "product_ko": "식탁용식기", "materials": ["도자기제"], "receipt_date": "2022"}
+    a = {
+        "model": "STONEWARE WHITE",
+        "product_ko": "식탁용식기",
+        "materials": ["도자기제"],
+        "receipt_date": "2022",
+    }
     b = dict(a, model="STONEWARE BLUE", receipt_date="2023")
     ctx = _ctx([a, b])
     assert product_for(_row("1", "STONEWARE SET WHITE BLUE"), ctx) is b  # 내용 같음 → 최근 것
@@ -154,3 +178,34 @@ def test_match_by_record_no_in_row_or_past():
     past.set_ai(C_RECORD, "202300009999 (2023.01.01)")
     ctx.history = [past]
     assert product_for(_row("89850000409030", "SET OF 3 BABY RANGE"), ctx) is P_POT
+
+
+def test_paren_name_matches_tab2_model():
+    """탭 2가 괄호 안 이름만 모델로 읽어도 맞춤(12/04): 'STONEWARE (WHITE SET)' ↔ 'WHITE SET'. 다른 제품도 같게."""
+    white = {
+        "model": "WHITE SET",
+        "product_en": "WHITE SET",
+        "receipt_no": "1",
+        "receipt_date": "2024-01-01",
+        "materials": ["도자기제"],
+        "product_ko": "식탁용식기",
+    }
+    other = {
+        "model": "STONEWARE BOWL",
+        "product_en": "STONEWARE BOWL",
+        "receipt_no": "2",
+        "receipt_date": "2024-01-01",
+        "materials": ["유리제"],
+        "product_ko": "그릇",
+    }
+    blue = {
+        "model": "COASTAL BLUE",
+        "product_en": "COASTAL BLUE",
+        "receipt_no": "3",
+        "receipt_date": "2024-01-01",
+        "materials": ["도자기제"],
+        "product_ko": "접시",
+    }
+    ctx = _ctx([white, other, blue])
+    assert product_for(_row("89850000409030", "STONEWARE (WHITE SET)"), ctx) is white
+    assert product_for(_row("89850000409031", "STONEWARE (COASTAL BLUE)"), ctx) is blue

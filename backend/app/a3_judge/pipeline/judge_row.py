@@ -294,6 +294,19 @@ def product_for(row: HistoryRow, ctx: JudgeContext) -> dict | None:
 
     same = [p for p in ctx.products.values() if key in keys(p)]
     if not same:
+        # ①-2 괄호 안 이름(12/04: 탭 2는 'STONEWARE (WHITE SET)'의 괄호 안 'WHITE SET'만 모델로 읽음 — 모든 제품 공통).
+        # 한쪽의 괄호 안 이름이 다른 쪽 이름(또는 괄호 안 이름)과 같으면 같은 제품.
+        mine = {key, *_paren_keys(row.text(C_NAME_EN))} - {""}
+        same = [
+            p
+            for p in ctx.products.values()
+            if mine
+            & (
+                keys(p)
+                | {k for f in ("model", "product_en") for k in _paren_keys(str(p.get(f, "")))}
+            )
+        ]
+    if not same:
         same = [
             p
             for p in ctx.products.values()
@@ -315,6 +328,13 @@ def product_for(row: HistoryRow, ctx: JudgeContext) -> dict | None:
     if top < 2:
         return None
     return _same_content([p for n, p in scored if n == top])
+
+
+def _paren_keys(text: str) -> set[str]:
+    """괄호 안 이름들(name_key, 4자 이상). 'STONEWARE (WHITE SET)' → {'WHITESET'}."""
+    return {
+        k for k in (name_key(t) for t in re.findall(r"\(([^()]+)\)", text or "")) if len(k) >= 4
+    }
 
 
 def _name_words(text: str) -> set[str]:
