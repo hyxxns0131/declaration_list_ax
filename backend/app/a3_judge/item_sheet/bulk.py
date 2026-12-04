@@ -129,7 +129,6 @@ def check(rules: PeriodRules, rows: list[HistoryRow], decl: Declaration | None =
     return _problems(rows, settings)
 
 
-REVIEW_NOTICE = "검토용 — 여러 신고건이 함께 있습니다. 유니패스에는 신고건별 파일을 올리세요."
 REVIEW_HEAD = ("신고건", "신고 가능", "막힌 이유")
 
 
@@ -141,7 +140,7 @@ def review_workbook(
     wb = Workbook()
     ws = wb.active
     ws.title = "검토용_전체"
-    ws.append([REVIEW_NOTICE])
+    # 12/04 LSY: 엑셀은 안내 행 없이 바로 머리글·행(검토용이라는 건 파일 이름·시트 이름으로)
     ws.append([*REVIEW_HEAD, *(h for h, _ in HEADERS)])
     pairs = alias_pairs()
     for i, (no, _d, rows) in enumerate(items):

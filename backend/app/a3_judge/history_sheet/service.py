@@ -15,6 +15,7 @@
 
 import hashlib
 import json
+import re
 from datetime import datetime
 
 from app.a1_history.arrival.service import COLS as ARRIVAL_COLS
@@ -153,7 +154,7 @@ def build_values(
 # A1 체크박스 = '만들기' 스위치: 행을 체크하고 A1을 체크하면 프로그램이 체크한 행으로 품목사항 시트를 만들고 체크를 모두 푼다.
 CHECK_HEAD = "체크"
 TRIGGER_TEXT = (
-    "← 품목사항 만들기: 행 왼쪽 칸을 체크한 뒤 A1 칸을 체크하면, 체크한 행으로 품목사항 시트를 만듭니다"
+    "품목사항 만들기: 행 왼쪽 칸을 체크한 뒤 A1 칸을 체크하면, 체크한 행으로 품목사항 시트를 만듭니다"
     "(신고건마다 1개, 프로그램이 켜져 있을 때 몇 초 안에). 만든 뒤 체크는 풀립니다."
 )
 
@@ -169,7 +170,7 @@ def sheet_values(
     """build_values 결과 → 시트용(순수 함수): 맨 앞 체크박스 열, 맨 끝 구분 열 뺌. checked = 체크를 남길 행 id."""
     keep = checked or set()
     out: list[list[str | bool]] = [
-        [False, f"{TRIGGER_TEXT}  |  {values[0][0]}"],
+        [False, _stamp(values[0][0])],
         [CHECK_HEAD, *values[1][:-1]],
     ]
     for i, v in enumerate(values[2:]):
@@ -179,6 +180,14 @@ def sheet_values(
 
 def _on(v: object) -> bool:
     return v is True or str(v).upper() == "TRUE"
+
+
+def _stamp(notice_line: str) -> str:
+    """B1 = 반영 시각이 맨 앞(12/04 LSY): '2026-12-04 15:00 반영 · 안내…'."""
+    m = re.search(r"\(마지막 반영 ([^)]*)\)\s*$", notice_line)
+    if not m:
+        return notice_line
+    return f"{m.group(1)} 반영 · {notice_line[: m.start()].strip()}"
 
 
 def read_checks(col: list[object], ids: list[str]) -> tuple[bool, list[str]]:
@@ -225,6 +234,22 @@ def checkbox_requests(gid: int, sv: list[list[str | bool]]) -> list[dict]:
                 }
             )
             start = None
+    # A1 체크박스 메모 = 쓰는 법(12/04 LSY)
+    reqs.append(
+        {
+            "updateCells": {
+                "range": {
+                    "sheetId": gid,
+                    "startRowIndex": 0,
+                    "endRowIndex": 1,
+                    "startColumnIndex": 0,
+                    "endColumnIndex": 1,
+                },
+                "rows": [{"values": [{"note": TRIGGER_TEXT}]}],
+                "fields": "note",
+            }
+        }
+    )
     # 1행 안내는 옆 빈 칸으로 넘쳐 보이게(전체는 '잘라 보임'이라)
     reqs.append(
         {
@@ -490,7 +515,7 @@ def _checks(shipper_id: str, sid: str, h: dict[str, str]) -> dict:
     msg = f"{now} 품목사항 {made}건 만듦" + (f" / 못 만듦: {' / '.join(why)}" if why else "")
     data = [
         {"range": "A1", "values": [[False]]},
-        {"range": "B1", "values": [[f"{TRIGGER_TEXT}  |  {msg}"]]},
+        {"range": "B1", "values": [[f"{msg} · {NOTICE}"]]},
     ]
     data += [{"range": f"A{i + 1}", "values": [[False]]} for i in range(2, len(col)) if _on(col[i])]
     _call(

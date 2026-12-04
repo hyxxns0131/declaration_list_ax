@@ -91,3 +91,10 @@ def test_col_widths_note_fixed_and_notice_skipped():
     vals = [["아주 긴 안내 문구" * 10], ["B/L", "비고"], ["ABCDEFGHIJ", "⚠️ 길고 긴 경고" * 20]]
     w = col_widths(vals, skip_rows=1, header_row=1)
     assert w == [12, NOTE_CHARS]
+
+
+def test_b1_time_first():
+    from app.a3_judge.history_sheet.service import sheet_values
+
+    sv = sheet_values(build_values("A", [], [], "2026-12-04 15:00"), [])
+    assert sv[0][1].startswith("2026-12-04 15:00 반영 · ") and NOTICE in sv[0][1]
