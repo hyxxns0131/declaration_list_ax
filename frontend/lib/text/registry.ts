@@ -90,6 +90,8 @@ export const REGISTRY = {
     registering: "등록하는 중…",
     skip: "빼기",
     done: (p: number, r: number, j: number) => `등록 완료: 제품 ${p}건, 실적 ${r}건 · 검역이력 ${j}행 다시 판단`,
+    driveSaved: (n: number, failed: number, why: string) =>
+      failed ? `드라이브 저장 ${n}개 · 실패 ${failed}개 (${why})` : n ? `드라이브 서류 접수 폴더에 ${n}개 저장` : why ? `드라이브 저장 안 함: ${why}` : "",
     drop: "수입신고서·시험성적서(PDF 또는 판독 JSON)를 고르세요",
     reading: "판독하는 중…",
     needCheck: "확인 필요",

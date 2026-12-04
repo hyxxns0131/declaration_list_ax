@@ -79,14 +79,12 @@ def commit(upload_id: str, body: CommitIn) -> dict:
     out["rejudged"] = fill_service.fill(out["shipper_id"])["judged"]
     up = store.get_upload(upload_id) or {}
     out["drive"] = drive.status()
-    if out["drive"]["ok"]:
-        for c in up.get("candidates", []):
-            folder = store_folder(out["shipper_id"], c)
-            path = next(
-                iter(sorted((records_dir(out["shipper_id"])).glob(f"{c['doc_id']}_*"))), None
-            )
-            if path:
-                drive.upload(path, c["filename"], folder)
+    # A2-4: 직접 올린 서류는 드라이브(연습용 쓰기 폴더)의 서류 접수/{화주}기업/현품 사진 및 라벨/{모델·실적번호}/에도 저장
+    from app.a2_registry.drive_sync.service import save_upload
+
+    out["drive_saved"] = save_upload(
+        out["shipper_id"], up.get("candidates", []), records_dir(out["shipper_id"])
+    )
     return out
 
 
