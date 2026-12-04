@@ -200,8 +200,24 @@ def is_sample_no(material: str) -> bool:
     return "검체" in (material or "")
 
 
+def _color_base(color: str) -> str:
+    """'흰색(WHITE)' → '흰색'. 괄호 안 영문 표기만 다른 색은 같은 색으로 본다(12/04)."""
+    return re.sub(r"\(.*?\)", "", color or "").replace(" ", "")
+
+
 def dedupe_samples(samples: list) -> list:
-    """같은 검체가 두 줄(색상 있는 줄 + 빈 줄, 비고 '검체(1) / 색' · '검체(1)')로 나오면 빈 줄을 뺀다(12/04)."""
+    """같은 검체가 두 줄(색상 있는 줄 + 빈 줄, 비고 '검체(1) / 색' · '검체(1)')로 나오면 빈 줄을 뺀다(12/04).
+    재질·부위가 같고 색이 '흰색(WHITE)'·'흰색'처럼 표기만 다르면 긴 표기 1줄만 남긴다."""
+    by_key: dict[tuple[str, str, str], object] = {}
+    for s in samples:
+        key = (s.material, s.part, _color_base(s.color))
+        if not key[2]:
+            by_key[(s.material, s.part, f"#{id(s)}")] = s
+            continue
+        old = by_key.get(key)
+        if old is None or len(s.color) > len(old.color):  # type: ignore[attr-defined]
+            by_key[key] = s
+    samples = [s for s in samples if s in by_key.values()]
     out = []
     for s in samples:
         dup = (
@@ -231,14 +247,20 @@ def save_original(shipper_id: str, data: bytes, filename: str) -> tuple[str, Pat
     return doc_id, path
 
 
-def create_upload(shipper_id: str, files: list[tuple[str, bytes]], known: set[str]) -> dict:
+def create_upload(
+    shipper_id: str,
+    files: list[tuple[str, bytes]],
+    known: set[str],
+    folders: list[str] | None = None,
+) -> dict:
     cands: list[Candidate] = []
-    for filename, data in files:
+    for i, (filename, data) in enumerate(files):
         doc_id, path = save_original(shipper_id, data, filename)
         kind, parsed, parser, warns = read_file(path, filename)
-        cands.append(
-            make_candidate(shipper_id, kind, parsed, filename, doc_id, parser, warns, known)
-        )
+        c = make_candidate(shipper_id, kind, parsed, filename, doc_id, parser, warns, known)
+        c.folder = folders[i] if folders and i < len(folders) else ""
+        cands.append(c)
+    fill_missing_receipt_no(cands)
     upload_id = uuid.uuid4().hex[:12]
     body = {
         "upload_id": upload_id,
@@ -247,6 +269,35 @@ def create_upload(shipper_id: str, files: list[tuple[str, bytes]], known: set[st
     }
     store.save_upload(upload_id, shipper_id, body)
     return body
+
+
+def fill_missing_receipt_no(cands: list[Candidate]) -> None:
+    """접수번호가 빈 시험성적서: ① 파일 이름의 12자리 → ② 같은 폴더 정밀 수입신고서 번호가 1개면 그 번호.
+    채운 값은 '확인 필요'로 표시한다(12/04). 여러 개면 비워 두고 이유를 남긴다."""
+    for c in cands:
+        if c.kind != "시험성적서" or c.receipt_no:
+            continue
+        m = re.search(r"(?<!\d)(\d{12})(?!\d)", c.filename)
+        if m:
+            c.receipt_no = m.group(1)
+            c.warnings.insert(0, "접수번호: 파일 이름에서 가져옴 - 확인 필요")
+        elif c.folder:
+            decls = [
+                d for d in cands if d.kind == "수입신고서" and d.folder == c.folder and d.receipt_no
+            ]
+            nos = sorted({d.receipt_no for d in decls if d.inspection_type == "정밀"}) or sorted(
+                {d.receipt_no for d in decls}
+            )
+            if len(nos) == 1:
+                c.receipt_no = nos[0]
+                c.warnings.insert(0, "접수번호: 같은 폴더 수입신고서 번호 사용 - 확인 필요")
+            elif nos:
+                c.warnings.insert(
+                    0, f"접수번호 없음 - 같은 폴더 수입신고서 번호가 여러 개({', '.join(nos)})"
+                )
+        if not c.receipt_no and not any(w.startswith("접수번호") for w in c.warnings):
+            c.warnings.insert(0, "접수번호 없음 - 파일 이름이나 폴더에서도 찾지 못함")
+        c.status["receipt_no"] = "need_check"
 
 
 def _merge_record(

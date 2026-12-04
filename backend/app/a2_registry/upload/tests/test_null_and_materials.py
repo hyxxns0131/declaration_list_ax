@@ -145,3 +145,43 @@ def test_report_only_material_needs_check(env):
     up.commit_upload(body2["upload_id"], [])
     rec, _ = store.get_record("202100000001")
     assert rec.materials == ["도자기제", "유리제"] and "재질 확인 필요" not in rec.memo
+
+
+SET_REPORT = {
+    "kind": "시험성적서",
+    "data": {
+        "receipt_no": "",
+        "product_ko": "식탁용식기",
+        "samples": [
+            {"material": "검체(1)", "part": "숟가락, 뚜껑", "color": "흰색(WHITE)", "remark": ""},
+            {"material": "검체(1)", "part": "숟가락, 뚜껑", "color": "흰색", "remark": ""},
+            {"material": "검체(1)", "part": "숟가락, 뚜껑", "color": "주황색(FLAME)", "remark": ""},
+            {"material": "검체(1)", "part": "숟가락, 뚜껑", "color": "주황색", "remark": ""},
+        ],
+        "warnings": [],
+    },
+}
+
+
+def test_set_report_colors_deduped():
+    """세트 성적서: '흰색(WHITE)'·'흰색'은 1줄로, 부위(구성품) 칸은 그대로."""
+    body_samples = up.dedupe_samples(up.TestReport.model_validate(SET_REPORT["data"]).samples)
+    assert [s.color for s in body_samples] == ["흰색(WHITE)", "주황색(FLAME)"]
+    assert body_samples[0].part == "숟가락, 뚜껑"
+
+
+def test_empty_receipt_no_from_filename_or_folder(env):
+    """접수번호 빈 성적서: 파일 이름 12자리 → 같은 폴더 정밀 수입신고서 번호."""
+    b1 = up.create_upload("B", [("202100000001 시험성적서.json", _j(SET_REPORT))], set())
+    assert b1["candidates"][0]["receipt_no"] == "202100000001"
+    files = [
+        ("시험성적서.json", _j(SET_REPORT)),
+        ("수입신고서.json", _j(DECL_PRECISE)),
+        ("서류.json", _j(DECL_DOC)),
+    ]
+    b2 = up.create_upload("B", files, set(), ["F1", "F1", "F1"])
+    rep = b2["candidates"][0]
+    assert rep["receipt_no"] == "202100000001"  # 서류 건(2026)이 아닌 정밀 건 번호
+    assert "확인 필요" in rep["warnings"][0]
+    b3 = up.create_upload("B", files, set(), ["F2", "F1", "F1"])  # 다른 폴더면 못 채움
+    assert b3["candidates"][0]["receipt_no"] == ""

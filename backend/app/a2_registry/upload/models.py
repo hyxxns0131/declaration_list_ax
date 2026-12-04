@@ -85,3 +85,4 @@ class Candidate(BaseModel):
     previous: dict[str, str] = PField(default_factory=dict)  # 기존 등록 값(다를 때만)
     warnings: list[str] = PField(default_factory=list)
     parser: Literal["json", "llm", "none"] = "json"
+    folder: str = ""  # 드라이브 폴더 id(같은 폴더 수입신고서로 빈 접수번호 채우기, 12/04)
