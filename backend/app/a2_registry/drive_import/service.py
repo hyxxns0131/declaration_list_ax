@@ -177,10 +177,14 @@ def declarations_overview(shipper_id: str) -> list[dict]:
             for r in recs
             if key and key in {history_sheet.model_key(m) for m in r.products}
         )
+        if not key:
+            # 모델 코드 없는 신고서(내솥 등): 공유본 X열 영문 제품명이 같은 줄의 실적번호(12/04)
+            key = history_sheet.name_key(str(p.get("product_en", "")))
+            nos = sorted(raw.get(key, {}).get("nos", [])) if key else []
         is_record = p.get("inspection_type") == "정밀" and p.get("receipt_no") in nos
         out.append(
             {
-                "model": model,
+                "model": model or f"(모델 없음) {p.get('product_en', '')}".strip(),
                 "receipt_no": p.get("receipt_no", ""),
                 "receipt_date": p.get("receipt_date", ""),
                 "accepted_date": p.get("accepted_date", ""),
@@ -189,7 +193,7 @@ def declarations_overview(shipper_id: str) -> list[dict]:
                 "materials": p.get("materials") or [],
                 "record_nos": nos,
                 # 검역 이력 공유본 V열 원래 글자(확인용) — 확인 필요인데 여기 값이 있으면 읽는 규칙 문제
-                "sheet_value": " / ".join(raw.get(key, [])),
+                "sheet_value": " / ".join(raw.get(key, {}).get("raw", [])),
                 "status": "실적" if is_record else ("실적 연결됨" if nos else "확인 필요"),
             }
         )

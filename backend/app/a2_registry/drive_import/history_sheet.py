@@ -15,7 +15,7 @@ from openpyxl import load_workbook
 
 from app.a3_judge.history_lookup.model_key import model_from_name
 from app.core.schema.fields import Evidence
-from app.core.schema.history import C_NAME_KO
+from app.core.schema.history import C_NAME_EN, C_NAME_KO
 from app.core.schema.record import Record
 from app.core.storage import drive
 from app.core.storage import work_db_more as store
@@ -95,7 +95,7 @@ def parse_rows(data: bytes, shipper_id: str) -> list[dict]:
     if idx >= len(wb.worksheets):
         return []
     rows = list(wb.worksheets[idx].iter_rows(values_only=True))
-    head_i, col, name_col = -1, 21, 11  # 머리글을 못 찾으면 V열·L열
+    head_i, col, name_col, en_col = -1, 21, 11, 23  # 머리글을 못 찾으면 V열·L열·X열
     for i, r in enumerate(rows[:15]):
         names = [_norm(v) for v in r]
         hit = [j for j, n in enumerate(names) if n.startswith("실적접수번호")]
@@ -107,6 +107,12 @@ def parse_rows(data: bytes, shipper_id: str) -> list[dict]:
                 if n == _norm(C_NAME_KO) or n.startswith("한글제품명")
             ]
             name_col = nm[0] if nm else name_col
+            en = [
+                j
+                for j, n in enumerate(names)
+                if n == _norm(C_NAME_EN) or n.startswith("영문제품명")
+            ]
+            en_col = en[0] if en else en_col
             break
 
     def cell(r: tuple, j: int) -> str:
@@ -117,13 +123,17 @@ def parse_rows(data: bytes, shipper_id: str) -> list[dict]:
         raw = cell(r, col).strip()
         # '전기밥솥(모델) 부분품'도 같은 모델(본품 실적). 괄호 안 쉼표 뒤는 뺀다
         model = model_from_name(cell(r, name_col)).split(",")[0].strip().upper()
+        if not model_key(model):
+            model = ""  # '전기밥솥부속품(내솥)'처럼 괄호 안이 모델 코드가 아니면 모델 없음 → 영문 제품명으로(12/04)
+        name_en = cell(r, en_col).strip()
+        base = {"model": model, "name_en": name_en, "raw": raw}
         m = CELL_RE.search(raw)
         if not m:
-            if model and raw:
-                out.append({"record_no": "", "approved_on": "", "model": model, "raw": raw})
+            if (model or name_en) and raw:
+                out.append({"record_no": "", "approved_on": "", **base})
             continue
         day = f"{m.group(2)}-{int(m.group(3)):02d}-{int(m.group(4)):02d}" if m.group(2) else ""
-        out.append({"record_no": m.group(1), "approved_on": day, "model": model, "raw": raw})
+        out.append({"record_no": m.group(1), "approved_on": day, **base})
     return out
 
 
@@ -160,28 +170,40 @@ def _raw_path(shipper_id: str):
     return get_settings().data_path / "registry" / f"sheet_raw_{shipper_id}.json"
 
 
+def name_key(name_en: str) -> str:
+    """영문 제품명 비교용('INNER POT' = 'Inner-Pot')."""
+    return "EN:" + model_key(name_en) if model_key(name_en) else ""
+
+
 def _save_raw(shipper_id: str, items: list[dict]) -> None:
-    """모델 → 시트 V열 원래 글자(확인용, 내 PC만). 모델별 표에서 '시트에는 뭐라고 적혔나'를 보인다."""
+    """확인용(내 PC만): 모델(또는 'EN:영문명') → {raw: V열 원래 글자들, nos: 실적번호들}.
+    모델 코드 없는 줄(내솥 등)은 영문 제품명(X열)으로 묶는다(12/04)."""
     import json
 
-    by: dict[str, list[str]] = {}
+    by: dict[str, dict[str, list[str]]] = {}
     for it in items:
-        k = model_key(it.get("model", ""))
-        if k and it.get("raw") and it["raw"] not in by.setdefault(k, []):
-            by[k].append(it["raw"])
+        k = model_key(it.get("model", "")) or name_key(it.get("name_en", ""))
+        if not k:
+            continue
+        d = by.setdefault(k, {"raw": [], "nos": []})
+        if it.get("raw") and it["raw"] not in d["raw"]:
+            d["raw"].append(it["raw"])
+        if it.get("record_no") and it["record_no"] not in d["nos"]:
+            d["nos"].append(it["record_no"])
     p = _raw_path(shipper_id)
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(by, ensure_ascii=False), encoding="utf-8")
 
 
-def sheet_raw(shipper_id: str) -> dict[str, list[str]]:
+def sheet_raw(shipper_id: str) -> dict[str, dict[str, list[str]]]:
     import json
 
     p = _raw_path(shipper_id)
     try:
-        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+        got = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
     except ValueError:
         return {}
+    return {k: v for k, v in got.items() if isinstance(v, dict)}  # 예전 모양은 버림
 
 
 def import_sheet(

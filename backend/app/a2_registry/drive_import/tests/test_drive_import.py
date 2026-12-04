@@ -281,3 +281,33 @@ def test_sheet_cell_variants():
     m = CELL_RE.search("202300233982\n(2023.04.25)")
     assert m.group(2) == "2023" and m.group(4) == "25"
     assert model_key("ab 100") == model_key("AB-100")
+
+
+def test_unmodeled_row_matched_by_english_name(fake):
+    """L열 '전기밥솥부속품(내솥)'(모델 코드 없음) → X열 영문 제품명 INNER POT으로 신고서와 연결(12/04)."""
+    import io
+
+    from openpyxl import Workbook
+
+    from app.a2_registry.drive_import import history_sheet as hs
+    from app.a2_registry.drive_import import service as di
+    from app.a2_registry.products.service import save_product
+    from app.core.schema.history import C_NAME_EN, C_NAME_KO, C_RECORD
+
+    wb = Workbook()
+    ws = wb.active
+    head = [""] * 24
+    head[11], head[21], head[23] = C_NAME_KO, C_RECORD, C_NAME_EN
+    ws.append(head)
+    row = [""] * 24
+    row[11], row[21], row[23] = "전기밥솥부속품(내솥)", "202300000005 (2023.05.05)", "Inner-Pot"
+    ws.append(row)
+    buf = io.BytesIO()
+    wb.save(buf)
+    items = hs.parse_rows(buf.getvalue(), "A")
+    assert items[0]["model"] == "" and items[0]["name_en"] == "Inner-Pot"
+    hs._save_raw("A", items)
+    save_product("A", {"model": "", "product_en": "INNER POT", "receipt_no": "202600000003"})
+    got = di.declarations_overview("A")[0]
+    assert got["record_nos"] == ["202300000005"] and got["status"] == "실적 연결됨"
+    assert got["sheet_value"] == "202300000005 (2023.05.05)"
