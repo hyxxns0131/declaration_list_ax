@@ -8,6 +8,7 @@
 """
 
 import json
+import os
 
 from app.a3_judge.factory.name_match import name_variants, same_company
 from app.core.config import REPO_ROOT
@@ -39,8 +40,41 @@ def _registered(company: str) -> list[dict]:
     ]
 
 
+_SITE_CACHE: dict[str, list[dict]] = {}
+
+
+def _site(company: str) -> list[dict]:
+    """수입식품정보마루 업소명 찾기(크롤링, 탭 2 '업소명으로 찾기'와 같은 것, 12/04 LSY: API 키 없어도).
+    회사 형태만 다른 이름도 한 번 더. 같은 회사만 남긴다. 회사명별로 한 번만 묻는다(행마다 다시 안 감)."""
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return []  # 테스트에서 실제 사이트에 가지 않음
+    key = company.strip().upper()
+    if key in _SITE_CACHE:
+        return _SITE_CACHE[key]
+    from app.a2_registry.factory_codes.service import search_site
+
+    found: list[dict] = []
+    for v in [company, *name_variants(company)]:
+        found = [
+            f for f in search_site(v) if f.get("code") and same_company(f.get("name", ""), company)
+        ]
+        if found:
+            break
+    out = [
+        {
+            "code": f["code"],
+            "name": f.get("name", ""),
+            "address": f.get("address", ""),
+            "status": "정상",
+        }
+        for f in found
+    ]
+    _SITE_CACHE[key] = out
+    return out
+
+
 def lookup(company: str) -> tuple[list[dict] | None, str]:
-    """(공장 목록 또는 None, 출처 'mfds'·'registry'·'mock'·'error'). 식약처에서 못 찾거나 키가 없으면 탭 2 등록 자료."""
+    """(공장 목록 또는 None, 출처 'mfds'·'registry'·'site'·'mock'·'error'). 식약처에서 못 찾거나 키가 없으면 탭 2 등록 자료."""
     if not company:
         return [], "mfds"
     try:
@@ -62,6 +96,9 @@ def lookup(company: str) -> tuple[list[dict] | None, str]:
     reg = _registered(company)
     if reg:
         return reg, "registry"
+    site = _site(company)
+    if site:
+        return site, "site"
     mock = _mock(company)
     if mock:
         return mock, "mock"

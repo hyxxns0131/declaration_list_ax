@@ -48,6 +48,10 @@ export const previewAlertMail = (shipperId: string) =>
 export const getFactories = (withinDays?: number, shipperId?: string) =>
   api<FactoryCode[]>(`/registry/factories${qs({ within_days: withinDays, shipper_id: shipperId })}`);
 
+export type MissingFactory = { name: string; rows: number; models: string[] };
+export const getMissingFactories = (shipperId: string) =>
+  api<MissingFactory[]>(`/registry/factories/missing${qs({ shipper_id: shipperId })}`);
+
 export const patchFactory = (code: string, registeredOn: string | null) =>
   api<FactoryCode>(`/registry/factories/${encodeURIComponent(code)}`, {
     method: "PATCH",

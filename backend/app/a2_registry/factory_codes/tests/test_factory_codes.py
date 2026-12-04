@@ -203,3 +203,18 @@ def test_refresh_prefers_existing_code_in_list(db):
         lookup=lambda _c: {}, today=date(2026, 12, 4), search=lambda _n: []
     )
     assert {"code": "ZZ1000045678", "site_code": "ZZ100045678"} in got["fixed"]
+
+
+def test_missing_codes(monkeypatch):
+    from app.a2_registry.factory_codes import service
+    from app.core.schema.history import C_MAKER, HistoryRow
+    from app.core.storage import work_db
+
+    a = HistoryRow(row_id="1", shipper_id="T", model="111")
+    a.set_ai(C_MAKER, "ABC CERAMICS CO., LTD", [])
+    b = HistoryRow(row_id="2", shipper_id="T", model="222")
+    b.set_ai(C_MAKER, "XYZ LTD (CN0001)", [])
+    monkeypatch.setattr(work_db, "list_rows", lambda sid=None: [a, b])
+    got = service.missing_codes("T")
+    assert [g["name"] for g in got] == ["ABC CERAMICS CO., LTD"]
+    assert got[0]["models"] == ["111"]

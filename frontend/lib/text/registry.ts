@@ -69,6 +69,10 @@ export const REGISTRY = {
     empty: "등록된 해외제조업소 코드가 없습니다. 수입신고서·성적서를 올리면 코드가 모입니다.",
     soon: (n: number) => `만료 임박 D-${n}`,
     saved: (code: string) => `${code} 만료일을 저장했습니다`,
+    missingTitle: (n: number) => `코드를 못 찾은 업소 ${n}곳`,
+    missingNote: "검역이력에 제조사 이름은 있는데 업소코드가 없는 곳입니다. 이 업소의 수입신고서·성적서를 올리면 기능 3이 이름으로 코드를 찾습니다.",
+    missingCols: { name: "업소명(서류 그대로)", rows: "행 수", models: "모델" },
+    missingEmpty: "모든 제조사에 업소코드가 있습니다.",
   },
   candidates: {
     title: (name: string) => `등록 후보 · ${name}`,

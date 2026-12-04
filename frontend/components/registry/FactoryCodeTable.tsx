@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/Button";
 import { ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { fmtDate } from "@/lib/format";
-import { getFactories, patchFactoryExpires, searchFactorySite, type SiteFactory } from "@/lib/api/registry";
+import { getFactories, getMissingFactories, type MissingFactory, patchFactoryExpires, searchFactorySite, type SiteFactory } from "@/lib/api/registry";
 import { REGISTRY } from "@/lib/text/registry";
 import type { FactoryCode, FactoryStatus } from "@/lib/types/registry";
 
@@ -33,6 +33,7 @@ export function FactoryCodeTable({
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [missing, setMissing] = useState<MissingFactory[] | null>(null);
   const [found, setFound] = useState<{ code: string; items: SiteFactory[] } | null>(null);
 
   const load = useCallback(() => {
@@ -40,6 +41,7 @@ export function FactoryCodeTable({
     setError(null);
     setRows(null);
     getFactories(undefined, shipperId).then(setRows).catch(setError);
+    getMissingFactories(shipperId).then(setMissing).catch(() => setMissing(null));
   }, [shipperId]);
 
   useEffect(() => {
@@ -160,6 +162,37 @@ export function FactoryCodeTable({
             ))}
           </tbody>
         </table>
+      )}
+      {/* 하단 토글(12/04 LSY): 검역이력에서 업소코드를 못 찾은 제조사 */}
+      {missing && (
+        <details style={{ marginTop: space.md }}>
+          <summary style={{ cursor: "pointer", fontWeight: 700, color: missing.length ? colors.mismatch : colors.muted }}>
+            {F.missingTitle(missing.length)}
+          </summary>
+          <p style={{ fontSize: font.sm, color: colors.muted, margin: `${space.xs}px 0` }}>{F.missingNote}</p>
+          {missing.length === 0 ? (
+            <Notice>{F.missingEmpty}</Notice>
+          ) : (
+            <table style={{ width: "100%", borderCollapse: "collapse" }}>
+              <thead>
+                <tr>
+                  <th style={th}>{F.missingCols.name}</th>
+                  <th style={th}>{F.missingCols.rows}</th>
+                  <th style={th}>{F.missingCols.models}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {missing.map((m) => (
+                  <tr key={m.name}>
+                    <td style={td}>{m.name}</td>
+                    <td style={td}>{m.rows}</td>
+                    <td style={{ ...td, fontSize: font.sm }}>{m.models.join(", ") || "-"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </details>
       )}
     </section>
   );

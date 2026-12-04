@@ -18,6 +18,12 @@ def list_factories(
     return service.list_factories(within_days, shipper_id=shipper_id)
 
 
+@router.get("/factories/missing")
+def missing_codes(shipper_id: str) -> list[dict]:
+    """검역이력에서 업소코드를 못 찾은 제조사 이름(12/04)."""
+    return service.missing_codes(shipper_id)
+
+
 @router.post("/factories/refresh")
 def refresh_factories() -> dict:
     """등록일 빈 코드를 식약처 사이트에서 채우기(google-test 전용)."""

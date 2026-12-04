@@ -311,3 +311,23 @@ def search_site(name: str) -> list[dict]:
     from app.a2_registry.factory_codes import mfds_bssh
 
     return mfds_bssh.search_by_name(name)
+
+
+def missing_codes(shipper_id: str) -> list[dict]:
+    """검역이력에 제조사 이름은 있는데 업소코드가 없는 업소(12/04 LSY: 탭 2 하단 토글).
+    이 업소의 수입신고서·성적서를 탭 2에 올리면 기능 3이 이름으로 코드를 찾는다. 이름별 행 수·모델."""
+    from app.a3_judge.history_lookup.model_key import split_maker
+    from app.core.schema.history import C_MAKER
+    from app.core.storage.work_db import list_rows
+
+    out: dict[str, dict] = {}
+    for row in list_rows(shipper_id):
+        name, code = split_maker(row.text(C_MAKER))
+        name = (name or "").strip()
+        if not name or code:
+            continue
+        item = out.setdefault(name, {"name": name, "rows": 0, "models": []})
+        item["rows"] += 1
+        if row.model and row.model not in item["models"]:
+            item["models"].append(row.model)
+    return sorted(out.values(), key=lambda x: -x["rows"])
