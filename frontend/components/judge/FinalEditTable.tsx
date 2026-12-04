@@ -145,8 +145,9 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
               ...tdBase,
               ...stickyCol(c, check ? colors.needCheckSoft : lock ? colors.bgSubtle : colors.bg),
               cursor: canEdit ? "cell" : "default",
-              color: c === 0 || !canEdit ? colors.muted : colors.text,
-              fontWeight: c === 0 && line.newGroup ? 700 : 400,
+              // 문제 칸(12/04): 빨간 굵은 글자로만 표시(LSY: 색·표시 중 하나만). 빈 칸은 '확인 필요'
+              color: check ? colors.mismatch : c === 0 || !canEdit ? colors.muted : colors.text,
+              fontWeight: check || (c === 0 && line.newGroup) ? 700 : 400,
               background: check
                 ? colors.needCheckSoft
                 : c < STICKY_LEFT.length
@@ -156,7 +157,11 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                   : columns[c - 1] === MATERIAL_COL
                     ? line.matColor // 원본 시트처럼 같은 재질 = 같은 색(12/01)
                     : undefined,
-              boxShadow: sel ? `inset 0 0 0 2px ${colors.primary}` : manual ? `inset 3px 0 0 ${colors.edited}` : "none",
+              boxShadow: sel
+                ? `inset 0 0 0 2px ${colors.primary}`
+                : manual
+                    ? `inset 3px 0 0 ${colors.edited}`
+                    : "none",
             }}
           >
             {editC === c ? (
@@ -199,6 +204,8 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                   {line.diff ?? ""}
                 </span>
               </span>
+            ) : check ? (
+              <span>{String(v ?? "").trim() ? v : F.checkEmpty}</span>
             ) : (
               v
             )}
