@@ -13,18 +13,15 @@ import { JUDGE_COLUMNS, JudgeEvidence } from "@/components/judge/JudgeEvidence";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, PageHeader } from "@/components/ui/Card";
-import { ShipperSelect } from "@/components/ui/ShipperSelect";
 import { EmptyState, ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
-import { shippers as getShippers } from "@/lib/api/core";
 import { getColumns, getHistory } from "@/lib/api/history";
 import { getDeclarations, rejudgeShipper } from "@/lib/api/judge";
 import { fmtDate, shown } from "@/lib/format";
 import { T } from "@/lib/text/common";
 import { JUDGE } from "@/lib/text/judge";
-import type { Shipper } from "@/lib/types/core";
 import type { Declaration, HistoryRow } from "@/lib/types/history";
-import { SHIPPER_KEY, rememberShipper } from "@/lib/hooks/useShipper";
+import { useShipper } from "@/lib/hooks/useShipper";
 
 const P = JUDGE.page;
 
@@ -40,8 +37,8 @@ function attention(row: HistoryRow): string {
 const td = { padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.md, verticalAlign: "top" } as const;
 
 export default function JudgePage() {
-  const [shippers, setShippers] = useState<Shipper[]>([]);
-  const [shipperId, setShipperId] = useState("");
+  // 화주는 사이드바 '화주' 목록에서만 바꾼다(12/04 통일). 바꾸면 이 화면도 바로 따라감
+  const { shipperId, error: shipperError } = useShipper();
   const [decls, setDecls] = useState<Declaration[] | null>(null);
   const [rows, setRows] = useState<HistoryRow[]>([]);
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -66,14 +63,8 @@ export default function JudgePage() {
   }, [shipperId]);
 
   useEffect(() => {
-    getShippers()
-      .then((list) => {
-        setShippers(list);
-        const saved = window.localStorage.getItem(SHIPPER_KEY);
-        setShipperId(list.find((s) => s.shipper_id === saved)?.shipper_id ?? list[0]?.shipper_id ?? "");
-      })
-      .catch(setError);
-  }, []);
+    if (shipperError) setError(shipperError);
+  }, [shipperError]);
 
   const load = useCallback(async () => {
     if (!shipperId) return;
@@ -95,7 +86,6 @@ export default function JudgePage() {
     setOpen(new Set());
     opened.current = false;
     if (!shipperId) return;
-    rememberShipper(shipperId);
     // 버튼 줄이기(12/01): [다시 판단]·[신고건 다시 계산]을 없애고 탭을 열 때 자동으로(확정 값·승인 행·수동 신고건은 그대로)
     setBusy(true);
     rejudgeShipper(shipperId, true)
@@ -158,7 +148,6 @@ export default function JudgePage() {
         sub={P.sub}
         actions={
           <>
-            <ShipperSelect shippers={shippers} value={shipperId} onChange={setShipperId} />
             {busy && <span style={{ fontSize: font.sm, color: colors.muted }}>{P.autoJudging}</span>}
           </>
         }

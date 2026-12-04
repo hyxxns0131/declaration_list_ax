@@ -17,7 +17,7 @@ export type RecordFilterState = {
 };
 
 const STATUS: [RecStatus, string][] = [
-  ["usable", "사용 가능(유효·만료 임박)"],
+  ["usable", "사용 가능"],
   ["check", "확인할 것만"],
   ["유효", "유효"],
   ["만료 임박", "만료 임박"],
@@ -34,8 +34,8 @@ type FieldKey = "any" | "record_no" | "factory" | "model" | "material" | "memo";
 const FIELDS: [FieldKey, string][] = [
   ["any", "모든 칸"],
   ["record_no", "실적번호"],
-  ["factory", "제조업소(코드·이름·주소)"],
-  ["model", "모델·품명"],
+  ["factory", "제조업소"],
+  ["model", "모델"],
   ["material", "재질"],
   ["memo", "메모"],
 ];
@@ -101,8 +101,9 @@ export function RecordFilter({
 }) {
   const set = (patch: Partial<RecordFilterState>) => onChange({ ...value, ...patch });
   return (
-    <div style={{ display: "flex", gap: space.xs, alignItems: "center", flexWrap: "wrap" }}>
-      <select aria-label="상태" value={value.status} onChange={(e) => set({ status: e.target.value as RecStatus })} style={box}>
+    // 한 줄 유지(12/04): 줄바꿈 없이, 좁으면 옆으로 넘김
+    <div style={{ display: "flex", gap: space.xs, alignItems: "center", flexWrap: "nowrap", overflowX: "auto", whiteSpace: "nowrap" }}>
+      <select aria-label="상태" title="사용 가능 = 유효·만료 임박" value={value.status} onChange={(e) => set({ status: e.target.value as RecStatus })} style={box}>
         {STATUS.map(([k, l]) => (
           <option key={k} value={k}>
             {l}
@@ -124,6 +125,7 @@ export function RecordFilter({
           {n === 2 && <b style={{ fontSize: font.sm }}>AND</b>}
           <select
             aria-label={`조건 ${n} 칸`}
+            title="제조업소 = 코드·이름·주소, 모델 = 모델·품명"
             value={n === 1 ? value.f1 : value.f2}
             onChange={(e) => set(n === 1 ? { f1: e.target.value as FieldKey } : { f2: e.target.value as FieldKey })}
             style={box}
@@ -139,7 +141,7 @@ export function RecordFilter({
             aria-label={`조건 ${n} 글자`}
             value={n === 1 ? value.v1 : value.v2}
             onChange={(e) => set(n === 1 ? { v1: e.target.value } : { v2: e.target.value })}
-            style={{ ...box, width: 140 }}
+            style={{ ...box, width: 110 }}
           />
         </span>
       ))}

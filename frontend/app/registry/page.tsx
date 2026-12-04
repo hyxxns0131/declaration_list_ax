@@ -11,18 +11,15 @@ import { Button } from "@/components/ui/Button";
 import { Card, PageHeader, StatCard, StatGrid } from "@/components/ui/Card";
 import { EmptyState, ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { space } from "@/components/ui/tokens";
-import { shippers as getShippers } from "@/lib/api/core";
 import { driveImportRegistry, driveItemCodes, getRecords, linkRounds } from "@/lib/api/registry";
-import { T } from "@/lib/text/common";
 import { REGISTRY } from "@/lib/text/registry";
-import type { Shipper } from "@/lib/types/core";
 import type { PreciseRecord } from "@/lib/types/registry";
-import { SHIPPER_KEY, rememberShipper } from "@/lib/hooks/useShipper";
+import { useShipper } from "@/lib/hooks/useShipper";
 
 
 export default function RegistryPage() {
-  const [shippers, setShippers] = useState<Shipper[]>([]);
-  const [shipperId, setShipperId] = useState("");
+  // 화주는 사이드바 '화주' 목록에서만 바꾼다(12/04 통일)
+  const { shippers, shipperId, error: shipperError } = useShipper();
   // 거르기(12/04): 탭 4와 같은 모양, 화면에서만 거름
   const [filter, setFilter] = useState<RecordFilterState>(emptyRecordFilter);
   const [error, setError] = useState<unknown>(null);
@@ -33,14 +30,8 @@ export default function RegistryPage() {
   const [overviewKey, setOverviewKey] = useState(0);
 
   useEffect(() => {
-    getShippers()
-      .then((list) => {
-        setShippers(list);
-        const saved = window.localStorage.getItem(SHIPPER_KEY);
-        setShipperId(list.find((s) => s.shipper_id === saved)?.shipper_id ?? list[0]?.shipper_id ?? "");
-      })
-      .catch(setError);
-  }, []);
+    if (shipperError) setError(shipperError);
+  }, [shipperError]);
 
   const load = useCallback(() => {
     if (!shipperId) return;
@@ -158,21 +149,6 @@ export default function RegistryPage() {
       </StatGrid>
       <Card>
       <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap", marginBottom: space.sm }}>
-        <select
-          value={shipperId}
-          onChange={(e) => {
-            setShipperId(e.target.value);
-            rememberShipper(e.target.value);
-          }}
-          style={{ padding: space.xs }}
-          aria-label={T.shipper}
-        >
-          {shippers.map((s) => (
-            <option key={s.shipper_id} value={s.shipper_id}>
-              {s.display_name}
-            </option>
-          ))}
-        </select>
         <RecordFilter value={filter} onChange={setFilter} shown={records?.length ?? 0} total={all?.length ?? 0} />
       </div>
 
