@@ -207,3 +207,29 @@ def test_history_sheet_records(fake):
     assert len(items) == 2 and items[1]["model"] == "AB-100"  # 부분품 줄도 같은 모델
     assert rec.products == ["AB-100"]
     assert not rec.factory_code and not rec.materials  # 재질·제조사는 안 읽음
+
+
+def test_history_sheet_found_in_parent(monkeypatch):
+    """시트가 '서류 접수 (공유본)' 폴더와 나란히(한 단계 위) 있어도 찾는다."""
+    from app.a2_registry.drive_import import history_sheet as hs
+    from app.core.storage import drive
+
+    sheet = {"id": "S1", "name": "검역 이력 (공유본)", "mimeType": drive.SHEET_MIME}
+    kids = {
+        "INBOX": [],
+        "TOP": [
+            {"id": "INBOX", "name": "서류 접수 (공유본)", "mimeType": drive.FOLDER_MIME},
+            sheet,
+        ],
+    }
+    monkeypatch.setattr(drive, "list_children", lambda fid, h: kids.get(fid, []))
+
+    class R:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"parents": ["TOP"]}
+
+    monkeypatch.setattr(drive, "google_request", lambda *a, **k: R())
+    assert hs.find_sheet("INBOX", {})["id"] == "S1"

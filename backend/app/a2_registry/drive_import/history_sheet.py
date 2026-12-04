@@ -26,10 +26,51 @@ CELL_RE = re.compile(r"(\d{12})\s*\(?\s*(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})")
 REF = "drive-sheet:검역이력공유본"
 
 
-def find_sheet(root_id: str, h: dict[str, str]) -> dict | None:
-    for k in drive.list_children(root_id, h):
+def _sheet_in(folder_id: str, h: dict[str, str]) -> dict | None:
+    for k in drive.list_children(folder_id, h):
         if k.get("mimeType") == drive.SHEET_MIME and NAME_RE.search(str(k.get("name", ""))):
             return k
+    return None
+
+
+def find_sheet(root_id: str, h: dict[str, str]) -> dict | None:
+    """'검역 이력 (공유본)' 시트 찾기: ① 서류접수 폴더 안 → ② 그 위 폴더(서류 접수와 나란히 있음, LSY 12/04)
+    → ③ 드라이브 전체에서 이름으로."""
+    got = _sheet_in(root_id, h)
+    if got:
+        return got
+    try:
+        r = drive.google_request(
+            "GET",
+            f"{drive.API}/{root_id}",
+            params={"fields": "parents", "supportsAllDrives": "true"},
+            headers=h,
+            timeout=30,
+        )
+        r.raise_for_status()
+        for parent in r.json().get("parents", []):
+            got = _sheet_in(parent, h)
+            if got:
+                return got
+        r = drive.google_request(
+            "GET",
+            drive.API,
+            params={
+                "q": f"name contains '검역' and mimeType = '{drive.SHEET_MIME}' and trashed = false",
+                "fields": "files(id,name,mimeType)",
+                "pageSize": 50,
+                "supportsAllDrives": "true",
+                "includeItemsFromAllDrives": "true",
+            },
+            headers=h,
+            timeout=30,
+        )
+        r.raise_for_status()
+        for k in r.json().get("files", []):
+            if NAME_RE.search(str(k.get("name", ""))):
+                return k
+    except Exception:  # noqa: BLE001 — 못 찾으면 '시트 없음'으로
+        return None
     return None
 
 
@@ -108,7 +149,7 @@ def import_sheet(shipper_id: str, root_id: str, h: dict[str, str]) -> tuple[list
     """(등록한 실적번호, 안내 문구). 시트가 없거나 못 읽어도 예외 없이 이유만."""
     f = find_sheet(root_id, h)
     if not f:
-        return [], "서류접수 폴더에 '검역 이력 공유본' 시트가 없음"
+        return [], "'검역 이력 (공유본)' 시트를 찾지 못함(서류 접수 폴더·그 위 폴더·이름 검색)"
     try:
         d = drive.download_doc(f)
         items = parse_rows(d[1], shipper_id) if d else []
