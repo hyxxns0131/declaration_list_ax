@@ -439,7 +439,7 @@ def _name_words(text: str) -> set[str]:
 
 
 def _row_record_nos(row: HistoryRow, ctx: JudgeContext) -> list[str]:
-    """행의 실적접수번호: 행 칸 → 같은 모델 과거 이력 칸 순서."""
+    """행의 실적접수번호: 행 칸 → 같은 모델 과거 이력 칸 → 이 모델이 든 탭 2 실적 순서."""
     nos: list[str] = []
     texts = [row.text(C_RECORD)] + [
         h.text(C_RECORD)
@@ -451,6 +451,13 @@ def _row_record_nos(row: HistoryRow, ctx: JudgeContext) -> list[str]:
             no, _ = parse_record_cell(part)
             if no and no not in nos:
                 nos.append(no)
+    # 탭 2 실적의 모델 목록(A사: 드라이브 모델 폴더 이름)에 이 모델이 있으면 그 실적번호도(12/04:
+    # 폴더 이름 = 모델인데 수입신고서 JSON 모델 칸이 달라 못 잇던 문제)
+    mk = name_key(row.model or "")
+    if mk:
+        for r in ctx.records:
+            if r.record_no not in nos and mk in {name_key(m) for m in r.products}:
+                nos.append(r.record_no)
     return nos
 
 

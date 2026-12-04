@@ -360,3 +360,13 @@ def test_korean_name_ambiguous_not_picked():
     row = _row("", "INNER POT")
     row.set_ai(C_NAME_KO, "내솥")
     assert product_for(row, ctx) is None
+
+
+def test_model_in_record_folder_links_to_record_decl():
+    """A사: 모델 폴더 이름이 실적 모델 목록에만 있고 신고서 JSON 모델 칸은 다름 → 그 실적번호 신고서(12/04)."""
+    from app.core.schema.record import Record
+
+    ctx = _ctx([P_POT])
+    ctx.records = [Record(record_no="202400000501", products=["XYZ-A1234BK"])]
+    assert product_for(_row("XYZ-A1234BK", "XYZ-A1234BK"), ctx) is P_POT
+    assert product_for(_row("OTHER-9999", "OTHER-9999"), ctx) is None
