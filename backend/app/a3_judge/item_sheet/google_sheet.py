@@ -19,8 +19,8 @@ import httpx
 
 from app.a3_judge.item_sheet.alias_mask import alias_values
 from app.a3_judge.item_sheet.build import FORM_HEADERS, build_item_sheet
-from app.a3_judge.item_sheet.bulk import _declarations, _problems, _safe
-from app.a4_settings.engine.service import get_rules
+from app.a3_judge.item_sheet.bulk import _declarations, _safe, check
+from app.a3_judge.item_sheet.period_rules import PeriodRules
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.storage import drive, google_auth
@@ -111,7 +111,11 @@ def _call(method: str, url: str, headers: dict[str, str], **kw) -> dict:
 
 
 def create_item_sheet(
-    shipper_id: str, declaration_id: str, row_ids: list[str] | None = None
+    shipper_id: str,
+    declaration_id: str,
+    row_ids: list[str] | None = None,
+    user_token: str | None = None,
+    rules: PeriodRules | None = None,
 ) -> dict:
     """{ok, reason} 또는 {ok, title, url, rows}. 검사에 걸린 신고건(한 신고건 아님·실적 없음)은 만들지 않는다.
     row_ids: 검역이력에서 체크한 행만(12/04, 같은 신고건 안). 비우면 신고건 전체."""
@@ -125,7 +129,7 @@ def create_item_sheet(
         rows = [r for r in rows if r.row_id in set(row_ids)]
         if not rows:
             raise AppError("bad_rows", "고른 행이 이 신고건에 없습니다.", 400)
-    reasons = _problems(rows, get_rules(shipper_id))
+    reasons = check(rules or PeriodRules(shipper_id, user_token), rows, decl)  # 당시 규칙(12/04)
     if reasons:
         return {"ok": False, "reason": "품목사항을 만들 수 없는 신고건: " + " / ".join(reasons)}
     folder = folder_id()
@@ -139,7 +143,13 @@ def create_item_sheet(
         return {"ok": False, "reason": "구글 로그인 필요(token.json 없음 또는 만료)."}
     # 제목도 공유용이라 별칭으로 한 번 더 가린다(제조업소 칸에 이름이 들어간 경우 대비)
     title = alias_values(
-        [[sheet_title(shipper_id, number, vessel=decl.key.vessel_key, factory=decl.key.factory_code)]]
+        [
+            [
+                sheet_title(
+                    shipper_id, number, vessel=decl.key.vessel_key, factory=decl.key.factory_code
+                )
+            ]
+        ]
     )[0][0]
     # 화주명은 별칭(A사·B사)으로만(공유용 시트, 12/01). 유니패스용 신고 엑셀은 원래 값 그대로
     values = alias_values([list(FORM_HEADERS), *build_item_sheet(rows).rows])
@@ -209,12 +219,15 @@ def mark_stale(shipper_id: str, h: dict[str, str]) -> int:
     return n
 
 
-def create_item_sheets(shipper_id: str, declaration_ids: list[str]) -> dict:
+def create_item_sheets(
+    shipper_id: str, declaration_ids: list[str], user_token: str | None = None
+) -> dict:
     """여러 신고건(엑셀 ZIP을 받을 때). 하나가 실패해도 나머지는 계속. {ok, made, failed:[{id, reason}]}"""
     made, failed = 0, []
+    rules = PeriodRules(shipper_id, user_token)
     for did in declaration_ids:
         try:
-            out = create_item_sheet(shipper_id, did)
+            out = create_item_sheet(shipper_id, did, rules=rules)
         except AppError as e:
             out = {"ok": False, "reason": e.message}
         if out.get("ok"):
