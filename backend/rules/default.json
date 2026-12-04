@@ -1,6 +1,7 @@
 {
   "shipper_id": "default",
   "display_name": "공통 기본값",
+  "folder_search_basis": null,
   "required_docs": ["CI", "PL", "BL", "CO"],
   "photo_submission_mode": "per_declaration",
   "photo_color_required": false,

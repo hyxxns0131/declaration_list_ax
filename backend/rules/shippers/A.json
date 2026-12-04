@@ -1,6 +1,7 @@
 {
   "shipper_id": "A",
   "display_name": "A사(가전)",
+  "folder_search_basis": "model",
   "required_docs": ["CI", "PL", "BL", "CO"],
   "photo_submission_mode": "reuse",
   "photo_color_required": false,

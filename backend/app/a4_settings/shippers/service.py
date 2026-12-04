@@ -145,6 +145,10 @@ def validate(data: dict, rules_dir: Path = RULES_DIR) -> ShipperSettings:
             raise AppError("invalid_input", f"{r['label']}: 목록이어야 합니다.")
         if t == "select_list" and not isinstance(value, list):
             raise AppError("invalid_input", f"{r['label']}: 목록이어야 합니다.")
+        if t == "select" and value is not None and not isinstance(value, str):
+            raise AppError("invalid_input", f"{r['label']}: 고를 수 없는 값입니다.")
+        if t == "select" and value is None and r.get("allow_unset"):
+            continue  # '설정 필요'(아직 안 고름) 허용: 근거 없는 기본값을 두지 않는 규칙(예: 자료 폴더 검색 기준)
         if t in ("multi", "order", "select", "select_list"):
             allowed = {o["value"] for o in r.get("options", [])}
             vals = value if isinstance(value, list) else [value]

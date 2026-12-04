@@ -130,6 +130,18 @@ def rules_at(shipper_id: str, since: str | None, user_token: str | None = None) 
     return _rules_at(shipper_id, since, user_token)
 
 
+# 자료 폴더 검색 기준(JUJ 12/05): 근거 자료 폴더를 무엇으로 찾는지. 값 이름은 a3_judge/model_docs의 basis와 같다.
+FOLDER_SEARCH_BASES = ("model", "record")
+
+
+def folder_search_basis(shipper_id: str, rules_dir: Path = RULES_DIR) -> str | None:
+    """공개(KHS·LSY 읽기용): 'model'(모델번호 폴더) | 'record'(실적번호 폴더) | None(설정 필요 — 새 화주 등).
+    저장·검증은 a4_settings, 실제 폴더 검색 연결은 각 담당(docs/notes/JUJ/folder-search-basis.md).
+    '실적 구분 기준'(사용 가능한 실적 비교 조건)과 다른 설정이다. 모르는 값은 None으로 돌려준다."""
+    v = rule(get_rules(shipper_id, rules_dir), "folder_search_basis")
+    return v if v in FOLDER_SEARCH_BASES else None
+
+
 def rule(settings: ShipperSettings, key: str, fallback: object = None) -> object:
     """스위치 값 읽기(ShipperSettings에 선언 안 된 키도 extra로 들어 있다)."""
     return getattr(settings, key, fallback)

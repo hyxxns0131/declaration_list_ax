@@ -1,6 +1,7 @@
 {
   "shipper_id": "B",
   "display_name": "B사(주방용품)",
+  "folder_search_basis": "record",
   "required_docs": ["CI", "PL", "BL", "CO", "INTAKE_LIST", "PHOTO"],
   "photo_submission_mode": "per_declaration",
   "photo_color_required": true,

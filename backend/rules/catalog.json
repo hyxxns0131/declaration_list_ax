@@ -5,6 +5,10 @@
       "id": "intake",
       "label": "접수",
       "rules": [
+        {"key": "folder_search_basis", "type": "select", "label": "자료 폴더 검색 기준", "proposal": true,
+         "allow_unset": true, "unset_label": "설정 필요",
+         "description": "근거 자료(현품사진·라벨·이전 수입신고서 등)가 든 드라이브 폴더를 무엇으로 찾는지입니다. 모델번호: 모델번호 이름의 폴더, 실적번호: 실적접수번호 이름의 폴더. 사용할 수 있는 실적을 비교하는 '실적 구분 기준'과는 다른 설정입니다. 새 화주는 기본값이 없어 직접 골라야 합니다.",
+         "options": [{"value": "model", "label": "모델번호"}, {"value": "record", "label": "실적번호"}]},
         {"key": "required_docs", "type": "multi", "label": "받는 서류",
          "description": "이 화주가 보내는 서류. 빠진 서류는 행에 '○○ 자료 추가 필요'로 표시합니다.",
          "options": [

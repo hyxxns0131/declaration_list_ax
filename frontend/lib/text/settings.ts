@@ -32,6 +32,15 @@ export const SETTINGS = {
   // 실적 구분 기준(기존 규칙 2개를 한 칸으로, 12/04)
   comboEffect: (part: string, text: string) => `${part}을 넣으면 ${text}`,
   comboUnknown: "확인 필요(지금 값이 선택지와 맞지 않음)",
+  // 근거 없는 기본값을 두지 않는 고르기 칸(catalog allow_unset, 예: 자료 폴더 검색 기준 12/05)
+  unsetFallback: "설정 필요",
+  unsetHint: "아직 고르지 않았습니다. 화주 확인 후 골라 저장해 주세요.",
+  // 저장만 되고 실제 동작에는 아직 연결되지 않은 칸(연결 전에는 '적용됨'으로 보이지 않게)
+  notLinkedLabel: "연결 전:",
+  notLinked: {
+    folder_search_basis:
+      "저장만 되고 아직 자료 폴더 검색에는 쓰이지 않습니다. 지금 검색은 이 값과 관계없이 모델번호 폴더를 먼저, 없으면 실적번호 폴더를 찾습니다(KHS·LSY 연결 작업 후 적용).",
+  } as Record<string, string>,
   effects: {
     required_docs:
       "빠진 서류의 칸에 '○○ 자료 추가 필요'가 붙고 행 상태가 '자료 추가 필요'가 됩니다.",
