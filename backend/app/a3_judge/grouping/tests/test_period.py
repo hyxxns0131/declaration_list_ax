@@ -106,3 +106,20 @@ def test_no_row_period_field_means_no_split(monkeypatch):
     if "rule_since" in period.HistoryRow.model_fields:
         return  # KHS가 칸을 넣으면 이 경우는 없다
     assert period.current_since("A") is None
+
+
+def test_same_factory_code_or_name_groups_together():
+    """제조업소: 코드 대소문자 차이·이름만 있는 행도 같은 공장이면 한 신고건(12/04)."""
+    from app.a3_judge.grouping.split import group_rows
+    from app.a4_settings.engine.service import merge_rules
+    from app.core.schema.history import C_CARGO, C_MAKER, C_MATERIAL
+
+    rows = []
+    for i, maker in enumerate(["ACME CO (cnab12)", "ACME CO (CNAB12)", "Acme Co."]):
+        r = HistoryRow(row_id=f"r{i}", shipper_id="T", model=f"M{i}")
+        r.set_ai(C_CARGO, "26ABCDEFGHI0001")
+        r.set_ai(C_MATERIAL, "폴리프로필렌")
+        r.set_ai(C_MAKER, maker)
+        rows.append(r)
+    decls = group_rows(rows, merge_rules({}, {}, "T"))
+    assert len(decls) == 1

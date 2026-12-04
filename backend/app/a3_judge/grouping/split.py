@@ -1,11 +1,14 @@
 """행 → 신고건 묶음. 키가 같은 행끼리, 최대 행 수에서 끊는다. 순수 함수. 담당: LSY [개선] A3-4"""
 
+import re
+
 from app.a3_judge.grouping.arrival import latest_arrival
 from app.a3_judge.grouping.keys import NO_CARGO_PREFIX, key_tuple, material_key, row_key
 from app.a3_judge.grouping.order import sort_rows
 from app.a3_judge.grouping.period import row_since, with_since
+from app.a3_judge.history_lookup.model_key import norm_company, split_maker
 from app.core.schema.declaration import Declaration, DeclarationKey
-from app.core.schema.history import C_RECORD, HistoryRow
+from app.core.schema.history import C_MAKER, C_RECORD, HistoryRow
 from app.core.schema.shipper import ShipperSettings
 
 W_NO_CARGO = "화물관리번호 없음: 모선명으로 묶음 (확인 필요)"
@@ -24,14 +27,34 @@ def _record_nos(rows: list[HistoryRow]) -> list[str]:
     return out
 
 
+def _name_codes(rows: list[HistoryRow]) -> dict[str, str]:
+    """회사명(정규화) → 업소 코드. 같은 이름에 코드가 하나뿐일 때만(12/04: 코드 없이 이름만 있는 행이 따로 묶이던 것)."""
+    seen: dict[str, set[str]] = {}
+    for r in rows:
+        name, code = split_maker(r.text(C_MAKER))
+        if code and norm_company(name):
+            seen.setdefault(norm_company(name), set()).add(code.strip().upper())
+    return {n: next(iter(c)) for n, c in seen.items() if len(c) == 1}
+
+
+def _same_factory(k: DeclarationKey, codes: dict[str, str]) -> DeclarationKey:
+    """제조업소 키 맞추기: 코드는 대문자·공백 없이, 이름만 있으면 같은 이름 행의 코드로."""
+    fc = (k.factory_code or "").strip()
+    code = codes.get(norm_company(fc)) if fc else None
+    looks_code = bool(re.fullmatch(r"[A-Za-z0-9-]*\d[A-Za-z0-9-]*", fc))
+    fixed = code or (fc.upper() if looks_code else fc)
+    return k if fixed == k.factory_code else k.model_copy(update={"factory_code": fixed})
+
+
 def group_rows(rows: list[HistoryRow], settings: ShipperSettings) -> list[Declaration]:
     """rows는 표 순서. 화주 설정 sort_by로 먼저 정렬하고(비우면 표 순서), 같은 키의 첫 행 순서대로 신고건을 만든다.
 
     규칙 기간(rule_since)이 다른 행은 키가 같아도 따로 묶는다(12/03 JUJ 요청). 신고건에는 그 기간을 적는다.
     """
     buckets: dict[tuple[str, ...], tuple[DeclarationKey, list[HistoryRow]]] = {}
+    codes = _name_codes(rows)
     for r in sort_rows(rows, list(getattr(settings, "sort_by", []) or [])):
-        k = row_key(r, settings)
+        k = _same_factory(row_key(r, settings), codes)
         bucket = (*key_tuple(k), row_since(r))
         if not material_key(r):
             # 재질이 정해지지 않은 행은 한 행씩 따로 둔다(재질 없는 행끼리 묶이지 않게, 11/26 LSY)
