@@ -93,3 +93,14 @@ def test_manual_declaration_number_not_reused(monkeypatch):
     ids = {d.declaration_id: d.row_ids for d in service.recompute("T", current=NEW)}
     assert ids["T-D001"] == ["a"] and ids["T-D005"] == ["b"]
     assert ids["T-D006"] == ["c", "d"]  # 사람 번호·이전 번호 뒤로
+
+
+def test_no_row_period_field_means_no_split(monkeypatch):
+    """행 칸 rule_since가 아직 없으면 규칙을 바꿔도 기간 구분을 하지 않는다(새 행도 묶이게, 12/04)."""
+    from app.a3_judge.grouping import period
+    from app.a4_settings.engine import service as engine
+
+    monkeypatch.setattr(engine, "current_rules_since", lambda sid: "2026-12-04T09:00:00+09:00")
+    if "rule_since" in period.HistoryRow.model_fields:
+        return  # KHS가 칸을 넣으면 이 경우는 없다
+    assert period.current_since("A") is None
