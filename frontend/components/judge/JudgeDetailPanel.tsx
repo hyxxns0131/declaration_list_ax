@@ -184,6 +184,44 @@ export function MaterialCards({
   );
 }
 
+/** 📎 자료 확인: 수입신고서·라벨 재질 나란히 + 다른 점(12/04 LSY). 패널·[근거] 창 공용 */
+export function SourceReview({ detail }: { detail: JudgeDetail }) {
+  const lines = detail.source_review ?? [];
+  if (!lines.length) return null;
+  return (
+    <div style={{ fontSize: font.sm, background: colors.bgSubtle, padding: space.sm, borderRadius: 8 }}>
+      {lines.map((ln, i) => (
+        <div
+          key={i}
+          style={{
+            paddingLeft: i === 0 ? 0 : space.md,
+            fontWeight: i === 0 ? 600 : undefined,
+            color: ln.startsWith("⚠️") || ln.startsWith("칸 재질에 없는") ? colors.needCheck : undefined,
+          }}
+        >
+          {ln}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 제조사 미확정일 때 공장별 실적 결론(12/04 LSY). 패널·[근거] 창 공용 */
+export function FactoryCases({ detail }: { detail: JudgeDetail }) {
+  const lines = detail.factory_cases ?? [];
+  if (!lines.length) return null;
+  return (
+    <div style={{ fontSize: font.sm, background: colors.needCheckSoft, padding: space.sm, borderRadius: 8 }}>
+      <div style={{ fontWeight: 600 }}>공장이 아직 확정되지 않음 → 공장별 실적 결론</div>
+      {lines.map((ln) => (
+        <div key={ln} style={{ paddingLeft: space.md }}>
+          {ln}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function FactoryCard({ detail }: { detail: JudgeDetail }) {
   const m = detail.maker;
   return (
@@ -326,6 +364,8 @@ export function JudgeDetailPanel({ row, onClose }: { row: HistoryRow; onClose: (
             <FactoryCard detail={detail} />
             <RecordCard detail={detail} />
           </div>
+          <FactoryCases detail={detail} />
+          <SourceReview detail={detail} />
         </div>
       )}
     </Card>

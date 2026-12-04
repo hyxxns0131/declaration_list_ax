@@ -20,9 +20,9 @@ from openpyxl import Workbook
 from app.a3_judge.history_lookup.model_key import product_base
 from app.a3_judge.item_sheet.alias_mask import alias_pairs, alias_text
 from app.a3_judge.item_sheet.build import HEADERS, WHERE, build_item_sheet
+from app.a3_judge.item_sheet.period_rules import PeriodRules
 from app.a3_judge.item_sheet.validate import check_one_declaration
 from app.a3_judge.item_sheet.writer import write_xlsx
-from app.a4_settings.engine.service import get_rules
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.schema.declaration import Declaration
@@ -106,12 +106,22 @@ def _problems(rows: list[HistoryRow], settings: object) -> list[str]:
     return reasons
 
 
+def check(rules: PeriodRules, rows: list[HistoryRow], decl: Declaration | None = None) -> list[str]:
+    """신고건 검사(당시 규칙, 12/04). 당시 규칙을 못 찾으면 지금 규칙으로 검사하지 않고 그 이유로 보류."""
+    if not rows:
+        return ["행이 없습니다"]
+    settings, hold = rules.for_rows(rows, decl)
+    if settings is None:
+        return [hold]
+    return _problems(rows, settings)
+
+
 REVIEW_NOTICE = "검토용 — 여러 신고건이 함께 있습니다. 유니패스에는 신고건별 파일을 올리세요."
 REVIEW_HEAD = ("신고건", "신고 가능", "막힌 이유")
 
 
 def review_workbook(
-    items: list[tuple[int, Declaration, list[HistoryRow]]], settings: object
+    items: list[tuple[int, Declaration, list[HistoryRow]]], rules: PeriodRules
 ) -> bytes:
     """검토용 전체 엑셀(시연 피드백 11/27): 시트 1장에 모든 신고건, 신고건 사이 빈 행 1개(기존 시트 방식).
     막힌 신고건도 넣고 '신고 가능 = N' + 이유를 적는다. 신고용 파일과 헷갈리지 않게 1행에 안내를 둔다."""
@@ -124,7 +134,7 @@ def review_workbook(
     for i, (no, _d, rows) in enumerate(items):
         if i:
             ws.append([])  # 신고건 경계 = 빈 행 1개
-        reasons = _problems(rows, settings)
+        reasons = check(rules, rows, _d)
         ok = "Y" if not reasons else "N"
         why = " / ".join(reasons)
         for values in build_item_sheet(rows).rows if rows else []:
@@ -146,7 +156,9 @@ def review_workbook(
     return buf.getvalue()
 
 
-def review_export(shipper_id: str, declaration_ids: list[str] | None = None) -> tuple[str, bytes]:
+def review_export(
+    shipper_id: str, declaration_ids: list[str] | None = None, user_token: str | None = None
+) -> tuple[str, bytes]:
     """(파일 이름, xlsx). 전체 또는 고른 신고건. 검사에 걸린 신고건도 이유와 함께 넣는다."""
     items = _declarations(shipper_id)
     if declaration_ids:
@@ -154,7 +166,7 @@ def review_export(shipper_id: str, declaration_ids: list[str] | None = None) -> 
         items = [x for x in items if x[1].declaration_id in wanted]
     if not items:
         raise AppError("not_found", "신고건이 없습니다. 검역 리스트에서 서류를 먼저 올리세요.", 404)
-    data = review_workbook(items, get_rules(shipper_id))
+    data = review_workbook(items, PeriodRules(shipper_id, user_token))
     return f"품목사항_검토용_{_safe(shipper_id, 20)}_{date.today():%Y%m%d}.xlsx", data
 
 
@@ -163,6 +175,7 @@ def export(
     declaration_ids: list[str] | None = None,
     group_by: str | None = None,
     group_keys: list[str] | None = None,
+    user_token: str | None = None,
 ) -> dict:
     """ZIP 만들기. declaration_ids가 있으면 그 신고건만, group_by+group_keys면 그 묶음의 신고건만, 둘 다 없으면 전체."""
     all_decls = _declarations(shipper_id)
@@ -185,13 +198,13 @@ def export(
     if not chosen:
         raise AppError("not_found", "고른 신고건이 없습니다.", 404)
 
-    settings = get_rules(shipper_id)
+    rules = PeriodRules(shipper_id, user_token)  # 신고건마다 당시 규칙(12/04)
     included: list[dict] = []
     excluded: list[dict] = []
     buf = BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for no, d, rows in chosen:
-            reasons = _problems(rows, settings)
+            reasons = check(rules, rows, d)
             if reasons:
                 excluded.append(
                     {"declaration_id": d.declaration_id, "number": no, "reasons": reasons}
@@ -210,7 +223,7 @@ def export(
                     "warnings": sheet.warnings,
                 }
             )
-        zf.writestr(f"검토용_전체_{_safe(shipper_id, 20)}.xlsx", review_workbook(chosen, settings))
+        zf.writestr(f"검토용_전체_{_safe(shipper_id, 20)}.xlsx", review_workbook(chosen, rules))
         lines = [
             f"신고건 {x['number']} ({x['declaration_id']}): {' / '.join(x['reasons'])}"
             for x in excluded

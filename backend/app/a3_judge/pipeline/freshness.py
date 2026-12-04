@@ -14,6 +14,18 @@ from app.core.config import get_settings
 from app.core.storage import work_db, work_db_more
 
 
+def _code_stamp() -> list[tuple[str, int, int]]:
+    """a3_judge 판단 코드 파일들의 (이름, 크기, 수정 시각). 테스트 파일은 뺀다."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    return sorted(
+        (str(p.relative_to(root)), p.stat().st_size, p.stat().st_mtime_ns)
+        for p in root.rglob("*.py")
+        if "tests" not in p.parts
+    )
+
+
 def fingerprint(shipper_id: str) -> str:
     h = hashlib.sha256()
 
@@ -21,6 +33,7 @@ def fingerprint(shipper_id: str) -> str:
         h.update(json.dumps(obj, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8"))
 
     add(date.today().isoformat())
+    add(_code_stamp())  # 판단 코드가 바뀌면(git pull 등) 같은 자료라도 다시 판단(12/04)
     add([r.model_dump(mode="json") for r in work_db.list_rows(shipper_id)])
     add([(rec.model_dump(mode="json"), sid) for rec, sid in work_db_more.list_records(shipper_id)])
     add(work_db_more.list_products(shipper_id))

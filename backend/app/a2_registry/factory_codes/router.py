@@ -16,6 +16,12 @@ def list_factories(within_days: int | None = None) -> list[FactoryCode]:
     return service.list_factories(within_days)
 
 
+@router.post("/factories/refresh")
+def refresh_factories() -> dict:
+    """등록일 빈 코드를 식약처 사이트에서 채우기(google-test 전용)."""
+    return service.refresh_from_mfds()
+
+
 @router.patch("/factories/{code}")
 def patch_factory(code: str, body: FactoryPatch) -> FactoryCode:
     return service.update_registered_on(code, body.registered_on)

@@ -2,6 +2,7 @@
 // 탭 2. 서류 등록·만료 알림 › 실적 현황 (DESIGN 6-1): 숫자 카드 · 필터 · 실적 표 · 수입신고서·성적서 올리기. 배치만 한다. 담당: YHS
 import { useCallback, useEffect, useState } from "react";
 
+import { DeclOverview } from "@/components/registry/DeclOverview";
 import { RecordTable } from "@/components/registry/RecordTable";
 import { RecordUpload } from "@/components/registry/RecordUpload";
 import { Button } from "@/components/ui/Button";
@@ -9,7 +10,7 @@ import { Card, PageHeader, StatCard, StatGrid } from "@/components/ui/Card";
 import { EmptyState, ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { space } from "@/components/ui/tokens";
 import { shippers as getShippers } from "@/lib/api/core";
-import { getRecords } from "@/lib/api/registry";
+import { driveImportRegistry, getRecords, linkRounds } from "@/lib/api/registry";
 import { T } from "@/lib/text/common";
 import { REGISTRY } from "@/lib/text/registry";
 import type { Shipper } from "@/lib/types/core";
@@ -27,6 +28,9 @@ export default function RegistryPage() {
   const [error, setError] = useState<unknown>(null);
   const [upload, setUpload] = useState(false);
   const [all, setAll] = useState<PreciseRecord[] | null>(null);
+  const [driveMsg, setDriveMsg] = useState("");
+  const [driveBusy, setDriveBusy] = useState(false);
+  const [overviewKey, setOverviewKey] = useState(0);
 
   useEffect(() => {
     getShippers()
@@ -56,6 +60,51 @@ export default function RegistryPage() {
 
   const name = shippers.find((s) => s.shipper_id === shipperId)?.display_name ?? shipperId;
   const changed = load;
+  // 드라이브 '현품 사진 및 라벨' → 등록(google-test 전용, 12/04)
+  const fromDrive = (force = false) => {
+    setDriveBusy(true);
+    setDriveMsg("드라이브에서 가져오는 중…");
+    driveImportRegistry(shipperId, force)
+      .then((o) => {
+        setDriveMsg(
+          o.ok
+            ? `[${name}] 드라이브 파일 ${o.found ?? 0}개 중 새 파일 ${o.new ?? 0}개 등록: 제품 ${o.products ?? 0}개, 실적 ${o.records?.length ?? 0}개` +
+                (o.sheet_msg ? ` · ${o.sheet_msg} → 실적 ${o.sheet_records?.length ?? 0}개` : "") +
+                (o.filled?.length ? ` · 제조업소·재질 빈 실적 ${o.filled.length}개를 수입신고서로 채움` : "") +
+                (o.record_dirs?.length ? ` · '정밀 실적' 폴더 ${o.record_dirs.length}개: ${o.record_dirs.join(", ")}` : "") +
+                (o.doc_only ? ` (서류검사 신고 ${o.doc_only}건은 기존 실적을 빌려 쓴 건이라 실적으로 세지 않음)` : "") +
+                (o.need_record?.length
+                  ? ` · 정밀 실적 폴더 없음 - 실적번호 확인 필요 모델 ${o.need_record.length}개: ${o.need_record.slice(0, 10).join(", ")}${o.need_record.length > 10 ? " 외" : ""}`
+                  : "") +
+                (o.skipped?.length ? `, 건너뜀 ${o.skipped.length}개: ${o.skipped.slice(0, 3).join(" / ")}` : "")
+            : `가져오지 못함: ${o.reason ?? ""}`,
+        );
+        load();
+        setOverviewKey((k) => k + 1);
+      })
+      .catch(() => setDriveMsg("가져오지 못함: 서버 오류"))
+      .finally(() => setDriveBusy(false));
+  };
+  // 정밀실적마다 유니패스 차수 조회 → 같이 신고된 모델 연결(google-test 전용, 12/04)
+  const fromRounds = () => {
+    setDriveBusy(true);
+    setDriveMsg("유니패스에서 정밀실적 차수를 조회하는 중… (실적마다 여러 번 조회해 오래 걸릴 수 있음)");
+    linkRounds(shipperId)
+      .then((o) => {
+        const added = Object.entries(o.added);
+        setDriveMsg(
+          o.ok
+            ? `[${name}] 유니패스 차수 조회: 실적 ${o.checked}개 확인, 모델 추가 ${added.reduce((n, [, ms]) => n + ms.length, 0)}개` +
+                (added.length ? ` (${added.slice(0, 5).map(([no, ms]) => `${no}: ${ms.join(", ")}`).join(" / ")}${added.length > 5 ? " 외" : ""})` : "") +
+                (o.failed.length ? ` · 못 찾음 ${o.failed.length}개: ${o.failed.slice(0, 5).join(", ")}` : "")
+            : `조회하지 못함: ${o.reason}`,
+        );
+        load();
+        setOverviewKey((k) => k + 1);
+      })
+      .catch(() => setDriveMsg("조회하지 못함: 서버 오류"))
+      .finally(() => setDriveBusy(false));
+  };
   const count = (st: string) => (all ? all.filter((r) => r.status === st).length : null);
 
   return (
@@ -64,11 +113,23 @@ export default function RegistryPage() {
         title={REGISTRY.title}
         sub={REGISTRY.sub}
         actions={
-          <Button variant="primary" disabled={!shipperId} onClick={() => setUpload(true)}>
-            {REGISTRY.upload}
-          </Button>
+          <>
+            <Button disabled={!shipperId || driveBusy} onClick={() => fromDrive()}>
+              드라이브에서 가져오기
+            </Button>
+            <Button disabled={!shipperId || driveBusy} onClick={() => fromDrive(true)}>
+              처음부터 다시 가져오기
+            </Button>
+            <Button disabled={!shipperId || driveBusy} onClick={fromRounds}>
+              유니패스로 같이 신고된 모델 연결
+            </Button>
+            <Button variant="primary" disabled={!shipperId} onClick={() => setUpload(true)}>
+              {REGISTRY.upload}
+            </Button>
+          </>
         }
       />
+      {driveMsg && <p style={{ margin: `0 0 ${space.sm}px`, fontSize: 13 }}>{driveMsg}</p>}
       <StatGrid>
         <StatCard label={REGISTRY.stats.all} value={all?.length ?? null} tone="info" />
         <StatCard label={REGISTRY.stats.valid} value={count("유효")} tone="ok" />
@@ -116,6 +177,7 @@ export default function RegistryPage() {
         />
       )}
       {records && records.length > 0 && <RecordTable records={records} onChanged={changed} />}
+      {shipperId && <DeclOverview shipperId={shipperId} reloadKey={overviewKey} />}
       </Card>
 
       {upload && <RecordUpload shipperId={shipperId} shipperName={name} onClose={() => setUpload(false)} onDone={changed} />}

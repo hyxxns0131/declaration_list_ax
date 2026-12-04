@@ -29,6 +29,9 @@ export const SETTINGS = {
   },
   // 스위치마다 '무엇이 바뀌나' 한 줄 (로직 점검 반영 11/25). 키 = rules/catalog.json key
   effectLabel: "무엇이 바뀌나:",
+  // 실적 구분 기준(기존 규칙 2개를 한 칸으로, 12/04)
+  comboEffect: (part: string, text: string) => `${part}을 넣으면 ${text}`,
+  comboUnknown: "확인 필요(지금 값이 선택지와 맞지 않음)",
   effects: {
     required_docs:
       "빠진 서류의 칸에 '○○ 자료 추가 필요'가 붙고 행 상태가 '자료 추가 필요'가 됩니다.",

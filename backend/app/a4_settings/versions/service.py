@@ -21,7 +21,8 @@ import logging
 import re
 from datetime import date
 
-from app.a4_settings.versions import held
+from app.a4_settings.shippers import overrides
+from app.a4_settings.versions import held, ledger
 from app.core.schema.shipper import ShipperSettings
 from app.core.storage import rule_versions
 
@@ -136,6 +137,15 @@ def record_change(
     if not changed:
         return _status(UNCHANGED)
     keys = [c["key"] for c in changed]
+    try:  # 당시 규칙 조회(rules_at)용 PC 장부 — 버전 기록·결과물 묶음 성공 여부와 무관하게 남긴다
+        ledger.append(
+            shipper_id,
+            started_at=previous_rules_since,
+            ended_at=(overrides.entry(shipper_id) or {}).get("rules_since"),
+            rules=old,
+        )
+    except Exception:
+        log.warning("rule period ledger failed: %s", shipper_id)
     try:
         snap = _snapshot(shipper_id)  # 재계산 전 = 끝난 규칙 기간의 마지막 결과물
     except Exception:

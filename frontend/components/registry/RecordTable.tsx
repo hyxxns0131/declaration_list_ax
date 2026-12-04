@@ -124,6 +124,7 @@ export function RecordTable({ records, onChanged }: { records: PreciseRecord[]; 
               <th>{C.approved}</th>
               <th>{C.expires}</th>
               <th>{C.report}</th>
+              <th>검체 색상</th>
               <th>{C.uses}</th>
               <th />
             </tr>
@@ -151,9 +152,15 @@ export function RecordTable({ records, onChanged }: { records: PreciseRecord[]; 
                     </td>
                     <td className={cls}>{fmtDate(r.expires_on)}</td>
                     <td style={{ fontSize: font.sm }}>
-                      {r.sample_parts.length
-                        ? r.sample_parts.map((s) => `${s.part || "-"}: ${s.material}${s.color ? ` (${s.color})` : ""}`).join(" / ")
-                        : "—"}
+                      {/* 부위가 없으면 '-:' 없이 재질만, 같은 글자는 1번만 (색상은 옆 칸, LSY 12/04) */}
+                      {[...new Set(r.sample_parts.map((s) => {
+                        // 예전에 저장된 '검체(1)'·'검체(1) COASTAL BLUE'는 재질이 아니다 → 빈 재질로 본다(LSY 12/04)
+                        const m = s.material.includes("검체") ? "" : s.material;
+                        return s.part ? `${s.part}: ${m || "재질은 수입신고서 기준"}` : m;
+                      }).filter(Boolean))].join(" / ") || "—"}
+                    </td>
+                    <td style={{ fontSize: font.sm }}>
+                      {[...new Set(r.sample_parts.map((s) => s.color).filter(Boolean))].join(", ") || "—"}
                     </td>
                     <td>
                       <Button small variant="ghost" onClick={() => setOpen(open === r.record_no ? null : r.record_no)}>
@@ -173,7 +180,7 @@ export function RecordTable({ records, onChanged }: { records: PreciseRecord[]; 
                   </tr>
                   {open === r.record_no && (
                     <tr>
-                      <td colSpan={10} style={{ background: colors.bgSubtle, fontSize: font.sm }}>
+                      <td colSpan={11} style={{ background: colors.bgSubtle, fontSize: font.sm }}>
                         <div>
                           {REGISTRY.products}: {r.products.join(", ") || "—"} · 품명: {r.product_names.join(", ") || "—"}
                         </div>
