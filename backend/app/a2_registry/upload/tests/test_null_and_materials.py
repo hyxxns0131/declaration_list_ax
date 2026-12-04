@@ -131,3 +131,17 @@ def test_any_sample_text_is_not_material(env, mat):
 
     rec, _ = store.get_record("202400000888")
     assert rec.materials == ["도자기제", "유리제"]
+
+
+def test_report_only_material_needs_check(env):
+    """수입신고서가 없으면 성적서 재질을 임시로 쓰고 '재질 확인 필요'를 붙인다. 신고서가 오면 메모가 빠진다."""
+    body = up.create_upload("B", [("성적서.json", _j(REPORT))], set())
+    up.commit_upload(body["upload_id"], [])
+    from app.core.storage import work_db_more as store
+
+    rec, _ = store.get_record("202100000001")
+    assert rec.materials == ["도자기제"] and "재질 확인 필요" in rec.memo
+    body2 = up.create_upload("B", [("신고서.json", _j(DECL_PRECISE))], set())
+    up.commit_upload(body2["upload_id"], [])
+    rec, _ = store.get_record("202100000001")
+    assert rec.materials == ["도자기제", "유리제"] and "재질 확인 필요" not in rec.memo

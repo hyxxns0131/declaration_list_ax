@@ -288,8 +288,16 @@ def _merge_record(
         rec.product_names.append(base)
     if all(e.ref != ev.ref for e in rec.evidence):
         rec.evidence.append(ev)
+    memos = []
+    if rec.materials and all(e.source == "TEST_REPORT" for e in rec.evidence):
+        # 수입신고서가 없어 성적서 재질을 임시로 씀(LSY 12/04 결정)
+        memos.append("재질 확인 필요(시험성적서 재질 임시 사용 - 같은 접수번호 수입신고서 없음)")
     if not rec.approved_on:
-        rec.memo = "승인일 확인 필요(유니패스 검사검역내역 조회)"
+        memos.append("승인일 확인 필요(유니패스 검사검역내역 조회)")
+    if memos:
+        rec.memo = " / ".join(memos)
+    elif rec.memo.startswith(("재질 확인 필요", "승인일 확인 필요")):
+        rec.memo = ""
     return rec
 
 
