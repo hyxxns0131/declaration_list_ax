@@ -23,7 +23,11 @@ def test_variants_skip_original():
 
 
 def test_lookup_retries_with_form_variant(monkeypatch):
-    reg = {"DEMO ELECTRIC CO., LTD.": [{"code": "CN9", "name": "DEMO ELECTRIC CO., LTD.", "address": "x", "status": "정상"}]}
+    reg = {
+        "DEMO ELECTRIC CO., LTD.": [
+            {"code": "CN9", "name": "DEMO ELECTRIC CO., LTD.", "address": "x", "status": "정상"}
+        ]
+    }
     asked: list[str] = []
 
     def fake(q: str) -> list[dict]:
@@ -37,7 +41,15 @@ def test_lookup_retries_with_form_variant(monkeypatch):
 
 
 def test_lookup_does_not_take_other_company(monkeypatch):
-    monkeypatch.setattr(candidates, "factories", lambda q: [{"code": "CN8", "name": "DEMO KITCHEN CO., LTD.", "address": "", "status": "정상"}] if q.startswith("DEMO ELECTRIC") else [])
+    monkeypatch.setattr(
+        candidates,
+        "factories",
+        lambda q: (
+            [{"code": "CN8", "name": "DEMO KITCHEN CO., LTD.", "address": "", "status": "정상"}]
+            if q.startswith("DEMO ELECTRIC")
+            else []
+        ),
+    )
     monkeypatch.setattr(candidates, "_mock", lambda c: [])
     got, _ = candidates.lookup("Demo Electric Company Limited")
     assert not got

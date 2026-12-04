@@ -43,3 +43,12 @@ def test_snapshot_masks_shipper_name(monkeypatch):
     )
     snap = build_snapshot("A", [_row("a", "BL1", "가상화주 공장")], [_decl("D1", ["a"])], "t")
     assert "가상화주" not in json.dumps(snap, ensure_ascii=False)
+
+
+def test_snapshot_new_shipper_uses_display_alias(monkeypatch):
+    from app.a3_judge.model_docs import service as md
+    from app.a3_judge.snapshot.service import build_snapshot
+
+    monkeypatch.setattr(md, "shipper_alias", lambda _s: "C")
+    snap = build_snapshot("S0003", [], [], "2026-12-03 09:00")
+    assert snap["shipper"] == "C사" and snap["shipper_id"] == "S0003"

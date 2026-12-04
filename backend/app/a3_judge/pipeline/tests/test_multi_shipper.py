@@ -15,8 +15,14 @@ def test_mixed_rows_use_each_row_shipper(monkeypatch):
         return sid
 
     monkeypatch.setattr(service, "build_context", fake_ctx)
-    monkeypatch.setattr(service, "_judge_rows", lambda rows, ctx: [r.model_copy(update={"model": ctx}) for r in rows])
-    a1, b1, a2 = (HistoryRow(row_id=i, shipper_id=s) for i, s in (("a1", "A"), ("b1", "B"), ("a2", "A")))
+    monkeypatch.setattr(
+        service,
+        "_judge_rows",
+        lambda rows, ctx: [r.model_copy(update={"model": ctx}) for r in rows],
+    )
+    a1, b1, a2 = (
+        HistoryRow(row_id=i, shipper_id=s) for i, s in (("a1", "A"), ("b1", "B"), ("a2", "A"))
+    )
     out = service.judge_rows("A", [a1, b1, a2], history=[a1, b1, a2])
     assert [r.row_id for r in out] == ["a1", "b1", "a2"]
     assert [r.model for r in out] == ["A", "B", "A"]
@@ -25,7 +31,13 @@ def test_mixed_rows_use_each_row_shipper(monkeypatch):
 
 def test_one_shipper_keeps_dry_run_settings(monkeypatch):
     got = {}
-    monkeypatch.setattr(service, "build_context", lambda sid, h, t, today=None, settings=None, extra_docs=None: got.update(sid=sid, s=settings))
+    monkeypatch.setattr(
+        service,
+        "build_context",
+        lambda sid, h, t, today=None, settings=None, extra_docs=None: got.update(
+            sid=sid, s=settings
+        ),
+    )
     monkeypatch.setattr(service, "_judge_rows", lambda rows, ctx: rows)
     s = merge_rules({"required_docs": ["CI"]}, {}, "A")
     service.judge_rows("A", [HistoryRow(row_id="x", shipper_id="A")], history=[], settings=s)

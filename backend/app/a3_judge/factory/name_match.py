@@ -12,13 +12,48 @@ import re
 
 # 회사 형태 낱말(대문자). 이 낱말만 다르면 같은 회사로 본다.
 FORM_WORDS = {
-    "CO", "COMPANY", "LTD", "LIMITED", "CORP", "CORPORATION", "INC", "INCORPORATED",
-    "LLC", "GMBH", "AG", "SA", "SRL", "SPA", "BV", "PTE", "PVT", "PLC", "KK", "JSC",
-    "MFG", "MANUFACTURING", "MANUFACTORY", "FACTORY", "INDUSTRIAL", "INDUSTRY", "INDUSTRIES",
-    "GROUP", "HOLDINGS", "TRADING", "THE",
+    "CO",
+    "COMPANY",
+    "LTD",
+    "LIMITED",
+    "CORP",
+    "CORPORATION",
+    "INC",
+    "INCORPORATED",
+    "LLC",
+    "GMBH",
+    "AG",
+    "SA",
+    "SRL",
+    "SPA",
+    "BV",
+    "PTE",
+    "PVT",
+    "PLC",
+    "KK",
+    "JSC",
+    "MFG",
+    "MANUFACTURING",
+    "MANUFACTORY",
+    "FACTORY",
+    "INDUSTRIAL",
+    "INDUSTRY",
+    "INDUSTRIES",
+    "GROUP",
+    "HOLDINGS",
+    "TRADING",
+    "THE",
 }
 # 다시 찾아볼 때 붙여 보는 흔한 등록 형태(많이 쓰는 순)
-SUFFIXES = ("CO., LTD.", "CO.,LTD.", "CO., LTD", "COMPANY LIMITED", "LIMITED", "CORPORATION", "INC.")
+SUFFIXES = (
+    "CO., LTD.",
+    "CO.,LTD.",
+    "CO., LTD",
+    "COMPANY LIMITED",
+    "LIMITED",
+    "CORPORATION",
+    "INC.",
+)
 MAX_VARIANTS = 6  # 식약처 API 호출 수를 늘리지 않게(결과는 core에서 24시간 캐시)
 
 
