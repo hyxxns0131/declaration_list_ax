@@ -13,6 +13,82 @@ import type { Catalog, RuleDef, RuleValue, ShipperException, ShipperValues } fro
 
 const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨"];
 
+/** catalog.combos: 기존 bool 규칙 여러 개를 한 칸(드롭다운)으로 묶어 보여 주는 표시 전용 묶음(새 설정 키 아님).
+ *  예: 실적 구분 기준 = same_record_same_spec + color_check (DESIGN 7장, 12/04). 저장 값은 각 규칙 키 그대로. */
+interface RuleComboOption {
+  label: string;
+  values: Record<string, boolean>;
+}
+interface RuleCombo {
+  id: string;
+  label: string;
+  group: string;
+  keys: string[];
+  parts?: Record<string, string>;
+  description: string;
+  options: RuleComboOption[];
+}
+type CatalogWithCombos = Catalog & { combos?: RuleCombo[] };
+
+/** 지금 값에 맞는 선택지 번호. 값이 켬/끔이 아니거나 맞는 선택지가 없으면 -1 */
+export function comboIndex(combo: RuleCombo, values: ShipperValues): number {
+  if (!combo.keys.every((k) => typeof values[k] === "boolean")) return -1;
+  return combo.options.findIndex((o) => combo.keys.every((k) => values[k] === o.values[k]));
+}
+
+function ComboRow({
+  combo,
+  rules,
+  values,
+  defaults,
+  onPick,
+}: {
+  combo: RuleCombo;
+  rules: RuleDef[];
+  values: ShipperValues;
+  defaults: ShipperValues;
+  onPick: (rule: RuleDef, v: boolean) => void;
+}) {
+  const idx = comboIndex(combo, values);
+  const differs = combo.keys.some((k) => JSON.stringify(values[k]) !== JSON.stringify(defaults[k]));
+  const pick = (i: number) => {
+    const opt = combo.options[i];
+    if (!opt) return;
+    for (const k of combo.keys) {
+      const rule = rules.find((r) => r.key === k);
+      if (rule && values[k] !== opt.values[k]) onPick(rule, opt.values[k]);
+    }
+  };
+  return (
+    <Row>
+      <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+        <span>{combo.label}</span>
+        <select value={idx} onChange={(e) => pick(Number(e.target.value))} aria-label={combo.label}>
+          {idx < 0 && (
+            <option value={-1} disabled>
+              {SETTINGS.comboUnknown}
+            </option>
+          )}
+          {combo.options.map((o, i) => (
+            <option key={o.label} value={i}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        {differs && <Badge tone="info">{SETTINGS.differs}</Badge>}
+      </div>
+      <Note>{combo.description}</Note>
+      {combo.keys.map((k) =>
+        SETTINGS.effects[k] ? (
+          <Note key={k} tone="effect">
+            {SETTINGS.effectLabel} {SETTINGS.comboEffect(combo.parts?.[k] ?? k, SETTINGS.effects[k])}
+          </Note>
+        ) : null,
+      )}
+    </Row>
+  );
+}
+
 function RuleInput({
   rule,
   value,
@@ -186,6 +262,9 @@ export function RuleGroups({
   onChange: (key: string, value: RuleValue, exception?: ShipperException) => void;
 }) {
   const exceptions = (Array.isArray(values.exceptions) ? values.exceptions : []) as ShipperException[];
+  const combos = (catalog as CatalogWithCombos).combos ?? [];
+  const comboKeys = new Set(combos.flatMap((c) => c.keys));
+  const allRules = catalog.groups.flatMap((g) => g.rules);
 
   const change = (rule: RuleDef, v: RuleValue) => {
     const differs = JSON.stringify(v) !== JSON.stringify(defaults[rule.key]);
@@ -237,7 +316,23 @@ export function RuleGroups({
             </Row>
           )}
 
+          {combos
+            .filter((c) => c.group === g.id)
+            .map((c) => (
+              // 묶음(combos)은 그 묶음이 놓일 영역 맨 위에 한 줄(DESIGN 7장: 접수 영역 드라이브 접수 폴더 다음, 받는 서류 앞)
+              <ComboRow
+                key={c.id}
+                combo={c}
+                rules={allRules}
+                values={values}
+                defaults={defaults}
+                onPick={(rule, v) => change(rule, v)}
+              />
+            ))}
+
           {g.rules.map((r) => {
+            // 묶음에 든 규칙은 원래 자리에 그리지 않는다(같은 값을 두 곳에서 바꾸지 않게)
+            if (comboKeys.has(r.key)) return null;
             // 현품 사진 설정 3개 키는 한 영역(PhotoSettings)으로 묶어 '받는 서류' 바로 아래에 그린다
             if (r.key === "photo_color_required" || r.key === "photo_color_products") return null;
             if (r.key === "photo_submission_mode") {
