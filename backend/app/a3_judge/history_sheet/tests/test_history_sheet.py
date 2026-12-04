@@ -107,3 +107,14 @@ def test_sheet_note_one_line():
     a.set_ai("비고", "⚠️ 가: 하나\n⚠️ 나: 둘")
     sv = sheet_values(build_values("A", [a], [["a"]], "t"), sheet_ids([a], [["a"]]))
     assert sv[2][-1] == "⚠️ 가: 하나 ⚠️ 나: 둘"
+
+
+def test_header_gray_bold():
+    from app.a3_judge.item_sheet.fit import sheet_requests
+
+    reqs = sheet_requests(0, [["안내"], ["B/L", "비고"], ["x", "y"]], skip_rows=1, header_row=1)
+    head = [
+        r for r in reqs if "repeatCell" in r and r["repeatCell"]["range"].get("startRowIndex") == 1
+    ]
+    fmt = head[0]["repeatCell"]["cell"]["userEnteredFormat"]
+    assert fmt["textFormat"]["bold"] and fmt["backgroundColor"]["red"] > 0.9

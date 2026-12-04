@@ -10,6 +10,7 @@ NOTE_HEADER = "비고"
 MIN_CHARS = 6
 MAX_CHARS = 60
 NOTE_CHARS = 40  # 비고: 고정 너비(줄바꿈 없이 한 줄, 마우스·셀 클릭으로 전체 보기)
+HEADER_FILL = "EFEFEF"  # 머리글 행: 연한 회색 + 굵게(12/04 LSY, 재질 10색과 겹치지 않게)
 PX_PER_CHAR = 8  # 구글 시트 픽셀 어림(기본 글꼴 10pt)
 
 
@@ -39,7 +40,7 @@ def col_widths(
 
 def fit_xlsx(ws, skip_rows: int = 0, header_row: int | None = None) -> None:
     """openpyxl 시트: 모든 칸 위아래 가운데 + 열 너비. 비고 열은 줄바꿈하지 않는다."""
-    from openpyxl.styles import Alignment
+    from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
 
     values = [list(r) for r in ws.iter_rows(values_only=True)]
@@ -49,6 +50,12 @@ def fit_xlsx(ws, skip_rows: int = 0, header_row: int | None = None) -> None:
     for row in ws.iter_rows():
         for cell in row:
             cell.alignment = middle
+    if header_row is not None:
+        fill = PatternFill("solid", fgColor=HEADER_FILL)
+        for cell in ws[header_row + 1]:
+            if cell.value is not None:
+                cell.font = Font(bold=True)
+                cell.fill = fill
 
 
 def sheet_requests(
@@ -66,6 +73,26 @@ def sheet_requests(
             }
         }
     ]
+    if header_row is not None and header_row < len(values):
+        h = HEADER_FILL
+        rgb = {k: int(h[i : i + 2], 16) / 255 for k, i in (("red", 0), ("green", 2), ("blue", 4))}
+        reqs.append(
+            {
+                "repeatCell": {
+                    "range": {
+                        "sheetId": gid,
+                        "startRowIndex": header_row,
+                        "endRowIndex": header_row + 1,
+                        "startColumnIndex": 0,
+                        "endColumnIndex": len(values[header_row]),
+                    },
+                    "cell": {
+                        "userEnteredFormat": {"backgroundColor": rgb, "textFormat": {"bold": True}}
+                    },
+                    "fields": "userEnteredFormat.backgroundColor,userEnteredFormat.textFormat.bold",
+                }
+            }
+        )
     for c, w in enumerate(col_widths(values, skip_rows, header_row)):
         reqs.append(
             {
