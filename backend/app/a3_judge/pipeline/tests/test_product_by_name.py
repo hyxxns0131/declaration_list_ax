@@ -209,3 +209,17 @@ def test_paren_name_matches_tab2_model():
     ctx = _ctx([white, other, blue])
     assert product_for(_row("89850000409030", "STONEWARE (WHITE SET)"), ctx) is white
     assert product_for(_row("89850000409031", "STONEWARE (COASTAL BLUE)"), ctx) is blue
+
+
+def test_paren_list_with_commas():
+    """신고서 괄호 안에 쉼표로 여러 제품: 'STONEWARE (MIST GREY BOWL, SEA SALT BOWL)' ↔ 행 'SEA SALT BOWL'."""
+    multi = {
+        "model": "MIST GREY BOWL, SEA SALT BOWL",
+        "product_en": "STONEWARE (MIST GREY BOWL, SEA SALT BOWL)",
+        "receipt_no": "9",
+        "receipt_date": "2024-01-01",
+        "materials": ["도자기제"],
+        "product_ko": "식탁용식기",
+    }
+    ctx = _ctx([multi, P_POT])
+    assert product_for(_row("89850000409032", "STONEWARE (SEA SALT BOWL)"), ctx) is multi
