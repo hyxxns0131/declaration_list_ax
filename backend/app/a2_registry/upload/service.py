@@ -317,7 +317,10 @@ def _merge_record(
     rec.factory_address = rec.factory_address or c.maker_address
     if c.kind == "시험성적서":
         rec.sample_parts = [
-            SamplePart(material=s.material, part=s.part, color=s.color) for s in c.sample_parts
+            SamplePart(
+                material="" if is_sample_no(s.material) else s.material, part=s.part, color=s.color
+            )
+            for s in c.sample_parts
         ]
         # 실적 재질은 같은 접수번호 수입신고서 재질을 우선한다. 성적서 검체는 '검체(1)'처럼 부실할 때가 있다(LSY 12/04)
         if not any(e.source == "IMPORT_DECL" for e in rec.evidence):
