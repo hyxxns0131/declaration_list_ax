@@ -94,8 +94,17 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
         d = drive.download_doc(f)
         if d:
             got.append(d)
-    out = {"ok": True, "reason": "", "found": len(files), "new": len(got),
-           "products": 0, "records": [], "skipped": [], "upload_id": ""}
+    out = {
+        "ok": True,
+        "reason": "",
+        "found": len(files),
+        "new": len(got),
+        "products": 0,
+        "records": [],
+        "skipped": [],
+        "doc_only": 0,
+        "upload_id": "",
+    }
     if not got:
         return out
     body = create_upload(shipper_id, got, known)
@@ -105,6 +114,11 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
         seen[f["id"]] = f.get("modifiedTime", "1")
     _save_seen(seen)
     log.info("drive import %s: %d files, %d products", shipper_id, len(got), res["products"])
-    out.update(products=res["products"], records=res["records"], skipped=res["skipped"],
-               upload_id=body["upload_id"])
+    out.update(
+        products=res["products"],
+        records=res["records"],
+        skipped=res["skipped"],
+        doc_only=res.get("doc_only", 0),
+        upload_id=body["upload_id"],
+    )
     return out

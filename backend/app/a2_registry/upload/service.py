@@ -14,7 +14,9 @@ import re
 import uuid
 from pathlib import Path
 
-from app.a2_registry.products.service import latest_for_model, save_product
+from pydantic import ValidationError
+
+from app.a2_registry.products.service import latest_for_model, products_for, save_product
 from app.a2_registry.records import service as records
 from app.a2_registry.upload.models import Candidate, ImportDecl, TestReport
 from app.a3_judge.history_lookup.model_key import model_from_name, product_base
@@ -59,11 +61,17 @@ def read_file(
             raw = json.loads(path.read_text(encoding="utf-8"))
         except (ValueError, UnicodeDecodeError):
             return kind or "수입신고서", None, "none", [W_READ_FAIL]
+        if not isinstance(raw, dict):
+            return kind or "수입신고서", None, "none", [W_READ_FAIL]
         kind = raw.get("kind") or kind or ("시험성적서" if "samples" in raw else "수입신고서")
-        data = raw.get("data", raw) if isinstance(raw, dict) else {}
-        if kind == "시험성적서":
-            return kind, TestReport.model_validate(data), "json", warnings
-        return "수입신고서", ImportDecl.model_validate(data), "json", warnings
+        data = raw.get("data", raw)
+        try:
+            if kind == "시험성적서":
+                return kind, TestReport.model_validate(data), "json", warnings
+            return "수입신고서", ImportDecl.model_validate(data), "json", warnings
+        except ValidationError:
+            # 한 파일 형식이 달라도 나머지 파일 등록은 계속한다(12/04)
+            return kind, None, "none", [W_READ_FAIL]
     if path.suffix.lower() != ".pdf":
         return kind or "수입신고서", None, "none", [f"지원하지 않는 파일 형식: {path.suffix}"]
     try:
@@ -148,7 +156,7 @@ def make_candidate(
                     c.warnings.append(f"이전 신고({prev.get('receipt_no')})와 {label}이(가) 다름")
     else:
         c.receipt_no = data.receipt_no
-        c.sample_parts = data.samples
+        c.sample_parts = dedupe_samples(data.samples)
         mats = [s.material for s in data.samples if s.material]
         c.materials, c.material_codes, w = _norm_mat(mats, known_materials)
         c.warnings += w
@@ -169,6 +177,27 @@ def make_candidate(
     if not re.fullmatch(r"\d{12}", c.receipt_no or ""):
         c.status["receipt_no"] = "need_check"
     return c
+
+
+def dedupe_samples(samples: list) -> list:
+    """같은 검체가 두 줄(색상 있는 줄 + 빈 줄, 비고 '검체(1) / 색' · '검체(1)')로 나오면 빈 줄을 뺀다(12/04)."""
+    out = []
+    for s in samples:
+        dup = (
+            not s.color
+            and not s.part
+            and any(
+                o is not s
+                and o.material == s.material
+                and (o.color or o.part)
+                and s.remark
+                and o.remark.startswith(s.remark)
+                for o in samples
+            )
+        )
+        if not dup:
+            out.append(s)
+    return out
 
 
 def save_original(shipper_id: str, data: bytes, filename: str) -> tuple[str, Path]:
@@ -199,8 +228,11 @@ def create_upload(shipper_id: str, files: list[tuple[str, bytes]], known: set[st
     return body
 
 
-def _merge_record(rec: Record | None, c: Candidate) -> Record:
+def _merge_record(
+    rec: Record | None, c: Candidate, decl_materials: list[str] | None = None
+) -> Record:
     rec = rec or Record(record_no=c.receipt_no)
+    decl_materials = decl_materials or []
     ev = Evidence(
         source="IMPORT_DECL" if c.kind == "수입신고서" else "TEST_REPORT",
         ref=c.doc_id or c.receipt_no,
@@ -213,11 +245,17 @@ def _merge_record(rec: Record | None, c: Candidate) -> Record:
         rec.sample_parts = [
             SamplePart(material=s.material, part=s.part, color=s.color) for s in c.sample_parts
         ]
-        rec.materials = rec.materials or c.materials
+        # 실적 재질은 같은 접수번호 수입신고서 재질을 우선한다. 성적서 검체는 '검체(1)'처럼 부실할 때가 있다(LSY 12/04)
+        if not any(e.source == "IMPORT_DECL" for e in rec.evidence):
+            rec.materials = decl_materials or rec.materials or c.materials
         rec.approved_on = c.approved_on or rec.approved_on
         rec.applied_on = c.applied_on or rec.applied_on
     else:
-        rec.materials = sorted(set(rec.materials) | set(c.materials))
+        only_report = rec.evidence and all(e.source == "TEST_REPORT" for e in rec.evidence)
+        base_mats = (
+            [] if only_report else rec.materials
+        )  # 성적서에서만 온 재질은 수입신고서 재질로 바꾼다
+        rec.materials = sorted(set(base_mats) | set(c.materials))
         rec.approved_on = rec.approved_on or c.approved_on or None
         rec.applied_on = rec.applied_on or c.applied_on or None
     if c.model and c.model not in rec.products:
@@ -239,13 +277,18 @@ def commit_upload(upload_id: str, edits: list[dict]) -> dict:
         raise AppError("not_found", "등록 후보가 없습니다. 다시 올려 주세요.", 404)
     shipper_id = body["shipper_id"]
     by_id = {e.get("cand_id"): e for e in edits}
-    saved_products, saved_records, skipped = 0, [], []
-    for raw in body["candidates"]:
-        c = Candidate.model_validate({**raw, **by_id.get(raw["cand_id"], {})})
+    saved_products, saved_records, skipped, doc_only = 0, [], [], 0
+    cands = [
+        Candidate.model_validate({**raw, **by_id.get(raw["cand_id"], {})})
+        for raw in body["candidates"]
+    ]
+    cands.sort(key=lambda c: c.kind != "수입신고서")  # 수입신고서 먼저 → 실적 재질의 기준
+    decl_mats = {c.receipt_no: c.materials for c in cands if c.kind == "수입신고서" and c.materials}
+    for c in cands:
         if by_id.get(c.cand_id, {}).get("skip"):
             continue
         if not c.receipt_no:
-            skipped.append(f"{c.filename}: 접수번호 없음")
+            skipped.append(f"{c.filename}: " + (c.warnings[0] if c.warnings else "접수번호 없음"))
             continue
         if c.kind == "수입신고서":
             save_product(
@@ -268,9 +311,16 @@ def commit_upload(upload_id: str, edits: list[dict]) -> dict:
             )
             saved_products += 1
             if c.inspection_type != "정밀":
+                doc_only += 1  # 서류검사 신고: 이미 있는 실적을 빌려 쓴 건이라 새 실적이 아니다
                 continue
         got = store.get_record(c.receipt_no)
-        rec = _merge_record(got[0] if got else None, c)
+        mats = decl_mats.get(c.receipt_no) or [
+            m
+            for p in products_for(shipper_id)
+            if p.get("receipt_no") == c.receipt_no
+            for m in p.get("materials", [])
+        ]
+        rec = _merge_record(got[0] if got else None, c, mats)
         records.save(rec, shipper_id)
         saved_records.append(rec.record_no)
     return {
@@ -278,4 +328,5 @@ def commit_upload(upload_id: str, edits: list[dict]) -> dict:
         "products": saved_products,
         "records": saved_records,
         "skipped": skipped,
+        "doc_only": doc_only,
     }

@@ -59,14 +59,16 @@ export default function RegistryPage() {
   const name = shippers.find((s) => s.shipper_id === shipperId)?.display_name ?? shipperId;
   const changed = load;
   // 드라이브 '현품 사진 및 라벨' → 등록(google-test 전용, 12/04)
-  const fromDrive = () => {
+  const fromDrive = (force = false) => {
     setDriveBusy(true);
     setDriveMsg("드라이브에서 가져오는 중…");
-    driveImportRegistry(shipperId)
+    driveImportRegistry(shipperId, force)
       .then((o) => {
         setDriveMsg(
           o.ok
-            ? `드라이브 파일 ${o.found ?? 0}개 중 새 파일 ${o.new ?? 0}개 등록: 제품 ${o.products ?? 0}개, 실적 ${o.records?.length ?? 0}개${o.skipped?.length ? `, 건너뜀 ${o.skipped.length}개` : ""}`
+            ? `[${name}] 드라이브 파일 ${o.found ?? 0}개 중 새 파일 ${o.new ?? 0}개 등록: 제품 ${o.products ?? 0}개, 실적 ${o.records?.length ?? 0}개` +
+                (o.doc_only ? ` (서류검사 신고 ${o.doc_only}건은 기존 실적을 빌려 쓴 건이라 실적으로 세지 않음)` : "") +
+                (o.skipped?.length ? `, 건너뜀 ${o.skipped.length}개: ${o.skipped.slice(0, 3).join(" / ")}` : "")
             : `가져오지 못함: ${o.reason ?? ""}`,
         );
         load();
@@ -83,8 +85,11 @@ export default function RegistryPage() {
         sub={REGISTRY.sub}
         actions={
           <>
-            <Button disabled={!shipperId || driveBusy} onClick={fromDrive}>
+            <Button disabled={!shipperId || driveBusy} onClick={() => fromDrive()}>
               드라이브에서 가져오기
+            </Button>
+            <Button disabled={!shipperId || driveBusy} onClick={() => fromDrive(true)}>
+              처음부터 다시 가져오기
             </Button>
             <Button variant="primary" disabled={!shipperId} onClick={() => setUpload(true)}>
               {REGISTRY.upload}
