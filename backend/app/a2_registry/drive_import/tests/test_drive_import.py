@@ -129,7 +129,7 @@ def test_models_without_record(fake):
     from app.core.schema.record import Record
     from app.core.storage import work_db_more as store
 
-    for model, kind in (("AAA-1", "서류"), ("BBB-2", "서류"), ("CCC-3", "정밀")):
+    for model, kind in (("AAA-1", "서류"), ("BBB-2", "서류"), ("CCC-3", "정밀"), ("-", "서류")):
         save_product("A", {"model": model, "receipt_no": "202600000001", "inspection_type": kind})
     store.save_record(Record(record_no="202300000001", products=["AAA-1"]), "A")
     assert di.models_without_record("A") == ["BBB-2"]

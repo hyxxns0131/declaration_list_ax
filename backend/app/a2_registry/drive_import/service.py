@@ -153,7 +153,8 @@ def models_without_record(shipper_id: str) -> list[str]:
         for p in products_for(shipper_id)
         if p.get("model") and p.get("inspection_type") != "정밀"
     }
-    return sorted(m for m in out - with_record if m)
+    # '-'처럼 모델 코드가 아닌 값은 뺀다(B사 신고서에 모델이 '-'로 들어옴, 12/04)
+    return sorted(m for m in out - with_record if re.search(r"[A-Z0-9]", m))
 
 
 def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> dict:
