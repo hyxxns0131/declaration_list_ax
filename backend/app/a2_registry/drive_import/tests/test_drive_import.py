@@ -133,3 +133,35 @@ def test_models_without_record(fake):
         save_product("A", {"model": model, "receipt_no": "202600000001", "inspection_type": kind})
     store.save_record(Record(record_no="202300000001", products=["AAA-1"]), "A")
     assert di.models_without_record("A") == ["BBB-2"]
+
+
+def test_declarations_overview(fake):
+    from app.a2_registry.drive_import import service as di
+    from app.a2_registry.products.service import save_product
+    from app.core.schema.record import Record
+    from app.core.storage import work_db_more as store
+
+    save_product(
+        "A",
+        {
+            "model": "AAA-1",
+            "receipt_no": "202600000001",
+            "receipt_date": "2026-08-01",
+            "inspection_type": "서류",
+        },
+    )
+    save_product(
+        "A",
+        {
+            "model": "BBB-2",
+            "receipt_no": "202600000002",
+            "receipt_date": "2026-08-02",
+            "inspection_type": "서류",
+        },
+    )
+    store.save_record(Record(record_no="202300000001", products=["AAA-1"]), "A")
+    got = {d["model"]: d for d in di.declarations_overview("A")}
+    assert (
+        got["AAA-1"]["record_nos"] == ["202300000001"] and got["AAA-1"]["status"] == "실적 연결됨"
+    )
+    assert got["BBB-2"]["status"] == "확인 필요"

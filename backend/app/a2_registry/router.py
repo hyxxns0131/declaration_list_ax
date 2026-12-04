@@ -99,6 +99,14 @@ def list_records(
     return records.attach_uses(recs, rows)
 
 
+@router.get("/overview")
+def declarations_overview(shipper_id: str) -> list[dict]:
+    """모델별 수입신고서 전부 + 연결된 실적번호(규칙 확인용, google-test 전용 12/04)."""
+    from app.a2_registry.drive_import.service import declarations_overview as overview
+
+    return overview(shipper_id)
+
+
 @router.get("/records/{record_no}")
 def get_record(record_no: str) -> Record:
     return records.get_record(record_no)

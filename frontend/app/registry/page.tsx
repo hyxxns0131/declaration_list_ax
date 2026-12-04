@@ -2,6 +2,7 @@
 // 탭 2. 서류 등록·만료 알림 › 실적 현황 (DESIGN 6-1): 숫자 카드 · 필터 · 실적 표 · 수입신고서·성적서 올리기. 배치만 한다. 담당: YHS
 import { useCallback, useEffect, useState } from "react";
 
+import { DeclOverview } from "@/components/registry/DeclOverview";
 import { RecordTable } from "@/components/registry/RecordTable";
 import { RecordUpload } from "@/components/registry/RecordUpload";
 import { Button } from "@/components/ui/Button";
@@ -29,6 +30,7 @@ export default function RegistryPage() {
   const [all, setAll] = useState<PreciseRecord[] | null>(null);
   const [driveMsg, setDriveMsg] = useState("");
   const [driveBusy, setDriveBusy] = useState(false);
+  const [overviewKey, setOverviewKey] = useState(0);
 
   useEffect(() => {
     getShippers()
@@ -76,6 +78,7 @@ export default function RegistryPage() {
             : `가져오지 못함: ${o.reason ?? ""}`,
         );
         load();
+        setOverviewKey((k) => k + 1);
       })
       .catch(() => setDriveMsg("가져오지 못함: 서버 오류"))
       .finally(() => setDriveBusy(false));
@@ -149,6 +152,7 @@ export default function RegistryPage() {
         />
       )}
       {records && records.length > 0 && <RecordTable records={records} onChanged={changed} />}
+      {shipperId && <DeclOverview shipperId={shipperId} reloadKey={overviewKey} />}
       </Card>
 
       {upload && <RecordUpload shipperId={shipperId} shipperName={name} onClose={() => setUpload(false)} onDone={changed} />}

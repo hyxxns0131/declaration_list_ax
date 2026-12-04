@@ -157,6 +157,33 @@ def models_without_record(shipper_id: str) -> list[str]:
     return sorted(m for m in out - with_record if re.search(r"[A-Z0-9]", m))
 
 
+def declarations_overview(shipper_id: str) -> list[dict]:
+    """모델별 수입신고서 전부(접수번호·날짜·검사 구분·제조사·재질)와 그 모델이 들어간 실적번호.
+    규칙을 눈으로 보려는 확인용 표(LSY 12/04). 실적을 새로 만들지 않는다 → 탭 4 실적 고르기에 영향 없음."""
+    recs = [rec for rec, _ in store.list_records(shipper_id)]
+    out = []
+    for p in products_for(shipper_id):
+        model = str(p.get("model", "")).upper()
+        nos = sorted(
+            r.record_no for r in recs if model and model in {m.upper() for m in r.products}
+        )
+        is_record = p.get("inspection_type") == "정밀" and p.get("receipt_no") in nos
+        out.append(
+            {
+                "model": model,
+                "receipt_no": p.get("receipt_no", ""),
+                "receipt_date": p.get("receipt_date", ""),
+                "accepted_date": p.get("accepted_date", ""),
+                "inspection_type": p.get("inspection_type", ""),
+                "maker_code": p.get("maker_code", ""),
+                "materials": p.get("materials") or [],
+                "record_nos": nos,
+                "status": "실적" if is_record else ("실적 연결됨" if nos else "확인 필요"),
+            }
+        )
+    return sorted(out, key=lambda d: (d["model"], d["receipt_date"] or "", d["receipt_no"]))
+
+
 def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> dict:
     """{ok, reason, found, new, products, records, skipped, upload_id}. 연결·폴더 없으면 ok=False + 이유."""
     st = drive.status()

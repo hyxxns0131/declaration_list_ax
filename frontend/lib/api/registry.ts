@@ -78,3 +78,18 @@ export const driveImportRegistry = (shipperId: string, force = false) =>
   api<DriveImportOut>(`/registry/drive-import?shipper_id=${encodeURIComponent(shipperId)}${force ? "&force=true" : ""}`, {
     method: "POST",
   });
+
+/** 모델별 수입신고서 전부 + 연결된 실적번호(규칙 확인용, google-test 전용 12/04) */
+export type DeclRow = {
+  model: string;
+  receipt_no: string;
+  receipt_date: string;
+  accepted_date: string;
+  inspection_type: string;
+  maker_code: string;
+  materials: string[];
+  record_nos: string[];
+  status: "실적" | "실적 연결됨" | "확인 필요";
+};
+export const getOverview = (shipperId: string) =>
+  api<DeclRow[]>(`/registry/overview${qs({ shipper_id: shipperId })}`);
