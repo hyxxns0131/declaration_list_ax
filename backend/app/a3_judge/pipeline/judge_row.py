@@ -13,7 +13,9 @@ from app.a3_judge.history_lookup.model_key import join_maker, norm_company, spli
 from app.a3_judge.material.codes import material_list
 from app.a3_judge.material.label_diff import TAG_LABEL, label_terms_from, label_warning
 from app.a3_judge.material.resolve import DEFAULT_ORDER, resolve_material
-from app.a3_judge.material.unmodeled import TAG_UNMODELED, find_by_name
+from app.a3_judge.material.source_review import TAG_SOURCE_REVIEW
+from app.a3_judge.material.source_review import review as source_review
+from app.a3_judge.material.unmodeled import TAG_UNMODELED, find_by_name, name_key
 from app.a3_judge.pipeline.context import JudgeContext
 from app.a3_judge.pipeline.evidence import ev
 from app.a3_judge.record_pick import no_record
@@ -225,6 +227,79 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
     row.set_note(TAG_SPEC, j.note or None)
 
 
+def _label_raw_terms(row: HistoryRow, ctx: JudgeContext) -> list[str]:
+    """📎 자료 확인용 라벨 글자 — 부위가 적혀 있으면 '부위=재질' 모양 그대로(서류 → 저장한 라벨 읽기)."""
+    terms = label_terms_from(ctx.docs_for(row))
+    if terms or not row.model:
+        return terms
+    from app.a3_judge.label_read.store import load
+
+    saved = load(row.shipper_id, row.model)
+    if not saved:
+        return []
+    return [str(t.get("raw") or t.get("code_name") or "") for t in saved.terms if t] or (
+        [saved.material_text] if saved.material_text else []
+    )
+
+
+def product_for(row: HistoryRow, ctx: JudgeContext) -> dict | None:
+    """행의 수입신고서(등록 제품). 모델이 같으면 그것. 없으면 영문 제품명으로(12/04 B사: 검역이력 모델은
+    숫자 품목코드인데 수입신고서 모델 칸은 영문 품명이라 모델로는 안 맞음).
+    영문명은 ① 대문자·영문·숫자만 남겨 같은 것 → ② 한쪽이 다른 쪽을 포함(6자 이상)하는 것. 후보가 하나일 때만
+    고른다(여러 개면 고르지 않음, 보수적)."""
+    hit = ctx.products.get(row.model.upper()) if row.model else None
+    if hit:
+        return hit
+    key = name_key(row.text(C_NAME_EN))
+    if len(key) < 4:
+        return None
+
+    def keys(p: dict) -> set[str]:
+        return {k for k in (name_key(str(p.get("model", ""))), name_key(str(p.get("product_en", "")))) if k}
+
+    same = [p for p in ctx.products.values() if key in keys(p)]
+    if not same:
+        same = [
+            p
+            for p in ctx.products.values()
+            if any(len(k) >= 6 and (k in key or key in k) for k in keys(p))
+        ]
+    uniq = {str(p.get("receipt_no") or id(p)): p for p in same}
+    return next(iter(uniq.values())) if len(uniq) == 1 else None
+
+
+def _decl_for(
+    row: HistoryRow, product: dict | None, ctx: JudgeContext
+) -> tuple[str, list[str]] | None:
+    """📎 자료 확인용 수입신고서: 모델이 있으면 그 모델 최근 신고서, 없으면 영문 제품명이 같은 신고서(12/04)."""
+    if not product and not row.model:
+        key = name_key(row.text(C_NAME_EN))
+        same = [
+            p
+            for p in ctx.products.values()
+            if key and name_key(str(p.get("product_en", ""))) == key
+        ]
+        product = same[0] if len(same) == 1 else None  # 여러 개면 고르지 않는다(보수적)
+    if not product:
+        return None
+    return str(product.get("receipt_no") or ""), list(product.get("materials") or [])
+
+
+def _source_review(row: HistoryRow, product: dict | None, ctx: JudgeContext) -> dict:
+    out = source_review(
+        ctx.today,
+        row.model,
+        row.text(C_NAME_EN),
+        _decl_for(row, product, ctx),
+        _label_raw_terms(row, ctx),
+        material_list(row.text(C_MATERIAL)),
+        ctx.aliases,
+        ctx.known_materials,
+    )
+    row.set_note(TAG_SOURCE_REVIEW, out["note"])
+    return out
+
+
 def _label_check(row: HistoryRow, ctx: JudgeContext) -> None:
     """라벨 재질이 지금 재질 칸과 다르면 비고 한 줄(값은 안 바꿈, material/label_diff.py)."""
     terms = label_terms_from(ctx.docs_for(row))
@@ -284,6 +359,40 @@ def _maker_basis(row: HistoryRow, address: str) -> str:
         if s in MAKER_BASIS:
             return MAKER_BASIS[s]
     return "서류 주소" if address else "확인 필요"
+
+
+TAG_FACTORY_CASES = "공장별 실적"
+
+
+def _factory_cases(row: HistoryRow, ctx: JudgeContext, maker: dict) -> list[str]:
+    """제조사가 확정되지 않았을 때(후보 2곳 이상, 담당자 값 없음) 공장마다 실적 결론을 나눠 보인다(12/04 LSY).
+    규칙만 쓴다(AI 없음). 값은 바꾸지 않고 비고·근거 패널에만."""
+    cell = row.cells.get(C_MAKER)
+    if not ctx.records or (cell and cell.final_value) or not (cell and cell.flag == "need_check"):
+        return []
+    cands = [c for c in maker.get("candidates", []) if c.get("code")][:3]
+    if len(cands) < 2:
+        return []
+    out = []
+    for c in cands:
+        choice = choose_record(
+            ctx.records,
+            material_list(row.text(C_MATERIAL)),
+            c["code"],
+            c.get("address", ""),
+            row.text(C_NAME_KO),
+            ctx.today,
+            spec=row.text(C_SPEC),
+            same_spec=bool(ctx.rule("same_record_same_spec", True)),
+            color=row.text(COLOR_COLUMN),
+            color_check=bool(ctx.rule("color_check", False)),
+            outer_color=row.text(OUTER_COLOR_COLUMN),
+        )
+        if choice.value:
+            out.append(f"공장이 {c['code']}면 실적 {choice.value} 사용 가능")
+        else:
+            out.append(f"공장이 {c['code']}면 유효 실적 없음 → 정밀검사 대상")
+    return out
 
 
 def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address: str) -> dict:
@@ -411,7 +520,7 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
     # 아니면 부분품 자체 모델의 신고서만 본다(합친 부분품 행은 모델이 본품과 같아 쓰지 않음)
     spare_same = bool(ctx.rule("spare_same_as_model", False))
     use_product = bool(row.model) and (not row.is_part or spare_same or not row.part_lines)
-    product = ctx.products.get(row.model.upper()) if use_product else None
+    product = product_for(row, ctx) if use_product else None
 
     _names(row, past, from_main, product)
 
@@ -438,6 +547,9 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
     record_detail = _record(row, past, ctx, maker_detail.get("address", ""))
     _rule_check(row, ctx, maker_detail.get("address", ""))
     _label_check(row, ctx)
+    review = _source_review(row, product, ctx)
+    cases = _factory_cases(row, ctx, maker_detail)
+    row.set_note(TAG_FACTORY_CASES, " / ".join(cases) or None)
     _photo_check(row, ctx)
     row.refresh_status()
     detail = {
@@ -450,6 +562,9 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
         "maker": maker_detail,
         "record": record_detail,
         "past_row_id": past.row_id if past else None,
+        # 📎 자료 확인(수입신고서·라벨 재질 나란히 + 다른 점), 12/04 LSY 요청
+        "source_review": review["lines"],
+        "factory_cases": cases,  # 제조사 미확정일 때 공장별 실적 결론(12/04)
     }
     return row, detail
 
