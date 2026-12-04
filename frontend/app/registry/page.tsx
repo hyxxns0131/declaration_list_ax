@@ -1,8 +1,10 @@
 "use client";
 // 탭 2. 서류 등록·만료 알림 › 실적 현황 (DESIGN 6-1): 숫자 카드 · 필터 · 실적 표 · 수입신고서·성적서 올리기. 배치만 한다. 담당: YHS
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { DeclOverview } from "@/components/registry/DeclOverview";
+import { RecordFilter, emptyRecordFilter, passesRecord } from "@/components/registry/RecordFilter";
+import type { RecordFilterState } from "@/components/registry/RecordFilter";
 import { RecordTable } from "@/components/registry/RecordTable";
 import { RecordUpload } from "@/components/registry/RecordUpload";
 import { Button } from "@/components/ui/Button";
@@ -21,10 +23,8 @@ import { SHIPPER_KEY, rememberShipper } from "@/lib/hooks/useShipper";
 export default function RegistryPage() {
   const [shippers, setShippers] = useState<Shipper[]>([]);
   const [shipperId, setShipperId] = useState("");
-  const [maker, setMaker] = useState("");
-  const [model, setModel] = useState("");
-  const [status, setStatus] = useState("사용 가능");
-  const [records, setRecords] = useState<PreciseRecord[] | null>(null);
+  // 거르기(12/04): 탭 4와 같은 모양, 화면에서만 거름
+  const [filter, setFilter] = useState<RecordFilterState>(emptyRecordFilter);
   const [error, setError] = useState<unknown>(null);
   const [upload, setUpload] = useState(false);
   const [all, setAll] = useState<PreciseRecord[] | null>(null);
@@ -45,13 +45,11 @@ export default function RegistryPage() {
   const load = useCallback(() => {
     if (!shipperId) return;
     setError(null);
-    getRecords({ shipperId, maker, model, status })
-      .then(setRecords)
-      .catch(setError);
     getRecords({ shipperId, status: "" })
       .then(setAll)
       .catch(setError);
-  }, [shipperId, maker, model, status]);
+  }, [shipperId]);
+  const records = useMemo(() => (all ? all.filter((r) => passesRecord(r, filter)) : null), [all, filter]);
 
   useEffect(() => {
     const t = window.setTimeout(load, 250); // 검색어 입력 중에는 잠깐 기다린다
@@ -175,15 +173,7 @@ export default function RegistryPage() {
             </option>
           ))}
         </select>
-        <input placeholder={REGISTRY.filters.maker} value={maker} onChange={(e) => setMaker(e.target.value)} style={{ padding: space.xs }} />
-        <input placeholder={REGISTRY.filters.model} value={model} onChange={(e) => setModel(e.target.value)} style={{ padding: space.xs }} />
-        <select value={status} onChange={(e) => setStatus(e.target.value)} style={{ padding: space.xs }} aria-label={REGISTRY.filters.status}>
-          <option value="사용 가능">사용 가능(유효·만료 임박)</option>
-          <option value="">{REGISTRY.filters.all}</option>
-          <option value="유효">유효</option>
-          <option value="만료 임박">만료 임박</option>
-          <option value="만료">만료</option>
-        </select>
+        <RecordFilter value={filter} onChange={setFilter} shown={records?.length ?? 0} total={all?.length ?? 0} />
       </div>
 
       {error !== null && <ErrorLine error={error} onRetry={load} />}
