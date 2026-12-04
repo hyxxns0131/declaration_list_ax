@@ -9,6 +9,7 @@ from pathlib import Path
 from openpyxl import Workbook, load_workbook
 
 from app.a3_judge.item_sheet.build import FORM_HEADERS, FORM_SHEET, ItemSheet
+from app.a3_judge.item_sheet.fit import fit_xlsx
 from app.core.config import REPO_ROOT
 
 TEMPLATE = REPO_ROOT / "backend" / "templates" / "item_sheet.xlsx"
@@ -27,6 +28,7 @@ def write_xlsx(sheet: ItemSheet, template: Path = TEMPLATE) -> bytes:
     ws = wb.active
     for values in sheet.rows:
         ws.append(values)
+    fit_xlsx(ws, header_row=0)  # 위아래 가운데·칸 너비 = 내용(12/04 LSY)
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()

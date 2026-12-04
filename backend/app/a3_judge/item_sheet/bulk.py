@@ -164,6 +164,11 @@ def review_workbook(
             ws.append([f"신고건{no:02d}", ok, why])
     if not items:
         ws.append(["내려받을 신고건이 없습니다"])
+    from app.a3_judge.item_sheet.fit import fit_xlsx
+
+    fit_xlsx(
+        ws, skip_rows=1, header_row=1
+    )  # 위아래 가운데·칸 너비 = 내용, 1행 안내는 너비 계산에서 뺌(12/04 LSY)
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()

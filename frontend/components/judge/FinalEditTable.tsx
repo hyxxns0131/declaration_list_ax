@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ClipboardEvent, CSSProperties, KeyboardEvent, MouseEvent } from "react";
 
-import { onHistorySync, scheduleHistorySync } from "@/components/judge/historySync";
+import { onHistorySync, scheduleHistorySync, watchSheetChecks } from "@/components/judge/historySync";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import { groupLabels } from "@/components/judge/groupDiff";
 import { materialColorMap } from "@/components/judge/materialColors";
@@ -389,6 +389,17 @@ export function FinalEditTable({
     [shipperId],
   );
 
+  // 시트 체크박스(A1)로 품목사항을 만들었으면 알려 준다(12/04 LSY). 체크가 풀린 시트를 다시 반영하도록 예약도 한다.
+  const [sheetMade, setSheetMade] = useState("");
+  useEffect(
+    () =>
+      watchSheetChecks(shipperId, (out) => {
+        setSheetMade(F.sheetMade(out.made ?? 0, (out.failed ?? []).join(" / ")));
+        scheduleHistorySync(shipperId);
+      }),
+    [shipperId],
+  );
+
   const editRef = useRef(editing);
   useEffect(() => {
     editRef.current = editing;
@@ -649,6 +660,11 @@ export function FinalEditTable({
           </a>
         )}
       </div>
+      {sheetMade && (
+        <div style={{ fontSize: font.sm, color: colors.muted }} aria-live="polite">
+          {sheetMade}
+        </div>
+      )}
       {error !== null && <ErrorLine error={error} />}
       <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
         <Button small variant="primary" disabled={!picked.ids.length} onClick={goItems}>

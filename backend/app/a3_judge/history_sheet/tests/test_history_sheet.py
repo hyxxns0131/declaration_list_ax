@@ -46,3 +46,48 @@ def test_diff_column_shows_two_key_cols():
     b.set_ai("영문 제품명", "PAN")
     vals = build_values("A", [a, b], [["a", "b"]], "t")
     assert vals[2][-1] == "모델: CAF-1 · 영문 제품명: POT"
+
+
+def test_sheet_values_checkbox_first_no_group_col():
+    """12/04 LSY: 시트는 맨 앞 체크박스 → 바로 B/L, 구분 열은 시트에 안 씀. 신고건 사이 빈 행엔 체크박스 없음."""
+    from app.a3_judge.history_sheet.service import (
+        CHECK_HEAD,
+        checkbox_requests,
+        sheet_ids,
+        sheet_values,
+    )
+
+    a, b, c = _row("a", "BL1"), _row("b", "BL2"), _row("c", "BL3")
+    order = [["a", "b"], ["c"]]
+    ids = sheet_ids([a, b, c], order)
+    sv = sheet_values(build_values("A", [a, b, c], order, "t"), ids, {"b"})
+    assert sv[0][0] is False
+    assert sv[1] == [CHECK_HEAD, *COLUMNS]
+    assert sv[2][:2] == [False, "BL1"] and sv[3][:2] == [True, "BL2"]  # 체크 남김
+    assert sv[4] == [] and sv[5][:2] == [False, "BL3"]
+    ranges = [
+        (
+            r["setDataValidation"]["range"].get("startRowIndex"),
+            r["setDataValidation"]["range"].get("endRowIndex"),
+        )
+        for r in checkbox_requests(0, sv)
+        if "rule" in r.get("setDataValidation", {})
+    ]
+    assert ranges == [(0, 1), (2, 4), (5, 6)]
+
+
+def test_read_checks():
+    from app.a3_judge.history_sheet.service import read_checks
+
+    ids = ["a", "b", "", "c"]
+    assert read_checks([True, "체크", False, True, None, "TRUE"], ids) == (True, ["b", "c"])
+    assert read_checks([False, "체크", True], ids) == (False, ["a"])
+    assert read_checks([], ids) == (False, [])
+
+
+def test_col_widths_note_fixed_and_notice_skipped():
+    from app.a3_judge.item_sheet.fit import NOTE_CHARS, col_widths
+
+    vals = [["아주 긴 안내 문구" * 10], ["B/L", "비고"], ["ABCDEFGHIJ", "⚠️ 길고 긴 경고" * 20]]
+    w = col_widths(vals, skip_rows=1, header_row=1)
+    assert w == [12, NOTE_CHARS]

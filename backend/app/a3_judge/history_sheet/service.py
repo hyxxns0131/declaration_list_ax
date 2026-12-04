@@ -149,6 +149,95 @@ def build_values(
     return out
 
 
+# 체크박스 열(12/04 LSY): 시트 A열 = 체크박스, 그다음 바로 B/L. '구분(같은 신고건 안 차이)'은 프로그램 화면에만(시트에는 안 씀).
+# A1 체크박스 = '만들기' 스위치: 행을 체크하고 A1을 체크하면 프로그램이 체크한 행으로 품목사항 시트를 만들고 체크를 모두 푼다.
+CHECK_HEAD = "체크"
+TRIGGER_TEXT = (
+    "← 품목사항 만들기: 행 왼쪽 칸을 체크한 뒤 A1 칸을 체크하면, 체크한 행으로 품목사항 시트를 만듭니다"
+    "(신고건마다 1개, 프로그램이 켜져 있을 때 몇 초 안에). 만든 뒤 체크는 풀립니다."
+)
+
+
+def sheet_ids(rows: list[HistoryRow], decl_order: list[list[str]]) -> list[str]:
+    """시트 3행부터 행 id(빈 행 = '')(순수 함수). 체크박스 → 행 찾기에 쓴다."""
+    return ["" if r is None else r.row_id for r in layout(rows, decl_order)]
+
+
+def sheet_values(
+    values: list[list[str]], ids: list[str], checked: set[str] | None = None
+) -> list[list[str | bool]]:
+    """build_values 결과 → 시트용(순수 함수): 맨 앞 체크박스 열, 맨 끝 구분 열 뺌. checked = 체크를 남길 행 id."""
+    keep = checked or set()
+    out: list[list[str | bool]] = [
+        [False, f"{TRIGGER_TEXT}  |  {values[0][0]}"],
+        [CHECK_HEAD, *values[1][:-1]],
+    ]
+    for i, v in enumerate(values[2:]):
+        out.append([] if not v else [ids[i] in keep, *v[:-1]])
+    return out
+
+
+def _on(v: object) -> bool:
+    return v is True or str(v).upper() == "TRUE"
+
+
+def read_checks(col: list[object], ids: list[str]) -> tuple[bool, list[str]]:
+    """시트 A열 값(1행부터) → (A1 체크됨, 체크한 행 id 목록)(순수 함수). TRUE만 체크로 본다."""
+    trigger = bool(col) and _on(col[0])
+    picked = [
+        ids[i - 2] for i in range(2, len(col)) if i - 2 < len(ids) and ids[i - 2] and _on(col[i])
+    ]
+    return trigger, picked
+
+
+def checkbox_requests(gid: int, sv: list[list[str | bool]]) -> list[dict]:
+    """A열 체크박스 요청(순수 함수): 지난 체크박스 지우기 → A1 + 값 있는 행에만 체크박스(신고건 사이 빈 행은 없음)."""
+    reqs: list[dict] = [
+        {
+            "setDataValidation": {
+                "range": {
+                    "sheetId": gid,
+                    "startRowIndex": 0,
+                    "startColumnIndex": 0,
+                    "endColumnIndex": 1,
+                }
+            }
+        }
+    ]
+    rule = {"condition": {"type": "BOOLEAN"}}
+    rows = [i for i, v in enumerate(sv) if v and isinstance(v[0], bool)]
+    start = None
+    for k, i in enumerate(rows):
+        start = i if start is None else start
+        if k + 1 == len(rows) or rows[k + 1] != i + 1:
+            reqs.append(
+                {
+                    "setDataValidation": {
+                        "range": {
+                            "sheetId": gid,
+                            "startRowIndex": start,
+                            "endRowIndex": i + 1,
+                            "startColumnIndex": 0,
+                            "endColumnIndex": 1,
+                        },
+                        "rule": rule,
+                    }
+                }
+            )
+            start = None
+    # 1행 안내는 옆 빈 칸으로 넘쳐 보이게(전체는 '잘라 보임'이라)
+    reqs.append(
+        {
+            "repeatCell": {
+                "range": {"sheetId": gid, "startRowIndex": 0, "endRowIndex": 1},
+                "cell": {"userEnteredFormat": {"wrapStrategy": "OVERFLOW_CELL"}},
+                "fields": "userEnteredFormat.wrapStrategy",
+            }
+        }
+    )
+    return reqs
+
+
 # 이전 규칙 기간 행의 '기록 때 빈 칸' 노란색(HS 결정 12/04 (가)). 재질 10색의 연노랑(#fff2cc)과 구분되는 진한 노랑.
 # 대상 칸 = 검역 리스트 필수 14칸 + 유니패스가 나중에 채우는 칸. 값이 나중에 채워져도(filled_after_period) 노란색 유지.
 HIGHLIGHT_COLOR = "#ffff00"
@@ -241,14 +330,19 @@ def paint_requests(
 
 def _paint(
     sid: str,
-    values: list[list[str]],
+    values: list[list[str | bool]],
     col: int,
     highlights: list[tuple[int, int]],
     h: dict[str, str],
 ) -> None:
+    from app.a3_judge.item_sheet.fit import sheet_requests
+
     meta = _call("GET", f"{SHEETS_API}/{sid}", h, params={"fields": "sheets.properties.sheetId"})
     gid = meta["sheets"][0]["properties"]["sheetId"]
-    reqs = paint_requests(gid, values, col, highlights)
+    # 모양(위아래 가운데·칸 너비, 1행 안내는 너비 계산에서 뺌) → 색 → 체크박스(12/04 LSY)
+    reqs = sheet_requests(gid, values, skip_rows=1, header_row=1)
+    reqs += paint_requests(gid, values, col, highlights)  # type: ignore[arg-type]
+    reqs += checkbox_requests(gid, values)
     _call("POST", f"{SHEETS_API}/{sid}:batchUpdate", h, json={"requests": reqs})
 
 
@@ -284,7 +378,7 @@ def _last_digest(shipper_id: str, sid: str) -> str:
     return hit.get("digest", "") if hit.get("id") == sid else ""
 
 
-def _save_digest(shipper_id: str, sid: str, digest: str) -> None:
+def _save_digest(shipper_id: str, sid: str, digest: str, ids: list[str] | None = None) -> None:
     p = _cache_path()
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
@@ -293,6 +387,8 @@ def _save_digest(shipper_id: str, sid: str, digest: str) -> None:
     hit = data.setdefault(shipper_id, {})
     if hit.get("id") == sid:
         hit["digest"] = digest
+        if ids is not None:
+            hit["ids"] = ids  # 시트 3행부터 행 id(체크박스 → 행 찾기)
         p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
@@ -338,6 +434,84 @@ def _find_or_create(shipper_id: str, folder: str, h: dict[str, str]) -> tuple[st
     return sid, url
 
 
+def _saved(shipper_id: str) -> dict:
+    try:
+        return json.loads(_cache_path().read_text(encoding="utf-8")).get(shipper_id) or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _make_from_checks(shipper_id: str, picked: list[str]) -> tuple[int, list[str]]:
+    """체크한 행 → 신고건마다 품목사항 시트. (만든 수, 못 만든 이유들)."""
+    from app.a3_judge.item_sheet.google_sheet import create_item_sheet
+    from app.core.errors import AppError
+
+    decls = work_db_more.list_declarations(shipper_id)
+    by_decl: dict[str, list[str]] = {}
+    outside = 0
+    for rid in picked:
+        d = next((d for d in decls if rid in d.row_ids), None)
+        if d is None:
+            outside += 1
+        else:
+            by_decl.setdefault(d.declaration_id, []).append(rid)
+    made, why = 0, []
+    order = {d.declaration_id: n for n, d in enumerate(decls, start=1)}
+    for did, ids in by_decl.items():
+        try:
+            out = create_item_sheet(shipper_id, did, ids)
+        except AppError as e:
+            out = {"ok": False, "reason": e.message}
+        if out.get("ok"):
+            made += 1
+        else:
+            why.append(f"신고건{order.get(did, 0):02d}: {out.get('reason', '')}")
+    if outside:
+        why.append(f"신고건에 묶이지 않은 행 {outside}개는 건너뜀")
+    return made, why
+
+
+def _checks(shipper_id: str, sid: str, h: dict[str, str]) -> dict:
+    """시트 A열을 읽어 A1이 체크됐으면 품목사항을 만들고 체크를 모두 푼다.
+    {trigger, made, failed, keep(체크를 남길 행 id)}. A1이 안 눌렸으면 행 체크는 그대로 남긴다."""
+    ids = _saved(shipper_id).get("ids") or []
+    got = _call(
+        "GET",
+        f"{SHEETS_API}/{sid}/values/A1:A",
+        h,
+        params={"valueRenderOption": "UNFORMATTED_VALUE", "majorDimension": "COLUMNS"},
+    )
+    col = (got.get("values") or [[]])[0]
+    trigger, picked = read_checks(col, ids)
+    if not trigger:
+        return {"trigger": False, "made": 0, "failed": [], "keep": set(picked)}
+    made, why = _make_from_checks(shipper_id, picked) if picked else (0, ["체크한 행이 없습니다"])
+    now = datetime.now().strftime("%Y-%m-%d %H:%M")
+    msg = f"{now} 품목사항 {made}건 만듦" + (f" / 못 만듦: {' / '.join(why)}" if why else "")
+    data = [
+        {"range": "A1", "values": [[False]]},
+        {"range": "B1", "values": [[f"{TRIGGER_TEXT}  |  {msg}"]]},
+    ]
+    data += [{"range": f"A{i + 1}", "values": [[False]]} for i in range(2, len(col)) if _on(col[i])]
+    _call(
+        "POST",
+        f"{SHEETS_API}/{sid}/values:batchUpdate",
+        h,
+        json={"valueInputOption": "RAW", "data": data},
+    )
+    return {"trigger": True, "made": made, "failed": why, "keep": set()}
+
+
+def process_checks(shipper_id: str) -> dict:
+    """화면이 몇 초마다 부른다(12/04 LSY): 시트에서 A1이 체크됐으면 품목사항을 만든다. {ok, trigger, made, failed} 또는 {ok, reason}."""
+    h = google_auth.headers()
+    sid = _saved(shipper_id).get("id", "")
+    if not h or not sid:
+        return {"ok": False, "reason": "아직 검역이력 시트가 없거나 구글 로그인이 필요합니다."}
+    out = _checks(shipper_id, sid, h)
+    return {"ok": True, "trigger": out["trigger"], "made": out["made"], "failed": out["failed"]}
+
+
 def sync(shipper_id: str) -> dict:
     """{ok, reason} 또는 {ok, title, url, rows, at}. 화주의 검역이력 전체를 시트에 덮어쓴다."""
     folder = folder_id()
@@ -359,12 +533,21 @@ def sync(shipper_id: str) -> dict:
         folder, shipper_id, h
     )  # 화주 폴더(A·B) 안, 품목사항 시트와 같은 곳(12/01)
     sid, url = _find_or_create(shipper_id, folder, h)
+    # 시트 체크박스 먼저(12/04 LSY): A1이 눌렸으면 품목사항 만들고 체크 풀기, 아니면 행 체크를 덮어쓴 뒤에도 남긴다
+    try:
+        keep = _checks(shipper_id, sid, h)["keep"]
+    except Exception:  # noqa: BLE001 — 처음 만든 시트·읽기 실패: 체크 없이 계속
+        keep = set()
+    ids = sheet_ids(rows, order)
+    sheet = sheet_values(values, ids, keep)
     _cur, old = split_by_period(shipper_id, [r for r in rows if not r.manual])
-    # highlight_cells 열 번호 = 검역이력 칸 기준 = 시트 열 번호(구분 열은 맨 끝, 12/04)
-    highlights = highlight_cells(shipper_id, rows, order, {r.row_id for r in old})
+    # 시트 열 = 체크박스 1칸 + 검역이력 칸 → 열 번호 +1
+    highlights = [
+        (r, c + 1) for r, c in highlight_cells(shipper_id, rows, order, {r.row_id for r in old})
+    ]
     # 바뀐 게 있을 때만 쓴다(처음 한 번은 씀, 12/01): 안내 행(시각)을 뺀 값 + 노란 칸으로 비교
     digest = hashlib.sha256(
-        json.dumps([values[1:], highlights], ensure_ascii=False).encode("utf-8")
+        json.dumps([sheet[1:], highlights], ensure_ascii=False).encode("utf-8")
     ).hexdigest()
     if _last_digest(shipper_id, sid) == digest:
         return {
@@ -382,11 +565,11 @@ def sync(shipper_id: str) -> dict:
         f"{SHEETS_API}/{sid}/values/A1",
         h,
         params={"valueInputOption": "RAW"},
-        json={"range": "A1", "majorDimension": "ROWS", "values": values},
+        json={"range": "A1", "majorDimension": "ROWS", "values": sheet},
     )
-    _save_digest(shipper_id, sid, digest)
-    try:  # 색은 보기용이라 실패해도 값 반영은 성공으로 둔다
-        _paint(sid, values, values[1].index(C_MATERIAL), highlights, h)
+    _save_digest(shipper_id, sid, digest, ids)
+    try:  # 색·체크박스·모양은 보기용이라 실패해도 값 반영은 성공으로 둔다
+        _paint(sid, sheet, sheet[1].index(C_MATERIAL), highlights, h)
     except Exception:  # noqa: BLE001
         pass
     return {"ok": True, "title": sheet_title(shipper_id), "url": url, "rows": len(rows), "at": now}

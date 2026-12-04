@@ -14,6 +14,7 @@ GET  /judge/item-sheet/bulk/{file_id} ZIP 다운로드
 POST /judge/item-sheet/google?shipper_id=&declaration_id=  신고건 1건 → 결과물 드라이브 구글 시트(같은 신고건은 덮어씀, 엑셀 받을 때 자동 12/01)
 POST /judge/item-sheet/google-bulk     신고용 ZIP의 신고건들 → 구글 시트(덮어씀)
 GET  /judge/{row_id}/label · POST /judge/{row_id}/label/read  라벨 읽기(재질 관련 값만 저장, 11/30)
+POST /judge/history-sheet/checks?shipper_id=  시트 체크박스(A1) → 품목사항 만들기(12/04)
 POST /judge/history-sheet/sync?shipper_id=  검역이력 → 결과물 드라이브 구글 시트(화주별 1개, 한 방향, 12/01)
 GET  /judge/label-memory?shipper_id= · POST /judge/label-term/suggest · POST /judge/label-memory · DELETE /judge/label-memory  라벨 못 맞춘 표기: 전에 고른 값·AI 후보(누를 때만)·기억(추천만, 12/01)
 GET  /judge/{row_id}/source?source=&ref=  재질 근거 카드 [자세히]: 근거 1건 원래 값(읽기만, 11/30)
@@ -96,6 +97,17 @@ def history_sheet_sync(shipper_id: str) -> dict:
 
     try:
         return sync(shipper_id)
+    except AppError as e:
+        return {"ok": False, "reason": e.message}
+
+
+@router.post("/history-sheet/checks")
+def history_sheet_checks(shipper_id: str) -> dict:
+    """화면이 몇 초마다 부른다(12/04 LSY): 시트 A1 체크 → 체크한 행으로 품목사항 시트 만들고 체크 풀기."""
+    from app.a3_judge.history_sheet.service import process_checks
+
+    try:
+        return process_checks(shipper_id)
     except AppError as e:
         return {"ok": False, "reason": e.message}
 

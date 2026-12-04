@@ -185,6 +185,8 @@ export const JUDGE = {
     notYet: "드라이브 시트: 값을 고치면 자동으로 반영합니다",
     waiting: "드라이브 시트: 잠시 뒤 반영합니다…",
     syncing: "드라이브 시트: 반영 중…",
+    sheetMade: (n: number, failed: string) =>
+      `드라이브 시트 체크로 품목사항 ${n}건 만듦${failed ? ` · 못 만듦: ${failed}` : ""}`,
     synced: (title: string, at: string) => `드라이브 시트 반영됨 · ${title} · ${at}`,
     syncFail: (reason: string) => `드라이브 시트에 반영하지 못함 — 값은 이 PC에 저장됨 (${reason})`,
     open: "시트 열기",
