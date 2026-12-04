@@ -311,3 +311,19 @@ def test_unmodeled_row_matched_by_english_name(fake):
     got = di.declarations_overview("A")[0]
     assert got["record_nos"] == ["202300000005"] and got["status"] == "실적 연결됨"
     assert got["sheet_value"] == "202300000005 (2023.05.05)"
+
+
+def test_purge_removes_sheet_only_records(tmp_path, monkeypatch):
+    from app.a2_registry.drive_import import history_sheet as hs
+    from app.core.schema.fields import Evidence
+    from app.core.schema.record import Record
+    from app.core.storage import work_db_more as store
+
+    sheet = Evidence(source="HISTORY", ref=hs.REF, note="")
+    folder = Evidence(source="TEST_REPORT", ref="folder", note="")
+    store.save_record(Record(record_no="900000000001", evidence=[sheet]), "A")
+    store.save_record(Record(record_no="900000000002", evidence=[folder, sheet]), "A")
+    assert hs.purge("A") == 1
+    assert store.get_record("900000000001") is None
+    kept = store.get_record("900000000002")[0]
+    assert [e.ref for e in kept.evidence] == ["folder"]

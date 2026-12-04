@@ -224,3 +224,25 @@ def import_sheet(
     use = [it for it in items if not (it.get("model") and model_key(it["model"]) in skip)]
     msg = f"검역 이력 공유본 {len(items)}줄 중 폴더에 실적 없는 {len(use)}줄"
     return register(shipper_id, use), msg
+
+
+def purge(shipper_id: str) -> int:
+    """시트 연결을 끈 뒤 남은 공유본 자료 걷어내기(LSY 12/04).
+    공유본에서만 온 실적은 지우고, 폴더·서류 근거도 있는 실적은 공유본 근거만 뺀다. 돌려주는 값: 지운 실적 수."""
+    from app.core.storage.local_db import transaction
+
+    removed = 0
+    for rec, sid in store.list_records(shipper_id):
+        if all(e.ref != REF for e in rec.evidence):
+            continue
+        rest = [e for e in rec.evidence if e.ref != REF]
+        if rest:
+            rec.evidence = rest
+            if rec.memo.startswith("검역 이력 공유본"):
+                rec.memo = ""
+            store.save_record(rec, sid)
+        else:
+            with transaction() as conn:
+                conn.execute("delete from records where record_no = ?", (rec.record_no,))
+            removed += 1
+    return removed
