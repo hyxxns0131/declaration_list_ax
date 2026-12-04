@@ -29,3 +29,19 @@ def test_photo_folder_counts_as_photo():
     ctx.photo_models = {"XYZ-1"}
     _photo_check(row, ctx)
     assert not row.cells[C_NOTE].ai_value
+
+
+def test_strip_model_tags():
+    from app.a3_judge.pipeline.judge_row import strip_model_tags
+
+    assert strip_model_tags("에어프라이어(XYZ-E0810TW)") == "에어프라이어"
+    assert strip_model_tags("전기보온밥솥(AB-ST1015FGSM)(AB-ST1015FWGM)") == "전기보온밥솥"
+    assert strip_model_tags("내솥(불소수지코팅)") == "내솥(불소수지코팅)"
+    assert strip_model_tags("유리 볼 (WHITE)") == "유리 볼 (WHITE)"
+
+
+def test_english_keeps_own_model_only():
+    from app.a3_judge.pipeline.judge_row import other_model_tags_off
+
+    assert other_model_tags_off("AIR FRYER(XYZ-E0810TW)", "XYZ-E0820TB") == "AIR FRYER"
+    assert other_model_tags_off("AIR FRYER(XYZ-E0820TB)", "XYZ-E0820TB") == "AIR FRYER(XYZ-E0820TB)"

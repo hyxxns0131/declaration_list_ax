@@ -67,16 +67,34 @@ def _real_name(ko: str, model: str) -> bool:
     return not re.fullmatch(r"[\d\s()-]+", t)
 
 
+MODEL_TAG_RE = re.compile(r"\s*\(\s*(?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])[A-Z0-9][A-Z0-9-]{3,}\s*\)", re.I)
+
+
+def strip_model_tags(ko: str) -> str:
+    """가져온 한글 제품명에서 '(모델 코드)'를 뗀다(12/04: 다른 모델 이력·신고서 이름을 쓰면 그 모델 코드가 남아
+    '에어프라이어(다른모델)(이모델)'처럼 됨). 모델은 화주 설정(product_name_with_model)이 이 행 모델로 다시 붙인다.
+    '내솥(불소수지코팅)'처럼 한글 괄호는 그대로."""
+    return MODEL_TAG_RE.sub("", ko or "").strip()
+
+
+def other_model_tags_off(text: str, model: str) -> str:
+    """영문명: 이 행 모델이 아닌 '(모델 코드)'만 뗀다(영문명은 모델을 다시 붙이는 설정이 없어 이 행 모델은 둠)."""
+    own = (model or "").strip().upper()
+    return MODEL_TAG_RE.sub(
+        lambda m: m.group(0) if m.group(0).strip(" ()").upper() == own else "", text or ""
+    ).strip()
+
+
 def _names(row: HistoryRow, past: HistoryRow | None, from_main: bool, product: dict | None) -> None:
     if _is_doc_missing_mark(row, C_NAME_KO):
         return
     # 이력 이름이 모델 코드뿐이면(B사 숫자 품목코드) 수입신고서 한글명을 먼저 쓴다(12/04)
     if past and _real_name(past.text(C_NAME_KO), past.model):
         e = ev("HISTORY", past.row_id, f"이력 {past.text(C_BL)} 같은 모델 제품명")
-        ko = past.text(C_NAME_KO)
+        ko = strip_model_tags(past.text(C_NAME_KO))
         row.set_ai(C_NAME_KO, f"{ko} 부분품" if from_main and ko else ko or None, [e])
         if past.text(C_NAME_EN):
-            en = past.text(C_NAME_EN)
+            en = other_model_tags_off(past.text(C_NAME_EN), row.model)
             row.set_ai(C_NAME_EN, f"SPARE PARTS FOR {en}" if from_main else en, [e])
         return
     if product and product.get("product_ko"):
@@ -84,7 +102,7 @@ def _names(row: HistoryRow, past: HistoryRow | None, from_main: bool, product: d
         e = ev("IMPORT_DECL", product.get("receipt_no", ""), "이전 수입신고서 한글명" + extra)
         # 합친 부분품 행은 본품 모델 신고서를 쓰므로 '부분품'을 붙인다
         merged_part = row.is_part and bool(row.part_lines)
-        ko = product["product_ko"]
+        ko = strip_model_tags(product["product_ko"])
         row.set_ai(C_NAME_KO, f"{ko} 부분품" if merged_part else ko, [e])
         en = str(product.get("product_en") or product.get("model") or "")
         # 영문명도 탭 2 신고서 이름으로(12/04 사용자 요청: 서류 영문명과 달라도 신고서 이름을 씀). 서류 이름은 근거 메모에
