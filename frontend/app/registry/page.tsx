@@ -7,6 +7,7 @@ import {
   RecordFilter,
   emptyRecordFilter,
   passesRecord,
+  recordOptions,
 } from "@/components/registry/RecordFilter";
 import type { RecordFilterState } from "@/components/registry/RecordFilter";
 import { RecordTable } from "@/components/registry/RecordTable";
@@ -250,6 +251,7 @@ export default function RegistryPage() {
             onChange={setFilter}
             shown={records?.length ?? 0}
             total={all?.length ?? 0}
+            options={all ? recordOptions(all) : undefined}
           />
         </div>
 
