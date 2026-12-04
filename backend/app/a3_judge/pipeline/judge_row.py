@@ -548,6 +548,11 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
     mats = material_list(row.text(C_MATERIAL))
     cell = row.cells.get(C_SPEC)
     table = ctx.rule(RULE_KEY_SPEC) if ctx else None
+    if ctx and not (isinstance(table, dict) and table):
+        # 화주 설정 구분표가 없으면 법령자료(공전 원문)의 구분 표(12/04 LSY: 하드코딩 대신 법령에서)
+        from app.a3_judge.spec_class.law_table import law_spec_table
+
+        table = law_spec_table() or None
     j = judge_spec(mats, row.text(C_SPEC), table if isinstance(table, dict) else None)
     if not j.families:
         row.set_note(TAG_SPEC, None)
