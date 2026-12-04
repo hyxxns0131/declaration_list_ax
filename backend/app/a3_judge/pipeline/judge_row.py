@@ -80,7 +80,8 @@ def _names(row: HistoryRow, past: HistoryRow | None, from_main: bool, product: d
             row.set_ai(C_NAME_EN, f"SPARE PARTS FOR {en}" if from_main else en, [e])
         return
     if product and product.get("product_ko"):
-        e = ev("IMPORT_DECL", product.get("receipt_no", ""), "이전 수입신고서 한글명")
+        extra = f" · {product['_match_note']}" if product.get("_match_note") else ""
+        e = ev("IMPORT_DECL", product.get("receipt_no", ""), "이전 수입신고서 한글명" + extra)
         # 합친 부분품 행은 본품 모델 신고서를 쓰므로 '부분품'을 붙인다
         merged_part = row.is_part and bool(row.part_lines)
         ko = product["product_ko"]
@@ -89,7 +90,7 @@ def _names(row: HistoryRow, past: HistoryRow | None, from_main: bool, product: d
         # 영문명도 탭 2 신고서 이름으로(12/04 사용자 요청: 서류 영문명과 달라도 신고서 이름을 씀). 서류 이름은 근거 메모에
         doc_en = row.text(C_NAME_EN)
         if en and doc_en.strip().upper() != en.strip().upper():
-            note = "이전 수입신고서 영문명" + (
+            note = "이전 수입신고서 영문명" + extra + (
                 f" (서류: {doc_en})" if _real_name(doc_en, row.model) else ""
             )
             row.set_ai(C_NAME_EN, en, [ev("IMPORT_DECL", product.get("receipt_no", ""), note)])
@@ -307,6 +308,9 @@ def product_for(row: HistoryRow, ctx: JudgeContext) -> dict | None:
     hit = ctx.products.get(row.model.upper()) if row.model else None
     if hit:
         return hit
+    hit = _by_item_code(row, ctx)
+    if hit:
+        return hit
     hit = _by_record_no(row, ctx)
     if hit:
         return hit
@@ -406,6 +410,42 @@ def _by_record_no(row: HistoryRow, ctx: JudgeContext) -> dict | None:
         hit = _same_content(list(uniq)) if uniq else None
         if hit:
             return hit
+    return None
+
+
+ITEM_CODE_NOTE = "선적서류 수입신고서 품목코드로 연결(글자 읽기 값일 수 있음, 확인 필요)"
+ITEM_NAME_RATIO = 0.85  # OCR 오타 허용 정도(12/04, 진단 2건 기준 — 실제 자료로 조정 필요)
+
+
+def _by_item_code(row: HistoryRow, ctx: JudgeContext) -> dict | None:
+    """B사: 행 모델 = 14자리 품목코드 → 선적서류 수입신고서의 영문명 → 탭 2 제품(12/04).
+    OCR 오타(줄 왼쪽 잘림 'NEWARE' 등)가 있으므로 ① 이름 같음 ② 한쪽 끝이 같음(6자 이상) ③ 비슷함(0.85 이상).
+    후보가 하나일 때만 고른다. 고른 제품에는 '_match_note'를 붙여 근거에 '확인 필요'를 남긴다."""
+    from difflib import SequenceMatcher
+
+    code = re.sub(r"\s", "", row.model or "")
+    info = ctx.item_codes.get(code) if re.fullmatch(r"\d{14}", code) else None
+    en = name_key(str((info or {}).get("name_en", "")))
+    if len(en) < 4:
+        return None
+
+    def keys(p: dict) -> set[str]:
+        return {name_key(str(p.get(f, ""))) for f in ("product_en", "model")} - {""}
+
+    prods = list(ctx.products.values())
+    tests = [
+        lambda k: k == en,
+        lambda k: len(en) >= 6 and (k.endswith(en) or en.endswith(k)),
+        lambda k: SequenceMatcher(None, k, en).ratio() >= ITEM_NAME_RATIO,
+    ]
+    for t in tests:
+        same = [p for p in prods if any(t(k) for k in keys(p))]
+        uniq = list({str(p.get("receipt_no") or id(p)): p for p in same}.values())
+        if len(uniq) == 1:
+            return {**uniq[0], "_match_note": ITEM_CODE_NOTE}
+        if uniq:
+            hit = _same_content(uniq)
+            return {**hit, "_match_note": ITEM_CODE_NOTE} if hit else None
     return None
 
 

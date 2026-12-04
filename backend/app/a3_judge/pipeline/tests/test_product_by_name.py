@@ -262,3 +262,41 @@ def test_decl_maker_beats_shipping_doc_company():
     r.source_doc_ids = ["co1"]
     _maker(r, None, ctx, dict(P_POT, maker_code="THAB1234", maker_name="Real Maker"))
     assert r.text(C_MAKER) == "Real Maker (THAB1234)"
+
+
+P_BOWL = {
+    "model": "CAMOMILLE/NUTMEG BABY",
+    "product_en": "STONEWARE (CAMOMILLE/NUTMEG BABY)",
+    "product_ko": "식탁용식기",
+    "receipt_no": "202400000701",
+    "receipt_date": "2024-03-02",
+    "materials": ["도자기제"],
+    "inspection_type": "정밀",
+}
+P_PLATE = {**P_BOWL, "model": "WHITE SET", "product_en": "STONEWARE (WHITE SET)",
+           "receipt_no": "202400000702"}
+
+
+def test_item_code_from_shipping_decl_ocr_cut():
+    """B사: 품목코드 → 선적서류 수입신고서 영문명(OCR로 왼쪽이 잘림) → 탭 2 제품."""
+    ctx = _ctx([P_BOWL, P_PLATE])
+    ctx.item_codes = {"89850000000001": {"name_en": "NEWARE (CAMOMILLE/NUTMEG BABY)"}}
+    hit = product_for(_row("89850000000001", "BABY BOWL"), ctx)
+    assert hit is not None and hit["receipt_no"] == "202400000701"
+    assert "확인 필요" in hit["_match_note"]
+
+
+def test_item_code_unknown_or_ambiguous_returns_none():
+    ctx = _ctx([P_BOWL, P_PLATE])
+    ctx.item_codes = {"89850000000002": {"name_en": ""}}
+    assert product_for(_row("89850000000002", ""), ctx) is None
+    assert product_for(_row("89850000000009", ""), ctx) is None
+
+
+def test_item_code_note_in_evidence():
+    ctx = _ctx([P_BOWL])
+    ctx.item_codes = {"89850000000001": {"name_en": "STONEWARE (CAMOMILLE/NIJTMEG BABY)".replace("IJ", "U")}}
+    r = judge_row(_row("89850000000001", ""), ctx)
+    assert r.text(C_NAME_EN) == "STONEWARE (CAMOMILLE/NUTMEG BABY)"
+    notes = " ".join(e.note for e in r.cells[C_NAME_EN].evidence)
+    assert "품목코드" in notes

@@ -24,6 +24,8 @@ class JudgeContext:
     known_materials: frozenset[str] = frozenset()
     records: list[Record] = field(default_factory=list)
     products: dict[str, dict] = field(default_factory=dict)  # 모델(대문자) → 최근 수입신고서
+    # 품목코드(14자리) → {name_en, name_ko}: 선적서류 폴더 수입신고서(a2_registry shipping_decl, 12/04)
+    item_codes: dict[str, dict] = field(default_factory=dict)
     product_links: dict[str, str] = field(
         default_factory=dict
     )  # 행 모델(대문자) → 담당자가 고른 신고서 키(12/04)
