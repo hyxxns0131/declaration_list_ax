@@ -9,6 +9,7 @@
 
 import json
 import os
+import re
 
 from app.a3_judge.factory.name_match import core_name, name_variants, same_company
 from app.core.config import REPO_ROOT
@@ -40,30 +41,35 @@ def _registered(company: str) -> list[dict]:
     ]
 
 
-# 사이트 등록 이름의 회사 형태 표기(12/04 LSY: 점을 찍기도 안 찍기도 함, 띄어쓰기만 달라도 못 찾음)
-SITE_SUFFIXES = ("CO., LTD.", "CO., LTD", "CO.,LTD.", "CO.,LTD", "CO.LTD", "CO LTD")
+SITE_MAX_TRIES = 6  # 사이트에 너무 많이 묻지 않게(회사별 1번만 기억)
+
+
+def _toggle_dot(name: str) -> str:
+    n = name.rstrip()
+    return n[:-1] if n.endswith(".") else f"{n}."
 
 
 def _site_names(company: str) -> list[str]:
-    """크롤링으로 넣어 볼 이름들: 서류 그대로 → 회사 형태 뺀 이름 → 점·띄어쓰기를 바꾼 CO., LTD 표기 →
-    회사명 띄어쓰기를 붙인 이름 → 기타 회사 형태(LIMITED 등). 같은 이름은 한 번만."""
+    """크롤링으로 넣어 볼 이름(12/04 LSY 실제 검색 경험 순서): ① 서류 그대로 → ② 띄어쓰기만 바꾼 것
+    (', ' ↔ ',') → ③ 끝 점 있음·없음 → ④ 회사 형태 뺀 이름. 최대 SITE_MAX_TRIES개."""
+    base = " ".join((company or "").split())
+    if not base:
+        return []
+    spaced = [
+        re.sub(r",\s*", ", ", base),
+        re.sub(r",\s+", ",", base),
+        re.sub(r"\.\s+(?=[A-Za-z])", ".", base),
+    ]
+    names = [base, *spaced]
+    names += [_toggle_dot(n) for n in list(names)]
     core = core_name(company)
-    names = [company]
     if core:
-        tight = core.replace(" ", "")
         names.append(core)
-        names += [f"{core} {x}" for x in SITE_SUFFIXES]
-        names.append(f"{core}CO.,LTD.")
-        if tight != core:
-            names.append(tight)
-            names += [f"{tight} {x}" for x in SITE_SUFFIXES]
-            names.append(f"{tight}CO.,LTD.")
-    names += name_variants(company)
     out: list[str] = []
     for n in names:
         if n and n not in out:
             out.append(n)
-    return out
+    return out[:SITE_MAX_TRIES]
 
 
 _SITE_CACHE: dict[str, list[dict]] = {}
