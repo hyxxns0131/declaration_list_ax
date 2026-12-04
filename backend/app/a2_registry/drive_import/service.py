@@ -192,6 +192,8 @@ def declarations_overview(shipper_id: str) -> list[dict]:
                 "accepted_date": p.get("accepted_date", ""),
                 "inspection_type": p.get("inspection_type", ""),
                 "maker_code": p.get("maker_code", ""),
+                "maker_address": p.get("maker_address", ""),
+                "product_ko": p.get("product_ko", ""),
                 "materials": p.get("materials") or [],
                 "record_nos": nos,
                 # 검역 이력 공유본 V열 원래 글자(확인용) — 확인 필요인데 여기 값이 있으면 읽는 규칙 문제
@@ -199,7 +201,56 @@ def declarations_overview(shipper_id: str) -> list[dict]:
                 "status": "실적" if is_record else ("실적 연결됨" if nos else "확인 필요"),
             }
         )
-    return sorted(out, key=lambda d: (d["model"], d["receipt_date"] or "", d["receipt_no"]))
+    return _guess(_one_per_model(out), recs)
+
+
+def _one_per_model(rows: list[dict]) -> list[dict]:
+    """같은 모델은 1줄(최신 접수 기준), 다른 접수번호는 other_receipts로(LSY 12/04)."""
+    by: dict[str, list[dict]] = {}
+    for r in rows:
+        by.setdefault(r["model"], []).append(r)
+    out = []
+    for _model, rs in sorted(by.items()):
+        rs.sort(key=lambda d: (d["receipt_date"] or "", d["receipt_no"]), reverse=True)
+        top = dict(rs[0])
+        top["other_receipts"] = [
+            f"{d['receipt_no']} ({d['receipt_date'] or '날짜 없음'}, {d['inspection_type'] or '-'})"
+            for d in rs[1:]
+        ]
+        top["record_nos"] = sorted({n for d in rs for n in d["record_nos"]})
+        stats = {d["status"] for d in rs}
+        top["status"] = next(st for st in ("실적", "실적 연결됨", "확인 필요") if st in stats)
+        out.append(top)
+    return out
+
+
+def _guess(rows: list[dict], recs: list) -> list[dict]:
+    """확인 필요 모델에 규칙으로 추측(탭 4 실적 고르기 choose_record, 기존 precise.choose_approval 규칙).
+    같은 공장 + 같은 품명 + 재질 모두 포함 + 그 신고 접수일에 유효 → 재질 가장 많이 포함(같으면 최신).
+    추측일 뿐이라 실적에 연결하지 않고 표에만 보인다."""
+    from datetime import date
+
+    from app.a3_judge.record_pick.rank import choose_record
+
+    for r in rows:
+        r["guess"], r["guess_note"] = "", ""
+        if r["status"] != "확인 필요":
+            continue
+        try:
+            on = date.fromisoformat(r["receipt_date"][:10])
+        except ValueError:
+            on = date.today()
+        got = choose_record(
+            recs,
+            r["materials"],
+            r["maker_code"],
+            r.get("maker_address", ""),
+            r.get("product_ko", ""),
+            on,
+        )
+        r["guess"] = got.value or ""
+        r["guess_note"] = got.note
+    return rows
 
 
 # 검역 이력 (공유본) 시트에서 실적번호 가져오기 — 끔(LSY 12/04). 다시 쓰려면 True. 코드(history_sheet.py)는 남겨 둠

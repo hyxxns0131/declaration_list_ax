@@ -34,7 +34,7 @@ export function DeclOverview({ shipperId, reloadKey }: { shipperId: string; relo
           </label>
         }
       >
-        모델별 수입신고서 전부 (규칙 확인용 · 확인 필요 {need}건)
+        모델별 수입신고서 (모델당 최신 1줄 · 규칙 확인용 · 확인 필요 {need}건)
       </SectionTitle>
       {error !== null && <ErrorLine error={error} />}
       {rows === null && error === null && <Skeleton lines={3} />}
@@ -43,7 +43,7 @@ export function DeclOverview({ shipperId, reloadKey }: { shipperId: string; relo
           <table style={{ borderCollapse: "collapse", width: "100%" }}>
             <thead>
               <tr>
-                {["모델", "접수번호", "접수일", "처리일", "검사", "제조업소 코드", "재질", "연결된 실적번호", "공유본 V열(원래 글자)", "상태"].map((h) => (
+                {["모델", "접수번호", "접수일", "처리일", "검사", "제조업소 코드", "재질", "연결된 실적번호", "규칙 추측(확인 필요)", "상태"].map((h) => (
                   <th key={h} style={{ ...cell, textAlign: "left", color: colors.muted }}>
                     {h}
                   </th>
@@ -54,14 +54,23 @@ export function DeclOverview({ shipperId, reloadKey }: { shipperId: string; relo
               {shown.map((r) => (
                 <tr key={`${r.model}-${r.receipt_no}`}>
                   <td style={cell}>{r.model || "-"}</td>
-                  <td style={cell}>{r.receipt_no}</td>
+                  <td style={cell}>
+                    {r.receipt_no}
+                    {(r.other_receipts ?? []).length > 0 && (
+                      <div style={{ color: colors.muted, fontSize: 12 }} title={(r.other_receipts ?? []).join("\n")}>
+                        외 {(r.other_receipts ?? []).length}건: {(r.other_receipts ?? []).join(", ")}
+                      </div>
+                    )}
+                  </td>
                   <td style={cell}>{r.receipt_date}</td>
                   <td style={cell}>{r.accepted_date}</td>
                   <td style={cell}>{r.inspection_type}</td>
                   <td style={cell}>{r.maker_code}</td>
                   <td style={cell}>{r.materials.join(", ")}</td>
                   <td style={cell}>{r.record_nos.join(", ")}</td>
-                  <td style={cell}>{r.sheet_value || "—"}</td>
+                  <td style={cell} title={r.guess_note || ""}>
+                    {r.guess ? `${r.guess} (추측)` : r.status === "확인 필요" ? (r.guess_note || "후보 없음") : "—"}
+                  </td>
                   <td style={cell}>
                     <Badge tone={r.status === "확인 필요" ? "needCheck" : "ok"}>{r.status}</Badge>
                   </td>

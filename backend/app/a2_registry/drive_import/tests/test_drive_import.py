@@ -330,3 +330,36 @@ def test_purge_removes_sheet_only_records(tmp_path, monkeypatch):
     assert store.get_record("900000000001") is None
     kept = store.get_record("900000000002")[0]
     assert [e.ref for e in kept.evidence] == ["folder"]
+
+
+def test_one_row_per_model_and_rule_guess():
+    from app.a2_registry.drive_import.service import _guess, _one_per_model
+    from app.core.schema.record import Record
+
+    base = {
+        "model": "M1",
+        "inspection_type": "서류",
+        "maker_code": "F1",
+        "maker_address": "",
+        "product_ko": "냄비",
+        "materials": ["스테인리스"],
+        "record_nos": [],
+        "status": "확인 필요",
+    }
+    rows = _one_per_model(
+        [
+            {**base, "receipt_no": "202300000001", "receipt_date": "2023-01-01"},
+            {**base, "receipt_no": "202500000002", "receipt_date": "2025-01-01"},
+        ]
+    )
+    assert len(rows) == 1 and rows[0]["receipt_no"] == "202500000002"
+    assert rows[0]["other_receipts"] == ["202300000001 (2023-01-01, 서류)"]
+    rec = Record(
+        record_no="202200000009",
+        factory_code="F1",
+        materials=["스테인리스", "PP"],
+        product_names=["냄비"],
+        approved_on="2022-06-01",
+    )
+    got = _guess(rows, [rec])[0]
+    assert got["guess"].startswith("202200000009")

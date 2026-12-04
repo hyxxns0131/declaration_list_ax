@@ -93,6 +93,9 @@ export type DeclRow = {
   materials: string[];
   record_nos: string[];
   sheet_value?: string; // 검역 이력 공유본 V열 원래 글자(확인용)
+  other_receipts?: string[]; // 같은 모델의 다른 접수번호(최신 1줄만 보임)
+  guess?: string; // 확인 필요 모델의 규칙 추측 실적 '번호 (승인일)' — 연결 안 함, 보기만
+  guess_note?: string;
   status: "실적" | "실적 연결됨" | "확인 필요";
 };
 export const getOverview = (shipperId: string) =>
