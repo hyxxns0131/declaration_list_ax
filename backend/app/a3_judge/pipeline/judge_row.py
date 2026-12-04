@@ -67,7 +67,9 @@ def _real_name(ko: str, model: str) -> bool:
     return not re.fullmatch(r"[\d\s()-]+", t)
 
 
-MODEL_TAG_RE = re.compile(r"\s*\(\s*(?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])[A-Z0-9][A-Z0-9-]{3,}\s*\)", re.I)
+MODEL_TAG_RE = re.compile(
+    r"\s*\(\s*(?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])[A-Z0-9][A-Z0-9-]{3,}\s*\)", re.I
+)
 
 
 def strip_model_tags(ko: str) -> str:
@@ -85,7 +87,16 @@ def other_model_tags_off(text: str, model: str) -> str:
     ).strip()
 
 
-def _names(row: HistoryRow, past: HistoryRow | None, from_main: bool, product: dict | None) -> None:
+ITEM_NAME_NOTE = "선적서류 수입신고서 품목코드 줄의 한글 품명(글자 읽기 값일 수 있음) — 확인 필요"
+
+
+def _names(
+    row: HistoryRow,
+    past: HistoryRow | None,
+    from_main: bool,
+    product: dict | None,
+    item: dict | None = None,
+) -> None:
     if _is_doc_missing_mark(row, C_NAME_KO):
         return
     # 이력 이름이 모델 코드뿐이면(B사 숫자 품목코드) 수입신고서 한글명을 먼저 쓴다(12/04)
@@ -108,10 +119,23 @@ def _names(row: HistoryRow, past: HistoryRow | None, from_main: bool, product: d
         # 영문명도 탭 2 신고서 이름으로(12/04 사용자 요청: 서류 영문명과 달라도 신고서 이름을 씀). 서류 이름은 근거 메모에
         doc_en = row.text(C_NAME_EN)
         if en and doc_en.strip().upper() != en.strip().upper():
-            note = "이전 수입신고서 영문명" + extra + (
-                f" (서류: {doc_en})" if _real_name(doc_en, row.model) else ""
+            note = (
+                "이전 수입신고서 영문명"
+                + extra
+                + (f" (서류: {doc_en})" if _real_name(doc_en, row.model) else "")
             )
             row.set_ai(C_NAME_EN, en, [ev("IMPORT_DECL", product.get("receipt_no", ""), note)])
+        return
+    # B사(12/04): 탭 2 신고서와 못 이어도 선적서류 수입신고서 품목코드 줄에 한글 품명이 있으면 그것
+    ko_item = strip_model_tags(str((item or {}).get("name_ko") or ""))
+    if ko_item and not _real_name(row.text(C_NAME_KO), row.model):
+        row.set_ai(
+            C_NAME_KO,
+            ko_item,
+            [ev("IMPORT_DECL", row.model, ITEM_NAME_NOTE)],
+            flag="need_check",
+            memo=ITEM_NAME_NOTE,
+        )
         return
     if not _real_name(row.text(C_NAME_KO), row.model):
         row.set_ai(
@@ -206,6 +230,23 @@ def _maker_inner(
         )
         row.set_note(TAG_MAKER, None)
         return detail
+    if code_info.get("factory_code"):
+        # B사(12/04): 선적서류 수입신고서 PDF에만 있는 공장 — 그 신고서에 공장이 하나일 때 붙은 업소코드
+        from app.a2_registry.drive_import.shipping_decl import decl_factories
+
+        fcode = str(code_info["factory_code"])
+        fname = str(decl_factories().get(fcode, {}).get("name") or doc_name or "")
+        note = "선적서류 수입신고서(PDF)의 해외제조업소 — 글자 읽기 값일 수 있음, 확인 필요"
+        detail["notes"].append(note)
+        row.set_ai(
+            C_MAKER,
+            join_maker(fname, fcode),
+            [ev("IMPORT_DECL", fcode, note)],
+            flag="need_check",
+            memo=note,
+        )
+        row.set_note(TAG_MAKER, None)
+        return detail
     past_val = past.text(C_MAKER) if past else ""
     past_name, past_code = split_maker(past_val)
     past_codes = {c for c in (past_code, (product or {}).get("maker_code", "")) if c}
@@ -240,7 +281,9 @@ def _maker_inner(
     co_ev = Evidence(
         source=doc_type,  # type: ignore[arg-type]
         ref=doc_id,
-        note=f"C/O 생산자 {doc_name}" if doc_type == "CO" else f"{doc_type} 회사명 {doc_name}(수출자일 수 있음)",
+        note=f"C/O 생산자 {doc_name}"
+        if doc_type == "CO"
+        else f"{doc_type} 회사명 {doc_name}(수출자일 수 있음)",
     )
     facs, src = ctx.factory_lookup(doc_name)
     if facs is None:
@@ -322,7 +365,15 @@ def spec_conditions(text: str) -> list[str]:
     for num, unit, cmp in SPEC_COND_RE.findall(text or ""):
         u = unit.lower()
         kind = "깊이" if u in ("cm", "㎝", "mm", "㎜") else "용량"
-        unit_txt = {"㎝": "cm", "㎜": "mm", "ℓ": "L", "리터": "L", "l": "L", "㎖": "mL", "ml": "mL"}.get(u, unit)
+        unit_txt = {
+            "㎝": "cm",
+            "㎜": "mm",
+            "ℓ": "L",
+            "리터": "L",
+            "l": "L",
+            "㎖": "mL",
+            "ml": "mL",
+        }.get(u, unit)
         v = f"{kind} {num}{unit_txt} {cmp}"
         if v not in out:
             out.append(v)
@@ -348,7 +399,7 @@ def _spec_from_reports(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str] | 
         if len(hit) != 1:
             return None
         found = hit
-    (c, (part, no)), = found.items()
+    ((c, (part, no)),) = found.items()
     return c, f"{SPEC_REPORT_NOTE}: 실적 {no}" + (f" 검체 '{part}'" if part else "")
 
 
@@ -367,7 +418,13 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
         return
     got = _spec_from_reports(row, ctx) if ctx and not (cell and cell.value) else None
     if got:
-        row.set_ai(C_SPEC, got[0], [ev("TEST_REPORT", "spec_class", got[1])], flag="need_check", memo=got[1])
+        row.set_ai(
+            C_SPEC,
+            got[0],
+            [ev("TEST_REPORT", "spec_class", got[1])],
+            flag="need_check",
+            memo=got[1],
+        )
         row.set_note(TAG_SPEC, None)
         return
     if not (cell and cell.value):
@@ -566,7 +623,10 @@ def _by_item_code(row: HistoryRow, ctx: JudgeContext) -> dict | None:
     direct = [
         p
         for p in ctx.products.values()
-        if any(code in re.findall(r"\d{10,14}", str(p.get(f, ""))) for f in ("product_ko", "product_en"))
+        if any(
+            code in re.findall(r"\d{10,14}", str(p.get(f, "")))
+            for f in ("product_ko", "product_en")
+        )
     ]
     direct = list({str(p.get("receipt_no") or id(p)): p for p in direct}.values())
     if len(direct) == 1:
@@ -760,7 +820,9 @@ def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address
         return detail
     _, code = split_maker(row.text(C_MAKER))
     if not code:  # 선적서류 수입신고서 등록번호(12/04, 품목코드 표에 붙은 값)
-        code = str(ctx.item_codes.get(re.sub(r"\s", "", row.model or ""), {}).get("factory_code") or "")
+        code = str(
+            ctx.item_codes.get(re.sub(r"\s", "", row.model or ""), {}).get("factory_code") or ""
+        )
     detail["factory"] = {"code": code, "basis": _maker_basis(row, address)}
     mats = material_list(row.text(C_MATERIAL))
     name_ko = row.text(C_NAME_KO)
@@ -925,7 +987,7 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
     use_product = bool(row.model) and (not row.is_part or spare_same or not row.part_lines)
     product = product_for(row, ctx) if use_product else None
 
-    _names(row, past, from_main, product)
+    _names(row, past, from_main, product, ctx.item_codes.get(re.sub(r"\s", "", row.model or "")))
 
     order = list(ctx.rule("material_source_order", []) or []) or None  # type: ignore[call-overload]
     m = resolve_material(

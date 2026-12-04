@@ -87,3 +87,18 @@ def test_bulk_excludes_expired_record_row():
     row = HistoryRow(row_id="r1", shipper_id="T", model="XYZ-3055B")
     row.set_ai(C_RECORD, "202100000001 (2021.01.05)", flag="need_check", memo="실적 …은(는) 만료 → 이 번호로 신고 불가")
     assert any("만료 실적" in p for p in _problems([row], merge_rules({}, {}, "T")))
+
+
+def test_item_code_korean_name_and_pdf_factory(monkeypatch):
+    from app.a2_registry.drive_import import shipping_decl
+    from app.a3_judge.pipeline.context import JudgeContext
+    from app.a3_judge.pipeline.judge_row import judge_row
+    from app.a4_settings.engine.service import merge_rules
+    from app.core.schema.history import C_MAKER, C_NAME_KO, HistoryRow
+
+    monkeypatch.setattr(shipping_decl, "decl_factories", lambda: {"XX000000009": {"name": "가상공장"}})
+    ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[], products={})
+    ctx.item_codes = {"00955000400020": {"name_ko": "도자기 접시", "name_en": "PLATE", "factory_code": "XX000000009"}}
+    row = judge_row(HistoryRow(row_id="r1", shipper_id="T", model="00955000400020"), ctx)
+    assert row.cells[C_NAME_KO].ai_value == "도자기 접시"
+    assert "XX000000009" in str(row.cells[C_MAKER].ai_value)
