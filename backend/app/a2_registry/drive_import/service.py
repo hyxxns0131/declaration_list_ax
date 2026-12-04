@@ -184,6 +184,46 @@ def declarations_overview(shipper_id: str) -> list[dict]:
     return sorted(out, key=lambda d: (d["model"], d["receipt_date"] or "", d["receipt_no"]))
 
 
+def fill_from_decl(shipper_id: str) -> list[str]:
+    """제조업소·재질이 빈 실적 → 그 실적 모델의 최근 수입신고서(같은 폴더에서 가져온 것)로 채운다(12/04 LSY).
+    있는 값은 덮지 않는다. 채운 실적은 메모에 '확인 필요'."""
+    filled = []
+    for rec, _ in store.list_records(shipper_id):
+        if rec.factory_code and rec.materials:
+            continue
+        prod = next(
+            (p for m in rec.products if (p := latest_for_model(shipper_id, m.upper()))), None
+        )
+        if not prod:
+            continue
+        before = (rec.factory_code, list(rec.materials))
+        rec.factory_code = rec.factory_code or prod.get("maker_code") or ""
+        rec.factory_name = rec.factory_name or prod.get("maker_name") or ""
+        rec.factory_address = rec.factory_address or prod.get("maker_address") or ""
+        rec.materials = rec.materials or list(prod.get("materials") or [])
+        if (rec.factory_code, rec.materials) == before:
+            continue
+        note = "제조업소·재질은 같은 모델 수입신고서 기준 - 확인 필요"
+        if note not in rec.memo:
+            rec.memo = " · ".join(x for x in (rec.memo, note) if x)
+        records.save(rec, shipper_id)
+        filled.append(rec.record_no)
+    return filled
+
+
+def _records_in_order(
+    shipper_id: str, record_dirs: list[tuple[str, str, str]], root: str, h: dict, out: dict
+) -> list[str]:
+    """실적 찾는 순서(LSY 12/04): ① 폴더('정밀 실적' 폴더·정밀 신고서·성적서) → ② 검역 이력 공유본(①에 없는 모델만)
+    → 빈 제조업소·재질은 같은 모델 수입신고서로."""
+    folder_nos = register_record_folders(shipper_id, record_dirs)
+    have = {m.upper() for rec, _ in store.list_records(shipper_id) for m in rec.products}
+    sheet_nos, msg = history_sheet.import_sheet(shipper_id, root, h, have)
+    out["sheet_records"], out["sheet_msg"] = sheet_nos, msg
+    out["filled"] = fill_from_decl(shipper_id)
+    return list(dict.fromkeys(folder_nos + sheet_nos))
+
+
 def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> dict:
     """{ok, reason, found, new, products, records, skipped, upload_id}. 연결·폴더 없으면 ok=False + 이유."""
     st = drive.status()
@@ -199,8 +239,6 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
     docs = _find(shipper["id"], DOCS_DIRS, h)
     if not docs:
         return {"ok": False, "reason": f"화주 폴더에 '{DOCS_DIRS[0]}' 폴더가 없습니다"}
-    # 검역 이력 공유본 시트의 실적접수번호(체크용)를 먼저 실적으로(LSY 12/04) — 폴더에 실적이 없을 때 대비
-    sheet_records, sheet_msg = history_sheet.import_sheet(shipper_id, root, h)
     record_dirs: list[tuple[str, str, str]] = []
     files = _walk(docs["id"], h, found=record_dirs)
     seen = {} if force else _load_seen()
@@ -224,11 +262,9 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
         "upload_id": "",
         # 찾은 '정밀 실적' 폴더 번호(몇 개 읽었는지 화면에 보여 확인용, 12/04)
         "record_dirs": sorted({no for no, _, _ in record_dirs}),
-        "sheet_records": sheet_records,
-        "sheet_msg": sheet_msg,
     }
     if not got:
-        out["records"] = register_record_folders(shipper_id, record_dirs)
+        out["records"] = _records_in_order(shipper_id, record_dirs, root, h, out)
         out["need_record"] = models_without_record(shipper_id)
         return out
     body = create_upload(shipper_id, got, known, folders)
@@ -242,7 +278,7 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
         products=res["products"],
         # 폴더 실적은 수입신고서 등록 뒤에(재질 기준)
         records=list(
-            dict.fromkeys(res["records"] + register_record_folders(shipper_id, record_dirs))
+            dict.fromkeys(res["records"] + _records_in_order(shipper_id, record_dirs, root, h, out))
         ),
         skipped=res["skipped"],
         doc_only=res.get("doc_only", 0),

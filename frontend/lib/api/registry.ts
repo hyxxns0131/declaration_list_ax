@@ -74,6 +74,7 @@ export interface DriveImportOut {
   record_dirs?: string[]; // 찾은 '정밀 실적' 폴더 번호
   sheet_records?: string[]; // 검역 이력 공유본에서 가져온 실적번호
   sheet_msg?: string;
+  filled?: string[]; // 빈 제조업소·재질을 같은 모델 수입신고서로 채운 실적
   need_record?: string[]; // 서류 신고만 있고 실적번호를 못 찾은 모델
 }
 export const driveImportRegistry = (shipperId: string, force = false) =>

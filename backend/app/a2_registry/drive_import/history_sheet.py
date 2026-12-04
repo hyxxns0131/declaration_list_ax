@@ -145,8 +145,11 @@ def register(shipper_id: str, items: list[dict]) -> list[str]:
     return saved
 
 
-def import_sheet(shipper_id: str, root_id: str, h: dict[str, str]) -> tuple[list[str], str]:
-    """(등록한 실적번호, 안내 문구). 시트가 없거나 못 읽어도 예외 없이 이유만."""
+def import_sheet(
+    shipper_id: str, root_id: str, h: dict[str, str], skip_models: set[str] | None = None
+) -> tuple[list[str], str]:
+    """(등록한 실적번호, 안내 문구). 시트가 없거나 못 읽어도 예외 없이 이유만.
+    skip_models: 이미 폴더(정밀 실적 폴더·정밀 신고서·성적서)로 실적을 찾은 모델 → 시트에서 안 가져옴(순서 1→2, 12/04)."""
     f = find_sheet(root_id, h)
     if not f:
         return [], "'검역 이력 (공유본)' 시트를 찾지 못함(서류 접수 폴더·그 위 폴더·이름 검색)"
@@ -155,4 +158,7 @@ def import_sheet(shipper_id: str, root_id: str, h: dict[str, str]) -> tuple[list
         items = parse_rows(d[1], shipper_id) if d else []
     except Exception:  # noqa: BLE001
         return [], "검역 이력 공유본을 읽지 못함"
-    return register(shipper_id, items), f"검역 이력 공유본에서 {len(items)}줄"
+    skip = skip_models or set()
+    use = [it for it in items if not (it.get("model") and it["model"] in skip)]
+    msg = f"검역 이력 공유본 {len(items)}줄 중 폴더에 실적 없는 {len(use)}줄"
+    return register(shipper_id, use), msg

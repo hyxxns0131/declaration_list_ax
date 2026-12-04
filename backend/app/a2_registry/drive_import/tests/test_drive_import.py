@@ -233,3 +233,39 @@ def test_history_sheet_found_in_parent(monkeypatch):
 
     monkeypatch.setattr(drive, "google_request", lambda *a, **k: R())
     assert hs.find_sheet("INBOX", {})["id"] == "S1"
+
+
+def test_fill_blank_record_from_decl(fake):
+    """검역 이력 공유본에서 번호만 온 실적 → 같은 모델 수입신고서로 제조업소·재질 채움(12/04)."""
+    from app.a2_registry.drive_import import service as di
+    from app.a2_registry.products.service import save_product
+    from app.core.schema.record import Record
+    from app.core.storage import work_db_more as store
+
+    save_product("A", {"model": "AB-100", "receipt_no": "202600000001", "receipt_date": "2026-08-01",
+                       "maker_code": "CN000000001", "materials": ["고무제", "스테인리스"]})  # fmt: skip
+    store.save_record(
+        Record(record_no="202300000001", products=["AB-100"], approved_on="2023-12-12"), "A"
+    )
+    store.save_record(
+        Record(record_no="202300000002", products=["ZZ-9"]), "A"
+    )  # 신고서 없음 → 그대로
+    assert di.fill_from_decl("A") == ["202300000001"]
+    rec, _ = store.get_record("202300000001")
+    assert rec.factory_code == "CN000000001" and rec.materials == ["고무제", "스테인리스"]
+    assert "확인 필요" in rec.memo
+
+
+def test_sheet_skips_models_found_in_folder(fake, monkeypatch):
+    """순서: 폴더에서 찾은 모델은 공유본 시트에서 다시 가져오지 않는다(12/04)."""
+    from app.a2_registry.drive_import import history_sheet as hs
+
+    items = [
+        {"record_no": "202300000001", "approved_on": "2023-12-12", "model": "AB-100"},
+        {"record_no": "202300000009", "approved_on": "2023-01-01", "model": "CD-200"},
+    ]
+    monkeypatch.setattr(hs, "find_sheet", lambda root, h: {"id": "S"})
+    monkeypatch.setattr(hs.drive, "download_doc", lambda f: ("s.xlsx", b""))
+    monkeypatch.setattr(hs, "parse_rows", lambda data, sid: items)
+    nos, msg = hs.import_sheet("A", "ROOT", {}, {"AB-100"})
+    assert nos == ["202300000009"] and "2줄 중" in msg
