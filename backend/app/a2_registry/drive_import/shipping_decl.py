@@ -82,6 +82,16 @@ def parse_factories(lines: list[str]) -> list[dict]:
     ]
 
 
+def factory_addresses(lines: list[str]) -> list[str]:
+    """'회사명 (나라)' 줄 다음 줄 주소들(중복 없이). 번호가 없어도 쓴다."""
+    tl = [x.strip() for x in lines if x and x.strip()]
+    out = []
+    for i, t in enumerate(tl):
+        if FACTORY_NAME.search(t) and i + 1 < len(tl) and not HANGUL.search(tl[i + 1]):
+            out.append(tl[i + 1])
+    return list(dict.fromkeys(out))
+
+
 def _fpath() -> Path:
     return Path(get_settings().data_dir) / "registry_decl_factories.json"
 
@@ -176,6 +186,11 @@ def import_item_codes(shipper_id: str, force: bool = False) -> dict:
             if old and old.get("name_en") and not v["name_en"]:
                 continue
             table[code] = {**v, "file_id": x.get("id", ""), "ocr": ocr}
+        # 공장 주소(이름은 가명일 수 있어 주소로 맞춘다, 12/04): 신고서에 공장이 하나면 그 신고서 품목코드들에 붙인다
+        addrs = factory_addresses(lines)
+        if len(addrs) == 1:
+            for code in parse_lines(lines):
+                table[code]["factory_address"] = addrs[0]
         for fac in parse_factories(lines):
             cur = facs.setdefault(fac["code"], {"name": "", "address": "", "shipper": shipper_id})
             cur["name"] = cur["name"] or fac["name"]

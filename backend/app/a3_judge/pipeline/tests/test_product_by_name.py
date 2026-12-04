@@ -311,3 +311,22 @@ def test_item_code_inside_registry_korean_name():
     hit = product_for(_row("0095500040002", ""), ctx)
     assert hit is not None and hit["receipt_no"] == "202400000801"
     assert "_match_note" not in hit
+
+
+def test_record_factory_by_address_from_shipping_decl():
+    """공장명이 가명이어도 선적서류 수입신고서 주소가 실적 주소와 같으면 그 실적(12/04). 가상 값."""
+    from app.core.schema.history import C_RECORD
+    from app.core.schema.record import Record
+
+    ctx = _ctx([])
+    ctx.records = [Record(record_no="202400000901", factory_code="TH000000001",
+                          factory_address="1 MOO 2 SAMPLE ROAD 10000 THAILAND",
+                          materials=["도자기제"], approved_on="2024-03-02")]
+    ctx.item_codes = {"89850000000001": {"name_en": "", "factory_address": "1 Moo 2, Sample Road 10000 Thailand"}}
+    from app.a3_judge.pipeline.judge_row import judge_row_detail
+    from app.core.schema.fields import Field
+
+    r = _row("89850000000001", "")
+    r.cells[C_MATERIAL] = Field(final_value="도자기제")  # 담당자 확정 재질
+    r, detail = judge_row_detail(r, ctx)
+    assert r.text(C_RECORD).startswith("202400000901"), detail.get("record")

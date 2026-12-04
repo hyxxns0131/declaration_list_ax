@@ -143,7 +143,14 @@ def _maker(
         return detail
     row.set_note(TAG_MAKER_RULE, None)  # 사람 값이 없으면 규칙 경고도 없음
     doc_name, doc_addr, doc_id = _doc_maker(row, ctx)
-    detail["address"] = doc_addr
+    # 실적 고르기의 공장 비교는 업소코드·주소로(12/04 LSY: B사 PDF 공장명이 가명으로 바뀌어 이름으론 안 맞음).
+    # 주소는 짝 맞은 탭 2 신고서 → 선적서류 수입신고서(품목코드 표) → 선적서류(C/O 등) 순서
+    code_info = ctx.item_codes.get(re.sub(r"\s", "", row.model or ""), {})
+    detail["address"] = (
+        str((product or {}).get("maker_address") or "")
+        or str(code_info.get("factory_address") or "")
+        or doc_addr
+    )
     if product and product.get("maker_code"):
         # 제품명이 같은 수입신고서(탭 2)가 있으면 그 제조사가 먼저(LSY 결정 12/04): 선적서류(B/L·CI 등)의
         # 회사는 제조사일 수도 수출자일 수도 있고, 수출자와 제조사가 다른 경우가 있다.

@@ -48,3 +48,10 @@ def test_factory_code_not_from_cargo_or_item_code():
     from app.a2_registry.drive_import.shipping_decl import parse_factories
 
     assert parse_factories(["12ABCDE1234567890123", "식탁용식기 (89850000000001)", "A12345678901"]) == []
+
+
+def test_factory_addresses():
+    from app.a2_registry.drive_import.shipping_decl import factory_addresses
+
+    lines = ["제조원 COMPANY B (THAILAND) CO.,LTD", "1 MOO 2 SAMPLE ROAD 10000", "식탁용식기 (89850000000001)"]
+    assert factory_addresses(lines) == ["1 MOO 2 SAMPLE ROAD 10000"]
