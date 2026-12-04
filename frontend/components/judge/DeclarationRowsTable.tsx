@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/Badge";
 import { colors, font, space } from "@/components/ui/tokens";
 import { JUDGE_COLUMNS } from "@/components/judge/JudgeEvidence";
 import { useSheetGrid } from "@/components/judge/useSheetGrid";
-import { GROUP_COL, groupLabels, primaryColumn } from "@/components/judge/groupDiff";
+import { primaryColumn } from "@/components/judge/groupDiff";
 import { shown } from "@/lib/format";
 import { T } from "@/lib/text/common";
 import { JUDGE } from "@/lib/text/judge";
@@ -23,8 +23,7 @@ const EDITABLE = new Set<string>([JUDGE_COLUMNS.material, JUDGE_COLUMNS.record, 
 const th = { textAlign: "left", padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.sm } as const;
 const td = { padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.md, verticalAlign: "top" } as const;
 
-function text(row: HistoryRow, column: string, labels: Map<string, string>): string {
-  if (column === GROUP_COL) return labels.get(row.row_id) ?? "";
+function text(row: HistoryRow, column: string): string {
   if (column === MODEL_COLUMN) return String(shown(row.cells[MODEL_COLUMN]) ?? row.model);
   return String(shown(row.cells[column]) ?? "");
 }
@@ -50,10 +49,9 @@ export function DeclarationRowsTable({
   columns?: string[];
 }) {
   const base = columns?.length ? columns : BASIC;
-  // 맨 앞: 구분(같은 신고건 안 차이) → 기준 칸(A사 모델명 / B사 실적번호, 12/04)
+  // 맨 앞 = 기준 칸(A사 모델명 / B사 실적번호, 12/04). '구분' 열은 정신없어 뺌(12/04, 탭 5·드라이브 시트에만)
   const key = primaryColumn(rows, MODEL_COLUMN);
-  const labels = groupLabels(rows);
-  const COLS = [...(labels.size ? [GROUP_COL] : []), key, ...base.filter((c) => c !== key)];
+  const COLS = [key, ...base.filter((c) => c !== key)];
   const sameAsDecl = (column: string, value: string): boolean => {
     if (!decl || !value) return false;
     if (column === JUDGE_COLUMNS.material) return !!decl.material && value.trim() === decl.material.trim();
@@ -61,7 +59,7 @@ export function DeclarationRowsTable({
     if (column === JUDGE_COLUMNS.maker) return !!decl.factoryCode && value.includes(decl.factoryCode);
     return false;
   };
-  const values = rows.map((r) => COLS.map((c) => text(r, c, labels)));
+  const values = rows.map((r) => COLS.map((c) => text(r, c)));
   const grid = useSheetGrid(values, ({ r, c }) => {
     if (EDITABLE.has(COLS[c]) && rows[r]) onEdit(rows[r], COLS[c]);
   });
