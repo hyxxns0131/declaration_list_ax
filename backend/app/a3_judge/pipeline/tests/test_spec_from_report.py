@@ -1,0 +1,40 @@
+"""재질 구분을 시험성적서 검체 글자에서(12/04: '볼 *2.5cm이상: 도자기제')."""
+
+from app.a3_judge.pipeline.context import JudgeContext
+from app.a3_judge.pipeline.judge_row import _spec_from_reports, spec_conditions
+from app.a4_settings.engine.service import merge_rules
+from app.core.schema.history import C_NAME_KO, C_RECORD, HistoryRow
+from app.core.schema.record import Record, SamplePart
+
+
+def test_conditions():
+    assert spec_conditions("볼 *2.5cm이상: 도자기제") == ["깊이 2.5cm 이상"]
+    assert spec_conditions("냄비 3L 이상") == ["용량 3L 이상"]
+    assert spec_conditions("뚜껑: 폴리프로필렌") == []
+
+
+def _ctx(parts: list[SamplePart]) -> JudgeContext:
+    ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[], products={})
+    ctx.records = [Record(record_no="202400000001", sample_parts=parts)]
+    return ctx
+
+
+def _row(name_ko: str) -> HistoryRow:
+    r = HistoryRow(row_id="r1", shipper_id="T", model="M1")
+    r.set_ai(C_NAME_KO, name_ko)
+    r.set_ai(C_RECORD, "202400000001 (2024.01.02)")
+    return r
+
+
+def test_one_condition_used():
+    got = _spec_from_reports(_row("도자기 그릇"), _ctx([SamplePart(part="볼 *2.5cm이상", material="도자기제")]))
+    assert got and got[0] == "깊이 2.5cm 이상"
+
+
+def test_many_conditions_pick_by_part_name():
+    parts = [
+        SamplePart(part="볼 *2.5cm이상", material="도자기제"),
+        SamplePart(part="접시 *2.5cm미만", material="도자기제"),
+    ]
+    assert _spec_from_reports(_row("도자기 접시"), _ctx(parts))[0] == "깊이 2.5cm 미만"
+    assert _spec_from_reports(_row("도자기 세트"), _ctx(parts)) is None

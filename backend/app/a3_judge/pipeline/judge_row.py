@@ -292,6 +292,48 @@ def _maker_inner(
     return detail
 
 
+SPEC_COND_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*(cm|㎝|mm|㎜|ml|mL|㎖|L|ℓ|리터)\s*(이상|미만|이하|초과)", re.IGNORECASE
+)
+SPEC_REPORT_NOTE = "시험성적서 검체 구분 — 확인 필요"
+
+
+def spec_conditions(text: str) -> list[str]:
+    """성적서 검체 글자('볼 *2.5cm이상: 도자기제') → ['깊이 2.5cm 이상']. 길이 단위는 깊이, 부피 단위는 용량."""
+    out: list[str] = []
+    for num, unit, cmp in SPEC_COND_RE.findall(text or ""):
+        u = unit.lower()
+        kind = "깊이" if u in ("cm", "㎝", "mm", "㎜") else "용량"
+        unit_txt = {"㎝": "cm", "㎜": "mm", "ℓ": "L", "리터": "L", "l": "L", "㎖": "mL", "ml": "mL"}.get(u, unit)
+        v = f"{kind} {num}{unit_txt} {cmp}"
+        if v not in out:
+            out.append(v)
+    return out
+
+
+def _spec_from_reports(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str] | None:
+    """이 행 실적(행 칸·이력·탭 2 실적 모델 목록)의 성적서 검체에서 재질 구분 찾기(12/04).
+    검체가 여러 구분이면 검체 부위 이름(볼·접시 등)이 한글 제품명에 든 것만. 하나로 안 좁혀지면 None."""
+    ko = row.text(C_NAME_KO) + " " + row.text(C_NAME_EN)
+    found: dict[str, tuple[str, str]] = {}  # 구분 → (부위, 실적번호)
+    for no in _row_record_nos(row, ctx):
+        rec = next((r for r in ctx.records if r.record_no == no), None)
+        for sp in rec.sample_parts if rec else []:
+            text = f"{sp.part} {sp.material}"
+            part = re.split(r"[*:\d]", sp.part or "")[0].strip()
+            for c in spec_conditions(text) or spec_conditions(rec.spec_class):
+                found.setdefault(c, (part, no))
+    if not found:
+        return None
+    if len(found) > 1:
+        hit = {c: v for c, v in found.items() if v[0] and v[0] in ko}
+        if len(hit) != 1:
+            return None
+        found = hit
+    (c, (part, no)), = found.items()
+    return c, f"{SPEC_REPORT_NOTE}: 실적 {no}" + (f" 검체 '{part}'" if part else "")
+
+
 def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
     """재질 구분(RULES 11-5). 칸이 비면 자동 값 또는 '칸 입력 필요', 담당자가 적었으면 바꾸지 않고 모자란 입력만 비고에."""
     mats = material_list(row.text(C_MATERIAL))
@@ -303,6 +345,11 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
         return
     if j.ai_value:
         row.set_ai(C_SPEC, j.ai_value, [ev("RULE", "spec_class", j.evidence)])
+        row.set_note(TAG_SPEC, None)
+        return
+    got = _spec_from_reports(row, ctx) if ctx and not (cell and cell.value) else None
+    if got:
+        row.set_ai(C_SPEC, got[0], [ev("TEST_REPORT", "spec_class", got[1])], flag="need_check", memo=got[1])
         row.set_note(TAG_SPEC, None)
         return
     if not (cell and cell.value):
