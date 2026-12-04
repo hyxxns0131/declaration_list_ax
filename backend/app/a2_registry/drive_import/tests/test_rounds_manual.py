@@ -3,9 +3,22 @@ import xml.etree.ElementTree as ET
 import pytest
 
 from app.a2_registry.drive_import import manual_link, rounds
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.schema.record import Record
+from app.core.storage import local_db
 from app.core.storage import work_db_more as store
+
+
+@pytest.fixture(autouse=True)
+def _tmp_db(tmp_path, monkeypatch):
+    """임시 DB만 쓴다 — 실제 data/app.db에 가짜 실적이 들어가지 않게(KHS 12/04)."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("LOCAL_DB_PATH", str(tmp_path / "t.db"))
+    get_settings.cache_clear()
+    local_db.migrate()
+    yield
+    get_settings.cache_clear()
 
 
 def _xml(name: str | None) -> ET.Element:

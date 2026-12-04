@@ -316,7 +316,7 @@ def test_unmodeled_row_matched_by_english_name(fake, monkeypatch):
     assert got["sheet_value"] == "202300000005 (2023.05.05)"
 
 
-def test_purge_removes_sheet_only_records(tmp_path, monkeypatch):
+def test_purge_removes_sheet_only_records(fake):  # 임시 DB(fake fixture) — 실제 data/app.db에 쓰지 않게
     from app.a2_registry.drive_import import history_sheet as hs
     from app.core.schema.fields import Evidence
     from app.core.schema.record import Record
