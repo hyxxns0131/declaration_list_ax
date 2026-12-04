@@ -12,7 +12,7 @@ W_NO_CARGO = "화물관리번호 없음: 모선명으로 묶음 (확인 필요)"
 W_NO_FACTORY = "제조사 없음: 제조사 확인 후 다시 묶어야 함"
 W_MULTI_RECORD = "한 신고에 실적번호가 여러 개 (one_record_per_declaration)"
 W_NO_ARRIVAL = "반입일 없음"
-W_NO_MATERIAL = "재질이 정해지지 않아 따로 둠 → 재질 확정 후 다시 묶음"
+W_NO_MATERIAL = "재질이 정해지지 않아 따로 둠 → 탭 2에 수입신고필증·시험성적서 등록 또는 재질 직접 입력 후 다시 묶음"
 
 
 def _record_nos(rows: list[HistoryRow]) -> list[str]:
