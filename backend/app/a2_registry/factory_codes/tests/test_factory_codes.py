@@ -48,10 +48,34 @@ def test_list_marks_unknown_and_alert_sent_once(db, monkeypatch):
     from app.a2_registry.alerts import service as alerts
     from app.a2_registry.factory_codes import service
     from app.core.storage import gmail
+    from app.core.storage import work_db_more as store
 
     today = date(2026, 11, 25)
+    # 12/04: 가상 샘플은 목록에 안 나온다 → 실적에서 온 가상 코드 하나를 직접 넣는다
+    store.save_factory(
+        {
+            "code": "ZZ000000001",
+            "name": "가상 공장",
+            "address": "",
+            "source": "실적",
+            "registered_on": None,
+            "expires_on": None,
+            "status": "확인 필요",
+        }
+    )
+    store.save_factory(
+        {
+            "code": "ZZ000000002",
+            "name": "샘플",
+            "address": "",
+            "source": service.SAMPLE_SOURCE,
+            "registered_on": None,
+            "expires_on": None,
+            "status": "확인 필요",
+        }
+    )
     rows = {f.code: f for f in service.list_factories(today=today)}
-    assert rows, "samples/mfds/factories.json 가상 코드가 보여야 한다"
+    assert list(rows) == ["ZZ000000001"], "가상 샘플(samples) 줄은 숨긴다"
     code = sorted(rows)[0]
     assert rows[code].status == "확인 필요" and rows[code].expires_on is None
 

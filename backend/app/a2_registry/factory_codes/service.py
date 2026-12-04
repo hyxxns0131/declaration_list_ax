@@ -10,7 +10,6 @@
 공개 함수(다른 영역·alerts는 이것만): expires_on, status_for, list_factories, update_registered_on
 """
 
-import json
 from datetime import date
 
 from app.a2_registry.factory_codes.models import FactoryCode, FactoryStatus
@@ -20,6 +19,7 @@ from app.core.errors import AppError
 from app.core.storage import work_db_more as store
 
 SAMPLE_FILE = REPO_ROOT / "samples" / "mfds" / "factories.json"
+SAMPLE_SOURCE = "samples(가상)"  # 가상 샘플 출처 — 탭 2 목록·알림에서 숨김(12/04)
 
 
 def expires_on(registered_on: date, years: int | None = None) -> date:
@@ -72,9 +72,8 @@ def _discovered() -> dict[str, dict]:
 
     for code, f in decl_factories().items():
         add(code, f.get("name", ""), f.get("address", ""), "선적서류 수입신고서")
-    if SAMPLE_FILE.exists():
-        for f in json.loads(SAMPLE_FILE.read_text(encoding="utf-8")):
-            add(f.get("code", ""), f.get("name", ""), f.get("address", ""), "samples(가상)")
+    # 가상 샘플(samples/mfds/factories.json)은 탭 2 목록에 넣지 않는다(LSY 12/04: 실제 자료만).
+    # 파일은 지우지 않음(a3 공장 후보 mock·테스트가 씀). 예전에 들어간 가상 줄은 list_factories에서 숨긴다.
     return found
 
 
@@ -116,7 +115,7 @@ def list_factories(within_days: int | None = None, today: date | None = None) ->
     sync()
     today = today or date.today()
     stages = get_settings().alert_days
-    out = [_to_model(r, today, stages) for r in store.list_factories()]
+    out = [_to_model(r, today, stages) for r in store.list_factories() if r.get("source") != SAMPLE_SOURCE]
     if within_days is not None:
         out = [f for f in out if f.days_left is not None and 0 <= f.days_left <= within_days]
     order = {"만료": 0, "만료 임박": 1, "확인 필요": 2, "유효": 3}
@@ -160,6 +159,8 @@ def refresh_from_mfds(lookup=None, today: date | None = None) -> dict:
     today = today or date.today()
     filled, failed = [], []
     for row in store.list_factories():
+        if row.get("source") == SAMPLE_SOURCE:
+            continue  # 가상 샘플은 사이트에 조회하지 않음(12/04)
         if row.get("registered_on") and row.get("source") == "담당자":
             continue
         got = lookup(row["code"])
