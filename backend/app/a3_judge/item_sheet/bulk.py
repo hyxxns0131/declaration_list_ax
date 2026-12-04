@@ -107,12 +107,12 @@ def _problems(rows: list[HistoryRow], settings: object) -> list[str]:
     gone = [
         f"{r.text(C_BL)} {r.model}".strip()
         for r in rows
-        if (c := r.cells.get(C_RECORD))
-        and c.final_value is None
-        and EXPIRED_MARK in (c.memo or "")
+        if (c := r.cells.get(C_RECORD)) and c.final_value is None and EXPIRED_MARK in (c.memo or "")
     ]
     if gone:
-        reasons.append(f"만료 실적 {len(gone)}행 ({', '.join(gone[:3])}{' 외' if len(gone) > 3 else ''}) → 정밀검사 필요")
+        reasons.append(
+            f"만료 실적 {len(gone)}행 ({', '.join(gone[:3])}{' 외' if len(gone) > 3 else ''}) → 정밀검사 필요"
+        )
     return reasons
 
 

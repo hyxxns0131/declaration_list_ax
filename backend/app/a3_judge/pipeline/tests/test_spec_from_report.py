@@ -27,7 +27,9 @@ def _row(name_ko: str) -> HistoryRow:
 
 
 def test_one_condition_used():
-    got = _spec_from_reports(_row("도자기 그릇"), _ctx([SamplePart(part="볼 *2.5cm이상", material="도자기제")]))
+    got = _spec_from_reports(
+        _row("도자기 그릇"), _ctx([SamplePart(part="볼 *2.5cm이상", material="도자기제")])
+    )
     assert got and got[0] == "깊이 2.5cm 이상"
 
 

@@ -180,3 +180,13 @@ def test_photo_folder_by_record_no():
     row.set_ai(C_RECORD, "202400000011 (2024.05.01)", [])
     _photo_check(row, ctx)
     assert not row.cells[C_NOTE].ai_value
+
+
+def test_photo_folder_by_english_name():
+    from app.a3_judge.pipeline.judge_row import _photo_by_name
+
+    folders = {"STONEWARE+(PALM+BOWL)+2.5미만", "WOOD TRAY (3)", "BLACK POT"}
+    assert _photo_by_name("STONEWARE PALM BOWL", folders)
+    assert _photo_by_name("WOOD TRAY", folders)
+    assert _photo_by_name("BLACK POT 20CM", folders)
+    assert not _photo_by_name("GLASS CUP", folders)

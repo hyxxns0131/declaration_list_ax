@@ -273,8 +273,12 @@ P_BOWL = {
     "materials": ["도자기제"],
     "inspection_type": "정밀",
 }
-P_PLATE = {**P_BOWL, "model": "WHITE SET", "product_en": "STONEWARE (WHITE SET)",
-           "receipt_no": "202400000702"}
+P_PLATE = {
+    **P_BOWL,
+    "model": "WHITE SET",
+    "product_en": "STONEWARE (WHITE SET)",
+    "receipt_no": "202400000702",
+}
 
 
 def test_item_code_from_shipping_decl_ocr_cut():
@@ -295,7 +299,9 @@ def test_item_code_unknown_or_ambiguous_returns_none():
 
 def test_item_code_note_in_evidence():
     ctx = _ctx([P_BOWL])
-    ctx.item_codes = {"89850000000001": {"name_en": "STONEWARE (CAMOMILLE/NIJTMEG BABY)".replace("IJ", "U")}}
+    ctx.item_codes = {
+        "89850000000001": {"name_en": "STONEWARE (CAMOMILLE/NIJTMEG BABY)".replace("IJ", "U")}
+    }
     r = judge_row(_row("89850000000001", ""), ctx)
     assert r.text(C_NAME_EN) == "STONEWARE (CAMOMILLE/NUTMEG BABY)"
     notes = " ".join(e.note for e in r.cells[C_NAME_EN].evidence)
@@ -304,8 +310,13 @@ def test_item_code_note_in_evidence():
 
 def test_item_code_inside_registry_korean_name():
     """B사 JSON: product_ko '주방용품 / 0095500040002' → 행 모델 0095500040002와 바로 연결(가상 값)."""
-    p = {**P_BOWL, "model": "", "product_en": "10CM RECTANGULAR CUTTING",
-         "product_ko": "주방용품 / 0095500040002", "receipt_no": "202400000801"}
+    p = {
+        **P_BOWL,
+        "model": "",
+        "product_en": "10CM RECTANGULAR CUTTING",
+        "product_ko": "주방용품 / 0095500040002",
+        "receipt_no": "202400000801",
+    }
     ctx = _ctx([P_BOWL])
     ctx.products["X"] = p
     hit = product_for(_row("0095500040002", ""), ctx)
@@ -319,10 +330,18 @@ def test_record_factory_by_address_from_shipping_decl():
     from app.core.schema.record import Record
 
     ctx = _ctx([])
-    ctx.records = [Record(record_no="202400000901", factory_code="TH000000001",
-                          factory_address="1 MOO 2 SAMPLE ROAD 10000 THAILAND",
-                          materials=["도자기제"], approved_on="2024-03-02")]
-    ctx.item_codes = {"89850000000001": {"name_en": "", "factory_address": "1 Moo 2, Sample Road 10000 Thailand"}}
+    ctx.records = [
+        Record(
+            record_no="202400000901",
+            factory_code="TH000000001",
+            factory_address="1 MOO 2 SAMPLE ROAD 10000 THAILAND",
+            materials=["도자기제"],
+            approved_on="2024-03-02",
+        )
+    ]
+    ctx.item_codes = {
+        "89850000000001": {"name_en": "", "factory_address": "1 Moo 2, Sample Road 10000 Thailand"}
+    }
     from app.a3_judge.pipeline.judge_row import judge_row_detail
     from app.core.schema.fields import Field
 
@@ -343,7 +362,9 @@ def test_korean_part_name_links_when_english_differs():
         "receipt_no": "202400000777",
         "materials": ["금속제(불소수지도장)"],
     }
-    ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[], products={"X": p_pot_ko, "Y": P_POT})
+    ctx = JudgeContext(
+        settings=merge_rules({}, {}, "T"), history=[], products={"X": p_pot_ko, "Y": P_POT}
+    )
     row = _row("", "INNER POT (불소수지코팅)")
     row.set_ai(C_NAME_KO, "내솥")
     got = product_for(row, ctx)

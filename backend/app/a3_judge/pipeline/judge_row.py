@@ -991,6 +991,26 @@ def _rule_check(row: HistoryRow, ctx: JudgeContext, address: str) -> None:
     row.set_note(TAG_RECORD_RULE, " / ".join(rec_problems) or None)
 
 
+def _photo_key(name: str) -> str:
+    """사진 폴더 이름 비교용: '+'는 띄어쓰기, 끝 '(3)' 같은 번호·한글 설명은 빼고 영문·숫자만."""
+    n = (name or "").replace("+", " ")
+    n = re.sub(r"\(\s*\d+\s*\)\s*$", "", n)
+    n = re.sub(r"[\d.]*\s*[가-힣]+.*$", "", n)
+    return name_key(n)
+
+
+def _photo_by_name(name_en: str, folders: set[str]) -> bool:
+    """영문 제품명이 사진 폴더 이름과 같거나 한쪽이 다른 쪽을 품으면(6글자 이상) 사진 있음(12/04 LSY)."""
+    key = _photo_key(name_en)
+    if len(key) < 6:
+        return False
+    for f in folders:
+        fk = _photo_key(f)
+        if len(fk) >= 6 and (fk == key or fk in key or key in fk):
+            return True
+    return False
+
+
 def _photo_check(row: HistoryRow, ctx: JudgeContext) -> None:
     """화주 설정의 현품 사진 받는 방식·색상 사진 필수 제품 → 비고 안내(rule_check/photo_rule.py, 12/03)."""
     got = check_photo(
@@ -999,7 +1019,9 @@ def _photo_check(row: HistoryRow, ctx: JudgeContext) -> None:
         has_photo=any(d.doc_type in PHOTO_TYPES for d in ctx.docs_for(row))
         or bool(row.model and row.model.strip().upper() in ctx.photo_models)
         # B사 드라이브 사진 폴더는 실적번호별(12/04 LSY)
-        or any(no.upper() in ctx.photo_models for no in _row_record_nos(row, ctx)),
+        or any(no.upper() in ctx.photo_models for no in _row_record_nos(row, ctx))
+        # B사 사진 폴더 이름 = 영문 제품명('STONEWARE+(PALM+BOWL)+2.5미만', 'WOOD TRAY (3)')
+        or _photo_by_name(row.text(C_NAME_EN), ctx.photo_models),
         color_required=bool(ctx.rule("photo_color_required", False)),
         color_products=str(ctx.rule("photo_color_products", "") or ""),
         model=row.model,
