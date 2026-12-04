@@ -12,6 +12,7 @@ import type { ClipboardEvent, KeyboardEvent, MouseEvent } from "react";
 
 import { onHistorySync, scheduleHistorySync } from "@/components/judge/historySync";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
+import { groupLabels } from "@/components/judge/groupDiff";
 import { materialColorMap } from "@/components/judge/materialColors";
 import { RowFilter, emptyFilter, passes } from "@/components/judge/RowFilter";
 import type { RowFilterState } from "@/components/judge/RowFilter";
@@ -60,7 +61,7 @@ const tdBase = {
 } as const;
 
 type Pos = { r: number; c: number };
-type Line = { row: HistoryRow; group: string; newGroup: boolean; vals: string[]; declId: string; declRows: string[]; matColor?: string };
+type Line = { row: HistoryRow; group: string; newGroup: boolean; vals: string[]; declId: string; declRows: string[]; matColor?: string; diff?: string };
 
 function toValue(column: string, text: string): CellValue {
   const t = text.trim();
@@ -181,7 +182,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
               />
             ) : c === 0 ? (
               // 칸 자리 고정(12/03 '밤티' 피드백): [체크][신고건 N][⚠][⬇] — 같은 신고건 아래 행은 이름·⬇ 자리만 비움
-              <span style={{ display: "grid", gridTemplateColumns: "16px 62px 16px 26px", alignItems: "center", gap: 4 }}>
+              <span style={{ display: "grid", gridTemplateColumns: "16px 62px 16px 26px auto", alignItems: "center", gap: 4 }}>
                 {box}
                 <span style={{ whiteSpace: "nowrap" }}>{line.newGroup ? v : ""}</span>
                 <span style={{ textAlign: "center" }}>{warn}</span>
@@ -189,6 +190,13 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                   {line.newGroup && line.declId ? (
                     <ItemSheetButton shipperId={shipperId} selectedRowIds={line.declRows} declarationId={line.declId} onCreated={noop} lazy compact />
                   ) : null}
+                </span>
+                {/* 같은 신고건 안 차이(12/04): 예 '영문 제품명: ○○' */}
+                <span
+                  title={line.diff ? `${F.diffTitle}: ${line.diff}` : undefined}
+                  style={{ fontSize: font.sm, color: colors.muted, maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                >
+                  {line.diff ?? ""}
                 </span>
               </span>
             ) : (
@@ -229,17 +237,19 @@ export function FinalEditTable({
   // 신고건 순서대로, 신고건 밖 행은 맨 뒤. 칸 글자는 행이 바뀔 때만 다시 만든다
   const all = useMemo(() => {
     const byId = new Map(data.map((r) => [r.row_id, r]));
-    const out: { row: HistoryRow; group: string; declId: string; declRows: string[] }[] = [];
+    const out: { row: HistoryRow; group: string; declId: string; declRows: string[]; diff?: string }[] = [];
     const used = new Set<string>();
-    decls.forEach((d, i) =>
+    decls.forEach((d, i) => {
+      // 같은 신고건 안에서 행끼리 무엇이 다른지(12/04 피드백) — 탭 4·드라이브 시트와 같은 규칙
+      const diffs = groupLabels(d.row_ids.map((id) => byId.get(id)).filter((r): r is HistoryRow => !!r));
       d.row_ids.forEach((id) => {
         const r = byId.get(id);
         if (r && !used.has(id)) {
-          out.push({ row: r, group: F.group(i + 1), declId: d.declaration_id, declRows: d.row_ids });
+          out.push({ row: r, group: F.group(i + 1), declId: d.declaration_id, declRows: d.row_ids, diff: diffs.get(id) });
           used.add(id);
         }
-      }),
-    );
+      });
+    });
     data.filter((r) => !used.has(r.row_id)).forEach((r) => out.push({ row: r, group: F.noGroup, declId: "", declRows: [] }));
     return out;
   }, [data, decls]);
