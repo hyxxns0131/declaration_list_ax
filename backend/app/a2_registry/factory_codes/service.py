@@ -67,6 +67,11 @@ def _discovered() -> dict[str, dict]:
             p.get("maker_address", ""),
             "제품 등록",
         )
+    # 선적서류 폴더 수입신고서에서 읽은 업소 등록번호(12/04, OCR 값일 수 있어 상태는 sync에서 '확인 필요')
+    from app.a2_registry.drive_import.shipping_decl import decl_factories
+
+    for code, f in decl_factories().items():
+        add(code, f.get("name", ""), f.get("address", ""), "선적서류 수입신고서")
     if SAMPLE_FILE.exists():
         for f in json.loads(SAMPLE_FILE.read_text(encoding="utf-8")):
             add(f.get("code", ""), f.get("name", ""), f.get("address", ""), "samples(가상)")

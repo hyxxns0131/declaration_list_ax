@@ -30,3 +30,21 @@ def test_factory_name_is_not_product():
 
 def test_fix_ocr():
     assert fix_ocr("stoneware  (nijtmeg)") == "STONEWARE (NUTMEG)"
+
+
+def test_parse_factory_code_name_address():
+    from app.a2_registry.drive_import.shipping_decl import parse_factories
+
+    got = parse_factories([
+        "제조원 SAMPLE CHINAWARE (THAILAND) CO.,LTD",
+        "123 MOO 4 SAMPLE ROAD 10000 THAILAND",
+        "업소코드 TH 123456789",
+    ])
+    assert got == [{"code": "TH123456789", "name": "SAMPLE CHINAWARE (THAILAND)",
+                    "address": "123 MOO 4 SAMPLE ROAD 10000 THAILAND"}]
+
+
+def test_factory_code_not_from_cargo_or_item_code():
+    from app.a2_registry.drive_import.shipping_decl import parse_factories
+
+    assert parse_factories(["12ABCDE1234567890123", "식탁용식기 (89850000000001)", "A12345678901"]) == []

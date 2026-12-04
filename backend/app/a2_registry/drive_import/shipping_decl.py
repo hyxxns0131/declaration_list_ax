@@ -30,6 +30,9 @@ HANGUL = re.compile(r"[가-힣]")
 # 영문 제품명이 아닌 줄(제조업소 이름 등): 괄호 안이 나라 이름이면 회사명으로 본다
 COUNTRY = re.compile(r"\((THAILAND|CHINA|VIETNAM|KOREA|JAPAN|INDONESIA|MALAYSIA|INDIA|TAIWAN)\)$")
 LOOKBACK = 3
+# 해외제조업소 등록번호: 영문 2자 + 숫자 9자(LSY 확인 12/04). OCR이 사이에 띄어쓰기·하이픈을 넣기도 한다
+FACTORY_CODE = re.compile(r"(?<![A-Z0-9])([A-Z]{2})[\s-]?(\d{9})(?![0-9])")
+FACTORY_NAME = re.compile(r"[A-Z][A-Z0-9 &,.'-]*\((?:THAILAND|CHINA|VIETNAM|KOREA|JAPAN|INDONESIA|MALAYSIA|INDIA|TAIWAN)\)", re.I)
 
 
 def fix_ocr(text: str) -> str:
@@ -58,6 +61,40 @@ def parse_lines(lines: list[str]) -> dict[str, dict]:
         if code not in out or (en and not out[code]["name_en"]):
             out[code] = {"name_en": en, "name_ko": ko}
     return out
+
+
+def parse_factories(lines: list[str]) -> list[dict]:
+    """줄 목록 → [{code, name, address}]. 등록번호(영문 2 + 숫자 9)가 있을 때만(이름만으로는 탭 2 표에 못 넣음).
+    이름 = '회사명 (나라)' 모양 줄, 주소 = 그 다음 줄(진단 12/04). 번호와 이름을 짝짓지 못하면 이름은 비운다."""
+    tl = [x.strip() for x in lines if x and x.strip()]
+    codes = list(dict.fromkeys(a + b for t in tl for a, b in FACTORY_CODE.findall(t.upper())))
+    names = []
+    for i, t in enumerate(tl):
+        m = FACTORY_NAME.search(t)
+        if m and not HANGUL.search(m.group(0)):
+            addr = tl[i + 1] if i + 1 < len(tl) and not HANGUL.search(tl[i + 1]) else ""
+            names.append((m.group(0).strip(), addr))
+    names = list(dict.fromkeys(names))
+    one = len(codes) == 1 and len(names) == 1  # 하나씩일 때만 짝짓는다(보수적)
+    return [
+        {"code": c, "name": names[0][0] if one else "", "address": names[0][1] if one else ""}
+        for c in codes
+    ]
+
+
+def _fpath() -> Path:
+    return Path(get_settings().data_dir) / "registry_decl_factories.json"
+
+
+def decl_factories() -> dict[str, dict]:
+    """공개: 선적서류 수입신고서에서 찾은 해외제조업소 {등록번호: {name, address, shipper}} (탭 2 공장 목록용)."""
+    p = _fpath()
+    if not p.exists():
+        return {}
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 def _lines_of(data: bytes) -> tuple[list[str], bool]:
@@ -122,6 +159,7 @@ def import_item_codes(shipper_id: str, force: bool = False) -> dict:
         if NAME_HINT in str(x.get("name", "")) and str(x.get("name", "")).lower().endswith(".pdf")
     ]
     read = 0
+    facs = decl_factories()
     for x in files:
         if not force and x.get("id") in done:
             continue
@@ -135,7 +173,12 @@ def import_item_codes(shipper_id: str, force: bool = False) -> dict:
             if old and old.get("name_en") and not v["name_en"]:
                 continue
             table[code] = {**v, "file_id": x.get("id", ""), "ocr": ocr}
+        for fac in parse_factories(lines):
+            cur = facs.setdefault(fac["code"], {"name": "", "address": "", "shipper": shipper_id})
+            cur["name"] = cur["name"] or fac["name"]
+            cur["address"] = cur["address"] or fac["address"]
     _path().parent.mkdir(parents=True, exist_ok=True)
     _path().write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    _fpath().write_text(json.dumps(facs, ensure_ascii=False, indent=1), encoding="utf-8")
     log.info("shipping decl %s: %d files, %d read, %d codes", shipper_id, len(files), read, len(table))
-    return {"ok": True, "reason": "", "files": len(files), "read": read, "codes": len(table)}
+    return {"ok": True, "reason": "", "files": len(files), "read": read, "codes": len(table), "factories": len(facs)}
