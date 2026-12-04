@@ -85,6 +85,9 @@ def _names(row: HistoryRow, past: HistoryRow | None, from_main: bool, product: d
         merged_part = row.is_part and bool(row.part_lines)
         ko = product["product_ko"]
         row.set_ai(C_NAME_KO, f"{ko} 부분품" if merged_part else ko, [e])
+        en = str(product.get("product_en") or product.get("model") or "")
+        if en and not _real_name(row.text(C_NAME_EN), row.model):
+            row.set_ai(C_NAME_EN, en, [ev("IMPORT_DECL", product.get("receipt_no", ""), "이전 수입신고서 영문명")])
         return
     if not _real_name(row.text(C_NAME_KO), row.model):
         row.set_ai(C_NAME_KO, None, flag="need_check", memo="이력·수입신고서 없음: 한글 제품명 입력 필요")
@@ -258,6 +261,13 @@ def product_for(row: HistoryRow, ctx: JudgeContext) -> dict | None:
     숫자 품목코드인데 수입신고서 모델 칸은 영문 품명이라 모델로는 안 맞음).
     영문명은 ① 대문자·영문·숫자만 남겨 같은 것 → ② 한쪽이 다른 쪽을 포함(6자 이상)하는 것. 후보가 하나일 때만
     고른다(여러 개면 고르지 않음, 보수적)."""
+    linked = ctx.product_links.get(row.model.upper()) if row.model else None
+    if linked:  # 담당자가 [근거] 창에서 고른 신고서가 먼저(12/04)
+        from app.a3_judge.product_link.service import product_key
+
+        hit = next((p for p in ctx.products.values() if product_key(p) == linked), None)
+        if hit:
+            return hit
     hit = ctx.products.get(row.model.upper()) if row.model else None
     if hit:
         return hit

@@ -341,6 +341,34 @@ def label_memory_forget(shipper_id: str, term: str) -> dict:
     return {"ok": forget(shipper_id, term)}
 
 
+class ProductLinkBody(BaseModel):
+    key: str = ""  # 비우면 연결 해제
+
+
+@router.get("/products")
+def product_list(shipper_id: str) -> dict:
+    """[근거] 창 '수입신고서 연결' 목록(탭 2 등록 자료). 12/04"""
+    from app.a3_judge.product_link.service import load_links, product_choices
+
+    return {"products": product_choices(shipper_id), "links": load_links(shipper_id)}
+
+
+@router.post("/{row_id}/product-link")
+def product_link(row_id: str, body: ProductLinkBody) -> dict:
+    """행 모델 ↔ 수입신고서 연결 저장 후 같은 화주 다시 판단(확정 값 유지)."""
+    from app.a1_history.rows import service as rows_service
+    from app.a3_judge.product_link.service import save_link
+
+    row = work_db.get_row(row_id)
+    if not row:
+        raise AppError("not_found", "행이 없습니다.", 404)
+    if not row.model:
+        raise AppError("bad_row", "모델(품목코드)이 없는 행은 연결할 수 없습니다.", 400)
+    links = save_link(row.shipper_id, row.model, body.key)
+    rows_service.rejudge(row.shipper_id)
+    return {"ok": True, "links": links}
+
+
 @router.get("/{row_id}/source")
 def row_source(row_id: str, source: str, ref: str = "") -> dict:
     from app.a3_judge.source_detail.service import source_detail

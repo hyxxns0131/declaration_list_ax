@@ -12,6 +12,7 @@ from app.a3_judge.material.codes import load_aliases, load_known_names
 from app.a3_judge.pipeline.context import JudgeContext
 from app.a3_judge.pipeline.judge_batch import judge_rows as _judge_rows
 from app.a3_judge.pipeline.judge_row import judge_row_detail
+from app.a3_judge.product_link.service import load_links
 from app.a4_settings.engine.service import get_rules
 from app.core.config import get_settings
 from app.core.schema.document import ParsedDocument
@@ -48,6 +49,7 @@ def build_context(
         known_materials=load_known_names(),
         records=valid_records(shipper_id, today),
         products=latest,
+        product_links=load_links(shipper_id),
         docs=docs,
         factory_lookup=lookup,
         today=today or date.today(),

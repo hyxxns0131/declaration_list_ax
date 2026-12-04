@@ -111,3 +111,28 @@ def test_tie_same_content_ok_different_content_none():
     assert product_for(_row("1", "STONEWARE SET WHITE BLUE"), ctx) is b  # 내용 같음 → 최근 것
     c = dict(b, materials=["유리제"])
     assert product_for(_row("1", "STONEWARE SET WHITE BLUE"), _ctx([a, c])) is None
+
+
+def test_manual_link_wins_and_fills_names():
+    """담당자가 고른 연결이 먼저, 영문·한글 제품명도 신고서에서(12/04)."""
+    from app.a3_judge.product_link.service import product_key
+    from app.core.schema.history import C_NAME_KO
+
+    p = dict(P_PAN, product_ko="식탁용 조리기구")
+    ctx = _ctx([P_POT, p])
+    ctx.product_links = {"89850000409030": product_key(p)}
+    r = _row("89850000409030", "")
+    r.set_ai(C_NAME_KO, "89850000409030")
+    assert product_for(r, ctx) is p
+    r = judge_row(r, ctx)
+    assert r.text(C_NAME_KO) == "식탁용 조리기구"
+    assert r.text(C_NAME_EN) == "FRYING PAN"
+
+
+def test_link_store_roundtrip(tmp_path, monkeypatch):
+    from app.a3_judge.product_link import service as s
+
+    monkeypatch.setattr(s, "_path", lambda: tmp_path / "links.json")
+    assert s.save_link("B", "8985abc", "202400000602") == {"8985ABC": "202400000602"}
+    assert s.load_links("B") == {"8985ABC": "202400000602"}
+    assert s.save_link("B", "8985abc", "") == {}

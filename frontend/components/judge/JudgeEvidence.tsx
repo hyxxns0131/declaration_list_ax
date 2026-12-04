@@ -3,6 +3,8 @@
 // 근거 확인 + 후보 고르기 + 직접 입력(12/03 다시 살림, 판단·수정 화면)
 import { useEffect, useState } from "react";
 
+import ProductLink from "@/components/judge/ProductLink";
+
 import {
   FactoryCard,
   FactoryCases,
@@ -178,6 +180,17 @@ export function JudgeEvidence({
             />
           )}
           {detail && kind === "material" && <SourceReview detail={detail} />}
+          {kind !== "record" && (
+            <ProductLink
+              rowId={row.row_id}
+              model={row.model}
+              shipperId={row.shipper_id}
+              onLinked={() => {
+                void reload();
+                onChanged();
+              }}
+            />
+          )}
           {detail && kind === "maker" && <FactoryCard detail={detail} />}
           {detail && kind === "record" && <RecordCard detail={detail} />}
           {detail && (kind === "maker" || kind === "record") && <FactoryCases detail={detail} />}
