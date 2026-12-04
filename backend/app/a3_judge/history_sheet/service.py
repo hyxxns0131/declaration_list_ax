@@ -130,12 +130,12 @@ def build_values(
     shipper_id: str, rows: list[HistoryRow], decl_order: list[list[str]], now: str
 ) -> list[list[str]]:
     """시트에 쓸 값(순수 함수). decl_order = 신고건마다 행 id 목록(순서대로). 신고건 밖 행은 맨 뒤.
-    맨 앞 열 = 신고건-순번(GROUP_COL), 그 뒤 검역이력 칸."""
+    검역이력 칸(B/L Number가 맨 앞, 예전 시트와 같게) 뒤 맨 끝 열 = 같은 신고건 안 차이(GROUP_COL, 12/04)."""
     cols = columns_for(shipper_id)
     labels = group_labels(rows, decl_order)
-    out: list[list[str]] = [[f"{NOTICE} (마지막 반영 {now})"], [GROUP_COL, *cols]]
+    out: list[list[str]] = [[f"{NOTICE} (마지막 반영 {now})"], [*cols, GROUP_COL]]
     out += [
-        [] if r is None else [labels.get(r.row_id, ""), *(_text(r, c) for c in cols)]
+        [] if r is None else [*(_text(r, c) for c in cols), labels.get(r.row_id, "")]
         for r in layout(rows, decl_order)
     ]
     return out
@@ -352,8 +352,8 @@ def sync(shipper_id: str) -> dict:
     )  # 화주 폴더(A·B) 안, 품목사항 시트와 같은 곳(12/01)
     sid, url = _find_or_create(shipper_id, folder, h)
     _cur, old = split_by_period(shipper_id, [r for r in rows if not r.manual])
-    # highlight_cells 열 번호는 검역이력 칸 기준 → 시트에서는 맨 앞 구분 열 때문에 1칸 뒤
-    highlights = [(i, j + 1) for i, j in highlight_cells(shipper_id, rows, order, {r.row_id for r in old})]
+    # highlight_cells 열 번호 = 검역이력 칸 기준 = 시트 열 번호(구분 열은 맨 끝, 12/04)
+    highlights = highlight_cells(shipper_id, rows, order, {r.row_id for r in old})
     # 바뀐 게 있을 때만 쓴다(처음 한 번은 씀, 12/01): 안내 행(시각)을 뺀 값 + 노란 칸으로 비교
     digest = hashlib.sha256(
         json.dumps([values[1:], highlights], ensure_ascii=False).encode("utf-8")

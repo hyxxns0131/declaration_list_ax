@@ -50,7 +50,7 @@ def test_manual_maker_survives_rejudge_and_flows_everywhere():
     assert factory_key(row) == "CN2"  # 신고건 묶음도 고친 코드로
 
     vals = build_values("T", [row], [["r1"]], "2026-12-02 10:00")  # 검역이력 구글 시트
-    assert vals[2][1 + list(COLUMNS).index(C_MAKER)] == "DEMO (CN2)"
+    assert vals[2][list(COLUMNS).index(C_MAKER)] == "DEMO (CN2)"
 
 
 def test_manual_names_go_to_item_sheet():

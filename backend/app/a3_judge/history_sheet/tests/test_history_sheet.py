@@ -13,11 +13,11 @@ def test_build_values_blank_row_between_declarations_and_final_first():
     b.cells["B/L Number"].final_value = "BL2-고침"
     vals = build_values("A", [a, b, c], [["a"], ["b"]], "2026-12-01 10:00")
     assert vals[0][0].startswith(NOTICE)
-    assert vals[1] == ["구분(같은 신고건 안 차이)", *COLUMNS]
-    assert vals[2][:2] == ["", "BL1"]  # 1행짜리 신고건은 차이 없음
+    assert vals[1] == [*COLUMNS, "구분(같은 신고건 안 차이)"]
+    assert (vals[2][0], vals[2][-1]) == ("BL1", "")  # 1행짜리 신고건은 차이 없음
     assert vals[3] == []  # 신고건 경계
-    assert vals[4][:2] == ["", "BL2-고침"]  # 확정 값 우선
-    assert vals[5] == [] and vals[6][:2] == ["", "BL3"]  # 신고건 밖 행은 맨 뒤
+    assert (vals[4][0], vals[4][-1]) == ("BL2-고침", "")  # 확정 값 우선
+    assert vals[5] == [] and (vals[6][0], vals[6][-1]) == ("BL3", "")  # 신고건 밖 행은 맨 뒤
 
 
 def test_diff_column_model_first():
@@ -25,7 +25,7 @@ def test_diff_column_model_first():
     a, b = _row("a", "BL1"), _row("b", "BL1")
     a.model, b.model = "CAF-1", "CAF-2"
     vals = build_values("A", [a, b], [["a", "b"]], "t")
-    assert [v[0] for v in vals[2:]] == ["모델: CAF-1", "모델: CAF-2"]
+    assert [v[-1] for v in vals[2:]] == ["모델: CAF-1", "모델: CAF-2"]
 
 
 def test_diff_column_name_when_model_is_item_code():
@@ -35,4 +35,4 @@ def test_diff_column_name_when_model_is_item_code():
     a.set_ai("영문 제품명", "STONEWARE (WHITE SET)")
     b.set_ai("영문 제품명", "STONEWARE (BLACK POT)")
     vals = build_values("A", [a, b], [["a", "b"]], "t")
-    assert vals[2][0] == "영문 제품명: STONEWARE (WHITE SET)"
+    assert vals[2][-1] == "영문 제품명: STONEWARE (WHITE SET)"
