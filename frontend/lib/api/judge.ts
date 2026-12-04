@@ -39,9 +39,10 @@ export interface GoogleSheetOut {
 export const createItemGoogleSheet = (
   shipperId: string,
   declarationId: string,
+  rowIds: string[] = [],
 ) =>
   api<GoogleSheetOut>(
-    `/judge/item-sheet/google?shipper_id=${encodeURIComponent(shipperId)}&declaration_id=${encodeURIComponent(declarationId)}`,
+    `/judge/item-sheet/google?shipper_id=${encodeURIComponent(shipperId)}&declaration_id=${encodeURIComponent(declarationId)}${rowIds.length ? `&row_ids=${encodeURIComponent(rowIds.join(","))}` : ""}`,
     { method: "POST" },
   );
 

@@ -105,14 +105,21 @@ def _call(method: str, url: str, headers: dict[str, str], **kw) -> dict:
     return r.json()
 
 
-def create_item_sheet(shipper_id: str, declaration_id: str) -> dict:
-    """{ok, reason} 또는 {ok, title, url, rows}. 검사에 걸린 신고건(한 신고건 아님·실적 없음)은 만들지 않는다."""
+def create_item_sheet(
+    shipper_id: str, declaration_id: str, row_ids: list[str] | None = None
+) -> dict:
+    """{ok, reason} 또는 {ok, title, url, rows}. 검사에 걸린 신고건(한 신고건 아님·실적 없음)은 만들지 않는다.
+    row_ids: 검역이력에서 체크한 행만(12/04, 같은 신고건 안). 비우면 신고건 전체."""
     item = next(
         (x for x in _declarations(shipper_id) if x[1].declaration_id == declaration_id), None
     )
     if not item:
         raise AppError("not_found", "신고건이 없습니다.", 404)
     number, _decl, rows = item
+    if row_ids:
+        rows = [r for r in rows if r.row_id in set(row_ids)]
+        if not rows:
+            raise AppError("bad_rows", "고른 행이 이 신고건에 없습니다.", 400)
     reasons = _problems(rows, get_rules(shipper_id))
     if reasons:
         return {"ok": False, "reason": "품목사항을 만들 수 없는 신고건: " + " / ".join(reasons)}

@@ -56,13 +56,14 @@ class BulkIn(BaseModel):
 
 
 @router.post("/item-sheet/google")
-def item_sheet_google(shipper_id: str, declaration_id: str) -> dict:
+def item_sheet_google(shipper_id: str, declaration_id: str, row_ids: str = "") -> dict:
     """신고건 1건 → 결과물 드라이브 구글 시트(같은 신고건은 덮어씀). 엑셀을 받을 때 화면이 뒤에서 부른다(12/01).
     로그인·폴더가 없거나 실패하면 이유만 돌려준다(엑셀 받기는 막지 않음)."""
     from app.a3_judge.item_sheet.google_sheet import create_item_sheet
 
     try:
-        return create_item_sheet(shipper_id, declaration_id)
+        ids = [x for x in row_ids.split(",") if x.strip()]  # 체크한 행만(12/04), 비우면 신고건 전체
+        return create_item_sheet(shipper_id, declaration_id, ids or None)
     except AppError as e:
         return {"ok": False, "reason": e.message}
 
