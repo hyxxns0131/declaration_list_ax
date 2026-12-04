@@ -3,10 +3,11 @@
 import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
 import { SectionTitle } from "@/components/ui/Card";
 import { ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, space } from "@/components/ui/tokens";
-import { getOverview, type DeclRow } from "@/lib/api/registry";
+import { confirmModelRecord, getOverview, undoModelRecord, type DeclRow } from "@/lib/api/registry";
 
 const cell = { padding: `${space.xs}px ${space.sm}px`, borderBottom: `1px solid ${colors.border}`, fontSize: 13 };
 
@@ -22,6 +23,31 @@ export function DeclOverview({ shipperId, reloadKey }: { shipperId: string; relo
     getOverview(shipperId).then(setRows).catch(setError);
   }, [shipperId, reloadKey]);
 
+  const [msg, setMsg] = useState("");
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const reload = () => getOverview(shipperId).then(setRows).catch(setError);
+  // 담당자 확정: 모델 ↔ 실적번호 (12/04). 추측을 그대로 쓰거나 직접 적은 번호
+  const confirm = (model: string, no: string) => {
+    const recordNo = no.replace(/\D/g, "").slice(0, 12);
+    if (recordNo.length !== 12) {
+      setMsg("실적번호 12자리를 적어 주세요");
+      return;
+    }
+    confirmModelRecord(shipperId, model, recordNo)
+      .then(() => {
+        setMsg(`${model} → 실적 ${recordNo} 확정`);
+        reload();
+      })
+      .catch((e: unknown) => setMsg(`확정하지 못함: ${e instanceof Error ? e.message : "서버 오류"}`));
+  };
+  const undo = (model: string, no: string) =>
+    undoModelRecord(shipperId, model, no)
+      .then(() => {
+        setMsg(`${model} ↔ 실적 ${no} 담당자 확정 취소(폴더·유니패스로 연결된 것은 그대로)`);
+        reload();
+      })
+      .catch(() => setMsg("취소하지 못함: 서버 오류"));
+
   const shown = (rows ?? []).filter((r) => !onlyCheck || r.status === "확인 필요");
   const need = (rows ?? []).filter((r) => r.status === "확인 필요").length;
 
@@ -36,6 +62,7 @@ export function DeclOverview({ shipperId, reloadKey }: { shipperId: string; relo
       >
         모델별 수입신고서 (모델당 최신 1줄 · 규칙 확인용 · 확인 필요 {need}건)
       </SectionTitle>
+      {msg && <p style={{ margin: `0 0 ${space.sm}px`, fontSize: 13 }}>{msg}</p>}
       {error !== null && <ErrorLine error={error} />}
       {rows === null && error === null && <Skeleton lines={3} />}
       {rows && (
@@ -67,9 +94,42 @@ export function DeclOverview({ shipperId, reloadKey }: { shipperId: string; relo
                   <td style={cell}>{r.inspection_type}</td>
                   <td style={cell}>{r.maker_code}</td>
                   <td style={cell}>{r.materials.join(", ")}</td>
-                  <td style={cell}>{r.record_nos.join(", ")}</td>
+                  <td style={cell}>
+                    {r.record_nos.map((no) => (
+                      <div key={no}>
+                        {no}{" "}
+                        <button
+                          type="button"
+                          title="담당자 확정 취소(담당자가 확정한 연결만 지움)"
+                          onClick={() => undo(r.model, no)}
+                          style={{ border: "none", background: "none", color: colors.muted, cursor: "pointer" }}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </td>
                   <td style={cell} title={r.guess_note || ""}>
                     {r.guess ? `${r.guess} (추측)` : r.status === "확인 필요" ? (r.guess_note || "후보 없음") : "—"}
+                    {r.status === "확인 필요" && !r.model.startsWith("(모델 없음)") && (
+                      <div style={{ display: "flex", gap: space.xs, marginTop: space.xs }}>
+                        {r.guess && (
+                          <Button small onClick={() => confirm(r.model, r.guess ?? "")}>
+                            추측대로 확정
+                          </Button>
+                        )}
+                        <input
+                          value={typed[r.model] ?? ""}
+                          onChange={(e) => setTyped((t) => ({ ...t, [r.model]: e.target.value }))}
+                          placeholder="실적번호 12자리"
+                          aria-label={`${r.model} 실적번호 직접 입력`}
+                          style={{ width: 120, fontSize: 12 }}
+                        />
+                        <Button small onClick={() => confirm(r.model, typed[r.model] ?? "")}>
+                          확정
+                        </Button>
+                      </div>
+                    )}
                   </td>
                   <td style={cell}>
                     <Badge tone={r.status === "확인 필요" ? "needCheck" : "ok"}>{r.status}</Badge>

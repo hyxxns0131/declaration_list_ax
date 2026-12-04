@@ -100,3 +100,25 @@ export type DeclRow = {
 };
 export const getOverview = (shipperId: string) =>
   api<DeclRow[]>(`/registry/overview${qs({ shipper_id: shipperId })}`);
+
+// google-test 전용(12/04): 유니패스 차수로 같이 신고된 모델 연결, 담당자 모델↔실적 확정
+export type LinkRoundsOut = {
+  ok: boolean;
+  reason: string;
+  checked: number;
+  added: Record<string, string[]>;
+  failed: string[];
+};
+export const linkRounds = (shipperId: string, force = false) =>
+  api<LinkRoundsOut>(`/registry/link-rounds${qs({ shipper_id: shipperId, ...(force ? { force: "true" } : {}) })}`, {
+    method: "POST",
+  });
+export const confirmModelRecord = (shipperId: string, model: string, recordNo: string) =>
+  api<PreciseRecord>(`/registry/overview/confirm`, {
+    method: "POST",
+    body: JSON.stringify({ shipper_id: shipperId, model, record_no: recordNo }),
+  });
+export const undoModelRecord = (shipperId: string, model: string, recordNo: string) =>
+  api<PreciseRecord>(`/registry/overview/confirm${qs({ shipper_id: shipperId, model, record_no: recordNo })}`, {
+    method: "DELETE",
+  });

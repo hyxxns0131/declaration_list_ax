@@ -10,7 +10,7 @@ import { Card, PageHeader, StatCard, StatGrid } from "@/components/ui/Card";
 import { EmptyState, ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { space } from "@/components/ui/tokens";
 import { shippers as getShippers } from "@/lib/api/core";
-import { driveImportRegistry, getRecords } from "@/lib/api/registry";
+import { driveImportRegistry, getRecords, linkRounds } from "@/lib/api/registry";
 import { T } from "@/lib/text/common";
 import { REGISTRY } from "@/lib/text/registry";
 import type { Shipper } from "@/lib/types/core";
@@ -85,6 +85,26 @@ export default function RegistryPage() {
       .catch(() => setDriveMsg("가져오지 못함: 서버 오류"))
       .finally(() => setDriveBusy(false));
   };
+  // 정밀실적마다 유니패스 차수 조회 → 같이 신고된 모델 연결(google-test 전용, 12/04)
+  const fromRounds = () => {
+    setDriveBusy(true);
+    setDriveMsg("유니패스에서 정밀실적 차수를 조회하는 중… (실적마다 여러 번 조회해 오래 걸릴 수 있음)");
+    linkRounds(shipperId)
+      .then((o) => {
+        const added = Object.entries(o.added);
+        setDriveMsg(
+          o.ok
+            ? `[${name}] 유니패스 차수 조회: 실적 ${o.checked}개 확인, 모델 추가 ${added.reduce((n, [, ms]) => n + ms.length, 0)}개` +
+                (added.length ? ` (${added.slice(0, 5).map(([no, ms]) => `${no}: ${ms.join(", ")}`).join(" / ")}${added.length > 5 ? " 외" : ""})` : "") +
+                (o.failed.length ? ` · 못 찾음 ${o.failed.length}개: ${o.failed.slice(0, 5).join(", ")}` : "")
+            : `조회하지 못함: ${o.reason}`,
+        );
+        load();
+        setOverviewKey((k) => k + 1);
+      })
+      .catch(() => setDriveMsg("조회하지 못함: 서버 오류"))
+      .finally(() => setDriveBusy(false));
+  };
   const count = (st: string) => (all ? all.filter((r) => r.status === st).length : null);
 
   return (
@@ -99,6 +119,9 @@ export default function RegistryPage() {
             </Button>
             <Button disabled={!shipperId || driveBusy} onClick={() => fromDrive(true)}>
               처음부터 다시 가져오기
+            </Button>
+            <Button disabled={!shipperId || driveBusy} onClick={fromRounds}>
+              유니패스로 같이 신고된 모델 연결
             </Button>
             <Button variant="primary" disabled={!shipperId} onClick={() => setUpload(true)}>
               {REGISTRY.upload}
