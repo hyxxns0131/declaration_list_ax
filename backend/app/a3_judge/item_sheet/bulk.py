@@ -103,7 +103,20 @@ def _problems(rows: list[HistoryRow], settings: object) -> list[str]:
             f"실적 자료 없음 {len(missing)}행 ({', '.join(missing[:3])}{' 외' if len(missing) > 3 else ''})"
             f" → {WHERE['record']}"
         )
+    # 만료 실적 번호만 보이게 넣은 행(12/04): 담당자가 바꾸기 전에는 품목사항에서 뺀다
+    gone = [
+        f"{r.text(C_BL)} {r.model}".strip()
+        for r in rows
+        if (c := r.cells.get(C_RECORD))
+        and c.final_value is None
+        and EXPIRED_MARK in (c.memo or "")
+    ]
+    if gone:
+        reasons.append(f"만료 실적 {len(gone)}행 ({', '.join(gone[:3])}{' 외' if len(gone) > 3 else ''}) → 정밀검사 필요")
     return reasons
+
+
+EXPIRED_MARK = "이 번호로 신고 불가"
 
 
 def check(rules: PeriodRules, rows: list[HistoryRow], decl: Declaration | None = None) -> list[str]:

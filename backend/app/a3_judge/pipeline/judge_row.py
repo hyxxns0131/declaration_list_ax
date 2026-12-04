@@ -830,7 +830,17 @@ def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address
     if gone:
         last = max(gone, key=lambda c: c.get("approved_on") or "")
         end = str(last.get("expires_on") or "확인 필요").replace("-", ".")
-        note = f"이 모델 폴더의 실적 {last['record_no']}은(는) {end} 만료 → 쓸 수 없음, 정밀검사 필요"
+        note = f"실적 {last['record_no']}은(는) {end} 만료 → 이 번호로 신고 불가, 정밀검사 필요"
+        # 번호는 보이게 칸에 넣되 확인 필요로(12/04 LSY 요청). 비고 ⚠️로 만료를 알린다
+        row.set_ai(
+            C_RECORD,
+            last.get("value") or last["record_no"],
+            [Evidence(source="RULE", ref=last["record_no"], note=f"{FOLDER_RECORD_NOTE} · {note}")],
+            flag="need_check",
+            memo=note,
+        )
+        row.set_note(TAG_RECORD, note)
+        return detail
     row.set_ai(
         C_RECORD,
         None,

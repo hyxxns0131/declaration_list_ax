@@ -74,4 +74,16 @@ def test_folder_record_expired_is_explained():
     ctx.records = [Record(record_no="202100000001", approved_on="2021-01-05", products=["XYZ-3055B"], status="만료")]
     row = HistoryRow(row_id="r1", shipper_id="T", model="XYZ-3055B")
     _record(row, None, ctx, "")
-    assert "만료" in row.cells[C_RECORD].memo and "202100000001" in row.cells[C_RECORD].memo
+    cell = row.cells[C_RECORD]
+    assert "만료" in cell.memo and str(cell.ai_value).startswith("202100000001")
+    assert cell.flag == "need_check"
+
+
+def test_bulk_excludes_expired_record_row():
+    from app.a3_judge.item_sheet.bulk import _problems
+    from app.a4_settings.engine.service import merge_rules
+    from app.core.schema.history import C_RECORD, HistoryRow
+
+    row = HistoryRow(row_id="r1", shipper_id="T", model="XYZ-3055B")
+    row.set_ai(C_RECORD, "202100000001 (2021.01.05)", flag="need_check", memo="실적 …은(는) 만료 → 이 번호로 신고 불가")
+    assert any("만료 실적" in p for p in _problems([row], merge_rules({}, {}, "T")))
