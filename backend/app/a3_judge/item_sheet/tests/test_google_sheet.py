@@ -37,6 +37,14 @@ def test_title_format():
     from datetime import date
 
     assert google_sheet.sheet_title("A", 1, date(2026, 11, 28)) == "품목사항_A사_신고건1_20261128"
+    assert (
+        google_sheet.sheet_title("A", 3, date(2026, 12, 4), vessel="26TESTCARGO", factory="CN900000009")
+        == "품목사항_A사_신고건3_26TESTCARGO_CN900000009_20261204"
+    )
+    assert (
+        google_sheet.sheet_title("A", 3, date(2026, 12, 4), vessel="모선명:GOOD SHIP", factory="")
+        == "품목사항_A사_신고건3_GOOD_SHIP_20261204"
+    )
 
 
 def test_creates_sheet_in_folder_with_rows(client, fake_google):  # noqa: F811
