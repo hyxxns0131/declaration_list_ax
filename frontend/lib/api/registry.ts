@@ -110,6 +110,8 @@ export const driveItemCodes = (shipperId: string, force = false) =>
 /** 모델별 수입신고서 전부 + 연결된 실적번호(규칙 확인용, google-test 전용 12/04) */
 export type DeclRow = {
   model: string;
+  /** 화면에 보일 이름: 모델 코드 또는 영문 제품명 전체(12/04) */
+  label?: string;
   receipt_no: string;
   receipt_date: string;
   accepted_date: string;

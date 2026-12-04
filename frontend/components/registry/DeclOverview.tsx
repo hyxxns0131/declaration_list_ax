@@ -147,7 +147,7 @@ export function DeclOverview({
                 <tbody>
                   {shown.map((r) => (
                     <tr key={`${r.model}-${r.receipt_no}`}>
-                      <td style={cell}>{r.model || "-"}</td>
+                      <td style={cell} title={r.model}>{r.label || r.model || "-"}</td>
                       <td style={cell}>
                         {r.receipt_no}
                         {(r.other_receipts ?? []).length > 0 && (

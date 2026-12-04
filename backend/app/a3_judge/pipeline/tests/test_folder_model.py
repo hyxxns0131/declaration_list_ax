@@ -222,3 +222,15 @@ def test_known_candidate():
     assert _known_candidate(cands, ctx) == "CN0002"
     ctx.records.append(Record(record_no="2", factory_code="CN0001"))
     assert _known_candidate(cands, ctx) == ""
+
+
+def test_no_source_note_when_nothing_registered():
+    """12/04 LSY: 탭 2 신고서·실적·이력이 모두 없으면 비고에 이유(등록 자료 없음)를 적는다."""
+    from app.a3_judge.pipeline.context import JudgeContext
+    from app.a3_judge.pipeline.judge_row import NO_SOURCE_NOTE, TAG_NO_SOURCE, judge_row
+    from app.a4_settings.engine.service import merge_rules
+    from app.core.schema.history import HistoryRow
+
+    ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[], products={})
+    out = judge_row(HistoryRow(row_id="n1", shipper_id="T", model="12345678901234"), ctx)
+    assert f"{TAG_NO_SOURCE}: {NO_SOURCE_NOTE}" in out.text("비고")

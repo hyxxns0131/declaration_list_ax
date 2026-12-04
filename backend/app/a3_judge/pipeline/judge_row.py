@@ -59,6 +59,12 @@ TAG_RECORD_RULE = "실적 규칙"
 TAG_PHOTO = "현품 사진"
 TAG_COLOR_PHOTO = "색상 사진"
 TAG_MAKER_RULE = "제조사 규칙"
+TAG_NO_SOURCE = "등록 자료"
+# 탭 2에 이 제품 신고서·실적이 하나도 없고 과거 이력도 없을 때(12/04 LSY: 왜 비었는지 보이게)
+NO_SOURCE_NOTE = (
+    "탭 2에 이 제품 수입신고서·실적이 없음(과거 이력도 없음) → 드라이브에 수입신고서·시험성적서를 올리고 "
+    "탭 2에서 가져오기, 처음 들어오는 제품이면 정밀검사 대상"
+)
 
 
 def _is_doc_missing_mark(row: HistoryRow, col: str) -> bool:
@@ -1184,6 +1190,13 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
     cases = _factory_cases(row, ctx, maker_detail)
     row.set_note(TAG_FACTORY_CASES, " / ".join(cases) or None)
     _photo_check(row, ctx)
+    no_source = (
+        product is None
+        and past is None
+        and not _row_record_nos(row, ctx)
+        and not row.text(C_RECORD)
+    )
+    row.set_note(TAG_NO_SOURCE, NO_SOURCE_NOTE if no_source else None)
     row.refresh_status()
     detail = {
         "material": {

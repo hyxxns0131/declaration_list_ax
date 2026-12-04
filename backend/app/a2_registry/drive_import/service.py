@@ -222,6 +222,14 @@ def models_without_record(shipper_id: str) -> list[str]:
     )
 
 
+def display_label(model: str, product_en: str) -> str:
+    """모델 칸에 보일 이름(순수 함수). 숫자가 있는 모델 코드면 모델, 아니면 영문 제품명(없으면 모델)."""
+    m = (model or "").strip()
+    if m and re.search(r"\d", m):
+        return m
+    return " ".join((product_en or "").split()).upper() or m
+
+
 def declarations_overview(shipper_id: str) -> list[dict]:
     """모델별 수입신고서 전부(접수번호·날짜·검사 구분·제조사·재질)와 그 모델이 들어간 실적번호.
     규칙을 눈으로 보려는 확인용 표(LSY 12/04). 실적을 새로 만들지 않는다 → 탭 4 실적 고르기에 영향 없음."""
@@ -251,6 +259,9 @@ def declarations_overview(shipper_id: str) -> list[dict]:
         out.append(
             {
                 "model": model or f"(모델 없음) {p.get('product_en', '')}".strip(),
+                # 화면에 보일 이름(12/04 LSY): 숫자가 든 모델 코드면 그대로, 아니면 영문 제품명 전체
+                # (B사 'STONEWARE (WHITE SET)'이 괄호 안 'WHITE SET'만 보이던 문제, '(모델 없음)' 글자도 빼고)
+                "label": display_label(model, str(p.get("product_en", ""))),
                 "receipt_no": p.get("receipt_no", ""),
                 "receipt_date": p.get("receipt_date", ""),
                 "accepted_date": p.get("accepted_date", ""),
