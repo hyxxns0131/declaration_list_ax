@@ -21,7 +21,15 @@ const BASIC = [MODEL_COLUMN, JUDGE_COLUMNS.maker, JUDGE_COLUMNS.material, COLOR_
 const EDITABLE = new Set<string>([JUDGE_COLUMNS.material, JUDGE_COLUMNS.record, JUDGE_COLUMNS.maker]);
 
 const th = { textAlign: "left", padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.sm } as const;
-const td = { padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.md, verticalAlign: "top" } as const;
+const td = { padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.md, verticalAlign: "top", overflow: "hidden", overflowWrap: "anywhere" } as const;
+
+// 칸 너비(px). 이름에 든 낱말로 정한다 — 모든 신고건 표가 같은 값을 쓴다(12/04)
+const WIDE = ["제품명", "제조사", "재질 (", "실적접수번호", "비고"];
+function colWidth(column: string): number {
+  if (WIDE.some((w) => column.includes(w))) return 230;
+  if (column.includes("B/L") || column.includes("화물관리번호") || column.includes("재질 구분")) return 150;
+  return 110;
+}
 
 function text(row: HistoryRow, column: string): string {
   if (column === MODEL_COLUMN) return String(shown(row.cells[MODEL_COLUMN]) ?? row.model);
@@ -36,6 +44,7 @@ export function DeclarationRowsTable({
   attention,
   decl,
   columns,
+  keyColumn,
 }: {
   rows: HistoryRow[];
   activeId: string | null;
@@ -47,10 +56,12 @@ export function DeclarationRowsTable({
   decl?: { factoryCode: string; material: string; recordNos: string[] };
   /** 보여 줄 칸(검역이력 시트 순서, 12/03 회의). 없으면 예전 5칸 */
   columns?: string[];
+  /** 맨 앞 기준 칸을 화면 전체에서 하나로(12/04: 신고건마다 칸 순서가 달라지지 않게) */
+  keyColumn?: string;
 }) {
   const base = columns?.length ? columns : BASIC;
   // 맨 앞 = 기준 칸(A사 모델명 / B사 실적번호, 12/04). '구분' 열은 정신없어 뺌(12/04, 탭 5·드라이브 시트에만)
-  const key = primaryColumn(rows, MODEL_COLUMN);
+  const key = keyColumn ?? primaryColumn(rows, MODEL_COLUMN);
   const COLS = [key, ...base.filter((c) => c !== key)];
   const sameAsDecl = (column: string, value: string): boolean => {
     if (!decl || !value) return false;
@@ -65,13 +76,20 @@ export function DeclarationRowsTable({
   });
 
   return (
-    <div>
+    <div style={{ overflowX: "auto" }}>
       <table
         ref={grid.ref}
         onKeyDown={grid.onKeyDown}
-        style={{ width: "100%", borderCollapse: "collapse" }}
+        // 엑셀처럼 신고건이 달라도 칸 너비가 같게(12/04): 고정 너비 + 넘치면 가로 스크롤
+        style={{ width: COLS.reduce((n, c) => n + colWidth(c), 28), tableLayout: "fixed", borderCollapse: "collapse" }}
         aria-label={P.gridLabel}
       >
+        <colgroup>
+          <col style={{ width: 28 }} />
+          {COLS.map((c) => (
+            <col key={c} style={{ width: colWidth(c) }} />
+          ))}
+        </colgroup>
         <thead>
           <tr>
             <th style={{ ...th, width: 28 }} />
@@ -149,11 +167,11 @@ export function DeclarationRowsTable({
                       ) : column === COLOR_COLUMN ? (
                         <span>{value || "-"}</span>
                       ) : !EDITABLE.has(column) ? (
-                        <span title={value} style={{ display: "inline-block", maxWidth: 260, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "bottom" }}>
+                        <span title={value} style={{ display: "inline-block", maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "bottom" }}>
                           {value}
                         </span>
                       ) : (
-                        <span style={{ display: "inline-flex", gap: space.xs, alignItems: "baseline", flexWrap: "wrap", minWidth: 180 }}>
+                        <span style={{ display: "inline-flex", gap: space.xs, alignItems: "baseline", flexWrap: "wrap", minWidth: 0 }}>
                           <span
                             style={{ color: colors.text, fontWeight: 600 }} // 12/04: 신고건 기준과 같아도 흐리게 하지 않음(안 보인다는 피드백), 설명은 마우스로
                             title={sameAsDecl(column, value) ? P.sameAsDecl : undefined}

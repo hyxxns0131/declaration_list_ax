@@ -4,7 +4,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AppliedRules } from "@/components/judge/AppliedRules";
-import { DeclarationRowsTable } from "@/components/judge/DeclarationRowsTable";
+import { DeclarationRowsTable, MODEL_COLUMN } from "@/components/judge/DeclarationRowsTable";
+import { primaryColumn } from "@/components/judge/groupDiff";
 import { RowFilter, emptyFilter, needsCheck, passes } from "@/components/judge/RowFilter";
 import type { RowFilterState } from "@/components/judge/RowFilter";
 import { scheduleHistorySync } from "@/components/judge/historySync";
@@ -100,6 +101,8 @@ export default function JudgePage() {
   }, [shipperId, load]);
 
   const byId = useMemo(() => new Map(rows.map((r) => [r.row_id, r])), [rows]);
+  // 맨 앞 기준 칸은 화면 전체 행으로 한 번만 정한다(신고건마다 칸 순서가 같게, 12/04)
+  const keyCol = useMemo(() => primaryColumn(rows, MODEL_COLUMN), [rows]);
   // 신고건 요약표도 엑셀처럼(칸 고르기·이동·Ctrl+C 복사). 펼친 행 표는 따로 동작(12/01)
   const keyText = (d: Declaration) => [d.key.vessel_key, d.key.factory_code, d.key.material, d.key.color, ...d.record_nos].join(" ");
   const all = (decls ?? []).map((d, i) => ({ d, n: i + 1 }));
@@ -219,6 +222,7 @@ export default function JudgePage() {
                           attention={attention}
                           decl={{ factoryCode: d.key.factory_code, material: d.key.material, recordNos: d.record_nos }}
                           columns={cols}
+                          keyColumn={keyCol}
                         />
                         {d.row_ids.some((id) => !byId.get(id)) && (
                           <div style={{ color: colors.muted, fontSize: font.sm }}>{P.rowMissing}</div>
