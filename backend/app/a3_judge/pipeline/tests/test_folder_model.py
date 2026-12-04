@@ -22,7 +22,11 @@ def test_photo_folder_counts_as_photo():
     from app.a4_settings.engine.service import merge_rules
     from app.core.schema.history import C_NOTE, HistoryRow
 
-    ctx = JudgeContext(settings=merge_rules({}, {"photo_submission_mode": "per_declaration"}, "T"), history=[], products={})
+    ctx = JudgeContext(
+        settings=merge_rules({}, {"photo_submission_mode": "per_declaration"}, "T"),
+        history=[],
+        products={},
+    )
     row = HistoryRow(row_id="r1", shipper_id="T", model="XYZ-1")
     _photo_check(row, ctx)
     assert TAG_PHOTO in str(row.cells[C_NOTE].ai_value)
@@ -55,7 +59,9 @@ def test_folder_record_used_when_rules_find_none():
     from app.core.schema.record import Record
 
     ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[], products={})
-    ctx.records = [Record(record_no="202400000007", approved_on="2024-05-01", products=["XYZ-2155B"])]
+    ctx.records = [
+        Record(record_no="202400000007", approved_on="2024-05-01", products=["XYZ-2155B"])
+    ]
     row = HistoryRow(row_id="r1", shipper_id="T", model="XYZ-2155B")
     _record(row, None, ctx, "")
     cell = row.cells[C_RECORD]
@@ -71,7 +77,14 @@ def test_folder_record_expired_is_explained():
     from app.core.schema.record import Record
 
     ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[], products={})
-    ctx.records = [Record(record_no="202100000001", approved_on="2021-01-05", products=["XYZ-3055B"], status="만료")]
+    ctx.records = [
+        Record(
+            record_no="202100000001",
+            approved_on="2021-01-05",
+            products=["XYZ-3055B"],
+            status="만료",
+        )
+    ]
     row = HistoryRow(row_id="r1", shipper_id="T", model="XYZ-3055B")
     _record(row, None, ctx, "")
     cell = row.cells[C_RECORD]
@@ -85,7 +98,12 @@ def test_bulk_excludes_expired_record_row():
     from app.core.schema.history import C_RECORD, HistoryRow
 
     row = HistoryRow(row_id="r1", shipper_id="T", model="XYZ-3055B")
-    row.set_ai(C_RECORD, "202100000001 (2021.01.05)", flag="need_check", memo="실적 …은(는) 만료 → 이 번호로 신고 불가")
+    row.set_ai(
+        C_RECORD,
+        "202100000001 (2021.01.05)",
+        flag="need_check",
+        memo="실적 …은(는) 만료 → 이 번호로 신고 불가",
+    )
     assert any("만료 실적" in p for p in _problems([row], merge_rules({}, {}, "T")))
 
 
@@ -96,9 +114,69 @@ def test_item_code_korean_name_and_pdf_factory(monkeypatch):
     from app.a4_settings.engine.service import merge_rules
     from app.core.schema.history import C_MAKER, C_NAME_KO, HistoryRow
 
-    monkeypatch.setattr(shipping_decl, "decl_factories", lambda: {"XX000000009": {"name": "가상공장"}})
+    monkeypatch.setattr(
+        shipping_decl, "decl_factories", lambda: {"XX000000009": {"name": "가상공장"}}
+    )
     ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[], products={})
-    ctx.item_codes = {"00955000400020": {"name_ko": "도자기 접시", "name_en": "PLATE", "factory_code": "XX000000009"}}
+    ctx.item_codes = {
+        "00955000400020": {
+            "name_ko": "도자기 접시",
+            "name_en": "PLATE",
+            "factory_code": "XX000000009",
+        }
+    }
     row = judge_row(HistoryRow(row_id="r1", shipper_id="T", model="00955000400020"), ctx)
     assert row.cells[C_NAME_KO].ai_value == "도자기 접시"
     assert "XX000000009" in str(row.cells[C_MAKER].ai_value)
+
+
+def test_item_code_row_uses_own_record():
+    """B사 모양(품목코드 행): 제품 자체의 실적번호를 그대로 쓰고 확인 필요가 아니다(12/04)."""
+    from datetime import date
+
+    from app.a3_judge.pipeline.context import JudgeContext
+    from app.a3_judge.pipeline.judge_row import OWN_RECORD_NOTE, _record
+    from app.a4_settings.engine.service import merge_rules
+    from app.core.schema.history import C_RECORD, HistoryRow
+    from app.core.schema.record import Record
+
+    ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[], products={})
+    ctx.today = date(2026, 12, 4)
+    ctx.records = [
+        Record(
+            record_no="202400000011",
+            approved_on="2024-05-01",
+            materials=["유리제"],
+            products=["1234567"],
+        ),
+        Record(
+            record_no="202400000012",
+            approved_on="2025-05-01",
+            materials=["유리제", "PP"],
+            products=["9999"],
+        ),
+    ]
+    row = HistoryRow(row_id="r1", shipper_id="T", model="1234567")
+    _record(row, None, ctx, "")
+    cell = row.cells[C_RECORD]
+    assert str(cell.ai_value).startswith("202400000011")
+    assert cell.flag == "ok"
+    assert cell.evidence[0].note == OWN_RECORD_NOTE
+
+
+def test_photo_folder_by_record_no():
+    from app.a3_judge.pipeline.context import JudgeContext
+    from app.a3_judge.pipeline.judge_row import _photo_check
+    from app.a4_settings.engine.service import merge_rules
+    from app.core.schema.history import C_NOTE, C_RECORD, HistoryRow
+
+    ctx = JudgeContext(
+        settings=merge_rules({}, {"photo_submission_mode": "per_declaration"}, "T"),
+        history=[],
+        products={},
+    )
+    ctx.photo_models = {"202400000011"}
+    row = HistoryRow(row_id="r1", shipper_id="T", model="1234567")
+    row.set_ai(C_RECORD, "202400000011 (2024.05.01)", [])
+    _photo_check(row, ctx)
+    assert not row.cells[C_NOTE].ai_value

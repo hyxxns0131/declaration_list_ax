@@ -8,7 +8,13 @@
 
 import re
 
-from app.a2_registry.records.service import expires_on, is_expired, parse_record_cell, to_date
+from app.a2_registry.records.service import (
+    expires_on,
+    is_expired,
+    parse_record_cell,
+    record_status,
+    to_date,
+)
 from app.a3_judge.factory.choose import choose_factory
 from app.a3_judge.history_lookup.lookup import find_past
 from app.a3_judge.history_lookup.model_key import join_maker, norm_company, split_maker
@@ -21,6 +27,7 @@ from app.a3_judge.material.unmodeled import TAG_UNMODELED, find_by_name, name_ke
 from app.a3_judge.pipeline.context import JudgeContext
 from app.a3_judge.pipeline.evidence import ev
 from app.a3_judge.record_pick import no_record
+from app.a3_judge.record_pick.eligibility import covers_materials
 from app.a3_judge.record_pick.multi_record import choose_split
 from app.a3_judge.record_pick.rank import choose_record, expiry_warning
 from app.a3_judge.rule_check.maker_rule import check_maker
@@ -562,6 +569,38 @@ def _name_words(text: str) -> set[str]:
     }
 
 
+OWN_RECORD_NOTE = (
+    "이 제품 자체의 실적접수번호(이력·드라이브 실적 폴더) — 제품마다 실적이 따로인 화주"
+)
+
+
+def _is_item_code(model: str) -> bool:
+    """모델 칸이 숫자뿐(품목코드)인 행 = 제품마다 실적이 따로인 화주(B사 모양). 탭 4 기준 칸과 같은 판단."""
+    m = (model or "").strip()
+    return not m or m.isdigit()
+
+
+def _own_record(
+    row: HistoryRow, ctx: JudgeContext, mats: list[str], code: str
+) -> tuple[str, str] | None:
+    """품목코드 행은 '가장 포괄적인 실적'을 새로 고르지 않고 그 제품의 실적번호를 그대로 쓴다(12/04 LSY:
+    B사는 거의 제품마다 실적이 달라 실적번호로 신고건을 나눔). 유효·같은 공장(코드 알 때)·재질 포함(재질 알 때)일
+    때만. 여러 개면 고르지 않는다."""
+    if not _is_item_code(row.model):
+        return None
+    ok: list[str] = []
+    for no in _row_record_nos(row, ctx):
+        rec = next((r for r in ctx.records if r.record_no == no), None)
+        if not rec or record_status(rec, ctx.today) == "만료":
+            continue
+        if code and rec.factory_code and rec.factory_code != code:
+            continue
+        if mats and not covers_materials(mats, rec):
+            continue
+        ok.append(no)
+    return (ok[0], OWN_RECORD_NOTE) if len(ok) == 1 else None
+
+
 def _row_record_nos(row: HistoryRow, ctx: JudgeContext) -> list[str]:
     """행의 실적접수번호: 행 칸 → 같은 모델 과거 이력 칸 → 이 모델이 든 탭 2 실적 순서."""
     nos: list[str] = []
@@ -826,6 +865,16 @@ def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address
     detail["factory"] = {"code": code, "basis": _maker_basis(row, address)}
     mats = material_list(row.text(C_MATERIAL))
     name_ko = row.text(C_NAME_KO)
+    own = _own_record(row, ctx, mats, code)
+    if own:
+        no, note = own
+        rec = next(r for r in ctx.records if r.record_no == no)
+        day = str(rec.approved_on or "")[:10].replace("-", ".")
+        row.set_ai(
+            C_RECORD, f"{no} ({day})" if day else no, [Evidence(source="RULE", ref=no, note=note)]
+        )
+        row.set_note(TAG_RECORD, expiry_warning(rec, ctx.today, ctx.warn_days) or None)
+        return detail
     choice = choose_record(
         ctx.records,
         mats,
@@ -948,7 +997,9 @@ def _photo_check(row: HistoryRow, ctx: JudgeContext) -> None:
         mode=str(ctx.rule("photo_submission_mode", "") or ""),
         # 이번 서류의 사진·라벨, 또는 드라이브 '현품 사진 및 라벨' 모델 폴더의 사진(12/04 LSY: 보통 거기 둔다)
         has_photo=any(d.doc_type in PHOTO_TYPES for d in ctx.docs_for(row))
-        or bool(row.model and row.model.strip().upper() in ctx.photo_models),
+        or bool(row.model and row.model.strip().upper() in ctx.photo_models)
+        # B사 드라이브 사진 폴더는 실적번호별(12/04 LSY)
+        or any(no.upper() in ctx.photo_models for no in _row_record_nos(row, ctx)),
         color_required=bool(ctx.rule("photo_color_required", False)),
         color_products=str(ctx.rule("photo_color_products", "") or ""),
         model=row.model,
