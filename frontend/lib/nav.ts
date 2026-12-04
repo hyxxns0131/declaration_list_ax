@@ -1,12 +1,15 @@
 // 화면 길잡이: 상단 탭(홈 + 5개)과 탭별 사이드바 메뉴. 경로·순서는 이 파일 한 곳에서만 정한다. 담당: KHS
 // 탭 순서: 1 기업 설정(JUJ) → 2 서류 등록·만료 알림(KHS, 12/04까지 YHS) → 3 검역 리스트(KHS) → 4 재질·실적 판단(LSY) → 5 연결 설정(KHS). 예전 5 품목사항 엑셀은 탭 4 사이드바로 합침(HS 요청 12/02).
 // 데이터 흐름 순서(설정 → 실적 등록 → 검역이력 → 판단). 탭 순서 변경: 로직 점검 반영 11/25
+import { createElement, type ReactNode } from "react";
+
+import { DownloadIcon } from "@/components/judge/DownloadIcon";
 import { T } from "@/lib/text/common";
 
 export interface SideItem {
   href: string;
   label: string;
-  icon: string;
+  icon: ReactNode; // 글자 하나 또는 그림(12/04 LSY: 품목사항 다운로드 그림)
   /** 단계 번호(검역 리스트 탭만). 사이드바에 번호와 상태(✓·남은 수)를 작게 붙인다 */
   step?: number;
 }
@@ -75,7 +78,7 @@ export const TABS: readonly Tab[] = [
       // 품목사항 내려받기·최종 확인 표(예전 탭 5). 탭 5는 중복이라 없앰(HS 요청 12/02)
       { href: "/judge/item-sheet/", label: T.side.itemSheet.all, icon: "▤" },
       // 검역이력에서 체크한 같은 신고건 행 → 품목사항(유니패스 양식). 사이드바 수정 PM 허락(12/03)
-      { href: "/judge/items/", label: T.side.judge.items, icon: "⤓" }, // 다운로드 모양(12/04 LSY: ⇩가 다른 그림과 안 어울림)
+      { href: "/judge/items/", label: T.side.judge.items, icon: createElement(DownloadIcon, { size: 18 }) }, // 파란 다운로드 버튼과 같은 그림, 색은 사이드바 색(12/04 LSY)
     ],
   },
   {

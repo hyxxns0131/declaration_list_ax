@@ -8,7 +8,7 @@
 //   (칸을 옮길 때 바뀐 줄만 다시 그린다 — 400행에서 방향키가 느리던 것, 12/01). 담당: LSY
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ClipboardEvent, KeyboardEvent, MouseEvent } from "react";
+import type { ClipboardEvent, CSSProperties, KeyboardEvent, MouseEvent } from "react";
 
 import { onHistorySync, scheduleHistorySync } from "@/components/judge/historySync";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
@@ -63,6 +63,7 @@ const tdBase = {
 type Pos = { r: number; c: number };
 
 const NOTE_COL = "비고";
+const WIDTH_KEY = "lsy.finalEdit.colWidths";
 /** 비고: ⚠️ 하나에 한 줄(12/04 LSY). 누르면 전체 글자 펼침/접기 — 검역이력(드라이브 시트)에는 줄바꿈 안 함 */
 function NoteCell({ text }: { text: string }) {
   const [open, setOpen] = useState(false);
@@ -166,7 +167,9 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
             title={c === 0 ? undefined : [v, manual ? F.manual : "", check && field?.memo ? field.memo : ""].filter(Boolean).join(" · ")}
             style={{
               ...tdBase,
-              ...(columns[c - 1] === NOTE_COL && String(v ?? "").includes("⚠") ? { maxWidth: "none" } : {}), // 비고는 펼칠 때 넓어지게(NoteCell이 너비를 정함)
+              // 칸 너비: 머리글에서 끌어 바꾼 값(표의 CSS 변수 --w{c}, 12/04 LSY). 없으면 기본(최대 260)
+              width: `var(--w${c}, auto)`,
+              maxWidth: columns[c - 1] === NOTE_COL && String(v ?? "").includes("⚠") ? `var(--w${c}, none)` : `var(--w${c}, 260px)`, // 비고는 펼칠 때 넓어지게(NoteCell이 너비를 정함)
               ...stickyCol(c, check ? colors.needCheckSoft : lock ? colors.bgSubtle : colors.bg),
               cursor: canEdit ? "cell" : "default",
               // 문제 칸(12/04): 빨간 굵은 글자로만 표시(LSY: 색·표시 중 하나만). 빈 칸은 '확인 필요'
@@ -264,6 +267,48 @@ export function FinalEditTable({
   const [sync, setSync] = useState<{ state: "idle" | "waiting" | "busy"; out: HistorySheetOut | null }>({ state: "idle", out: null });
   const tableRef = useRef<HTMLTableElement | null>(null);
   const keyMove = useRef(false);
+  // 칸 너비(12/04 LSY): 칸 이름 → px. 이 PC 브라우저에만 기억(없어도 기본 너비로 그림)
+  const [widths, setWidths] = useState<Record<string, number>>({});
+  useEffect(() => {
+    try {
+      setWidths(JSON.parse(localStorage.getItem(WIDTH_KEY) ?? "{}") as Record<string, number>);
+    } catch {
+      /* 기억한 너비가 없으면 기본 */
+    }
+  }, []);
+  const setWidth = useCallback((col: string, w: number | undefined) => {
+    setWidths((old) => {
+      const next = { ...old };
+      if (w === undefined) delete next[col];
+      else next[col] = w;
+      try {
+        localStorage.setItem(WIDTH_KEY, JSON.stringify(next));
+      } catch {
+        /* 저장 못 해도 화면은 그대로 */
+      }
+      return next;
+    });
+  }, []);
+  const startResize = (e: MouseEvent<HTMLElement>, col: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const th0 = (e.currentTarget.parentElement as HTMLElement | null)?.offsetWidth ?? 120;
+    const x0 = e.clientX;
+    const move = (ev: globalThis.MouseEvent) => setWidth(col, Math.max(40, Math.round(th0 + ev.clientX - x0)));
+    const up = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+  };
+  const colVars = useMemo(() => {
+    const out: Record<string, string> = {};
+    columns.forEach((c, j) => {
+      if (widths[c]) out[`--w${j + 1}`] = `${widths[c]}px`;
+    });
+    return out;
+  }, [columns, widths]);
 
   useEffect(() => setData(rows), [rows]);
 
@@ -641,17 +686,40 @@ export function FinalEditTable({
       <RowFilter value={filter} onChange={setFilter} columns={columns} shown={nRows} total={all.length} unit="행" />
       {nRows === 0 && <div style={{ fontSize: font.sm, color: colors.muted }}>{JUDGE.rowFilter.none}</div>}
       <div style={{ overflow: "auto", maxHeight: "70vh" }}>
-        <table ref={tableRef} onKeyDown={onKeyDown} onMouseOver={onOver} onPaste={(e) => void onPaste(e)} style={{ borderCollapse: "collapse", minWidth: "100%" }} aria-label={F.label}>
+        <table
+          ref={tableRef}
+          onKeyDown={onKeyDown}
+          onMouseOver={onOver}
+          onPaste={(e) => void onPaste(e)}
+          style={{ borderCollapse: "collapse", minWidth: "100%", ...colVars } as CSSProperties}
+          aria-label={F.label}
+        >
           <thead>
             <tr>
               <th style={{ ...th, ...stickyCol(0, colors.bg), zIndex: 3 }}>{F.groupCol}</th>
               {columns.map((c, j) => (
                 <th
                   key={c}
-                  style={{ ...th, ...(j === 0 ? { ...stickyCol(1, colors.bg), zIndex: 3 } : {}), color: COMPUTED.has(c) ? colors.muted : colors.text }}
+                  style={{
+                    ...th,
+                    ...(j === 0 ? { ...stickyCol(1, colors.bg), zIndex: 3 } : {}),
+                    color: COMPUTED.has(c) ? colors.muted : colors.text,
+                    width: widths[c],
+                    maxWidth: widths[c],
+                    ...(widths[c] ? { overflow: "hidden", textOverflow: "ellipsis" } : {}),
+                  }}
                   title={c}
                 >
                   {c.split(" (")[0]}
+                  {/* 엑셀처럼 머리글 오른쪽 끝을 끌어 칸 너비 바꾸기, 두 번 누르면 원래대로(12/04 LSY) */}
+                  <span
+                    role="separator"
+                    aria-orientation="vertical"
+                    title={F.resizeCol}
+                    onMouseDown={(e) => startResize(e, c)}
+                    onDoubleClick={() => setWidth(c, undefined)}
+                    style={{ position: "absolute", top: 0, right: 0, width: 7, height: "100%", cursor: "col-resize", zIndex: 4 }}
+                  />
                 </th>
               ))}
             </tr>

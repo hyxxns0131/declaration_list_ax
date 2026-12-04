@@ -162,6 +162,7 @@ export const JUDGE = {
   finalEdit: {
     diffTitle: "같은 신고건 안 차이",
     noteOpen: "눌러서 비고 전체 보기",
+    resizeCol: "끌어서 칸 너비 바꾸기 · 두 번 누르면 원래대로",
     noteClose: "눌러서 접기",
     checkEmpty: "확인 필요", // 문제 칸이 비었을 때(12/04)
     title: "최종 확인",
