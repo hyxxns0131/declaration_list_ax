@@ -736,6 +736,23 @@ def _factory_cases(row: HistoryRow, ctx: JudgeContext, maker: dict) -> list[str]
     return out
 
 
+FOLDER_RECORD_NOTE = "드라이브 모델 폴더의 '정밀 실적' 폴더로 연결 — 공장·재질 확인 필요"
+
+
+def _folder_record(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str] | None:
+    """규칙(공장·재질)으로 못 고를 때: 유효 실적 중 탭 2 '사용 모델'(드라이브 모델 폴더 이름)에 이 행 모델이 든 것이
+    하나뿐이면 그 실적(12/04 LSY: 폴더가 있는데 실적번호를 못 끌고 옴). 여러 개면 고르지 않는다."""
+    mk = name_key(row.model or "")
+    if not mk:
+        return None
+    hits = [
+        r.record_no
+        for r in ctx.records
+        if getattr(r, "status", "") != "만료" and mk in {name_key(m) for m in r.products}
+    ]
+    return (hits[0], FOLDER_RECORD_NOTE) if len(hits) == 1 else None
+
+
 def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address: str) -> dict:
     detail: dict = {"candidates": [], "basis_date": ctx.today.isoformat()}
     if not ctx.records:
@@ -782,6 +799,20 @@ def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address
         return detail
     if past and not choice.precise_needed:
         _record_from_history(row, past, ctx)
+        return detail
+    linked = _folder_record(row, ctx)
+    if linked:
+        no, note = linked
+        rec = next(r for r in ctx.records if r.record_no == no)
+        day = str(rec.approved_on or "")[:10].replace("-", ".")
+        row.set_ai(
+            C_RECORD,
+            f"{no} ({day})" if day else no,
+            [Evidence(source="RULE", ref=no, note=note)],
+            flag="need_check",
+            memo=f"{note} (규칙 고르기: {choice.note})",
+        )
+        row.set_note(TAG_RECORD, expiry_warning(rec, ctx.today, ctx.warn_days) or None)
         return detail
     row.set_ai(
         C_RECORD,

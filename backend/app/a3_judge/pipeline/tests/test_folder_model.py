@@ -45,3 +45,19 @@ def test_english_keeps_own_model_only():
 
     assert other_model_tags_off("AIR FRYER(XYZ-E0810TW)", "XYZ-E0820TB") == "AIR FRYER"
     assert other_model_tags_off("AIR FRYER(XYZ-E0820TB)", "XYZ-E0820TB") == "AIR FRYER(XYZ-E0820TB)"
+
+
+def test_folder_record_used_when_rules_find_none():
+    from app.a3_judge.pipeline.context import JudgeContext
+    from app.a3_judge.pipeline.judge_row import FOLDER_RECORD_NOTE, _record
+    from app.a4_settings.engine.service import merge_rules
+    from app.core.schema.history import C_RECORD, HistoryRow
+    from app.core.schema.record import Record
+
+    ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[], products={})
+    ctx.records = [Record(record_no="202400000007", approved_on="2024-05-01", products=["XYZ-2155B"])]
+    row = HistoryRow(row_id="r1", shipper_id="T", model="XYZ-2155B")
+    _record(row, None, ctx, "")
+    cell = row.cells[C_RECORD]
+    assert cell.ai_value == "202400000007 (2024.05.01)"
+    assert FOLDER_RECORD_NOTE in cell.evidence[0].note
