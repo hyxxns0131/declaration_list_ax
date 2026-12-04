@@ -4,18 +4,23 @@ export const SETTINGS = {
   pick: {
     title: "작업할 화주 고르기",
     sub: "먼저 이번에 작업할 화주를 고르세요. 고른 화주는 모든 탭(규칙 설정·서류 등록·판단·검역 리스트)에 똑같이 쓰입니다.",
-    subChosen: "다른 화주로 작업하려면 카드를 바꿔 누르세요. 새 화주가 생기면 [+ 새 화주 추가]를 누르세요.",
+    subChosen:
+      "다른 화주로 작업하려면 카드를 바꿔 누르세요. 새 화주가 생기면 [+ 새 화주 추가]를 누르세요.",
     choose: "고르기",
     selected: "✓ 작업 중",
     rows: (n: number) => `검역이력 ${n}행`,
     add: "새 화주 추가",
-    added: (name: string) => `${name}를 추가했습니다. 공통 기본 규칙이 적용되었습니다.`,
+    added: (name: string) =>
+      `${name}를 추가했습니다. 공통 기본 규칙이 적용되었습니다.`,
     pageTitle: "화주 선택·관리",
-    pageSub: "여기서 고른 화주의 설정이 뒤 단계(서류 등록 → 재질·실적 판단 → 검역 리스트)에 그대로 쓰입니다.",
+    pageSub:
+      "여기서 고른 화주의 설정이 뒤 단계(서류 등록 → 재질·실적 판단 → 검역 리스트)에 그대로 쓰입니다.",
     remove: "삭제",
     removeTitle: "화주 삭제",
-    removeAsk: (name: string) => `${name}를 삭제할까요? 규칙 설정이 삭제됩니다.`,
-    removeNote: "설정은 백업 폴더(data/deleted_shippers)에 복사해 두므로 필요하면 되살릴 수 있습니다. 이미 만든 검역이력 행은 지우지 않습니다.",
+    removeAsk: (name: string) =>
+      `${name}를 삭제할까요? 규칙 설정이 삭제됩니다.`,
+    removeNote:
+      "설정은 백업 폴더(data/deleted_shippers)에 복사해 두므로 필요하면 되살릴 수 있습니다. 이미 만든 검역이력 행은 지우지 않습니다.",
     removing: "삭제 중…",
     removed: (name: string) => `'${name}'을(를) 삭제했습니다.`,
     defaultLocked: "기본 화주는 삭제할 수 없습니다",
@@ -25,23 +30,37 @@ export const SETTINGS = {
   // 스위치마다 '무엇이 바뀌나' 한 줄 (로직 점검 반영 11/25). 키 = rules/catalog.json key
   effectLabel: "무엇이 바뀌나:",
   effects: {
-    required_docs: "빠진 서류의 칸에 '○○ 자료 추가 필요'가 붙고 행 상태가 '자료 추가 필요'가 됩니다.",
-    inbox: "켜면 서류 올리기에 [드라이브 접수 폴더에서 가져오기]가 생기고 [새로고침] 때 '{화주}/새 서류/'를 읽습니다. 드라이브 미연결이면 그 이유를 알립니다.",
-    merge_spare_parts: "부분품 여러 줄이 본품 모델 1행으로 합쳐집니다(행 수가 줄어듦).",
-    product_name_with_model: "켜면 한글 제품명이 '전기밥솥(RC-100)', 끄면 '전기밥솥'으로 적힙니다(담당자가 고친 값은 그대로).",
+    required_docs:
+      "빠진 서류의 칸에 '○○ 자료 추가 필요'가 붙고 행 상태가 '자료 추가 필요'가 됩니다.",
+    inbox:
+      "켜면 서류 올리기에 [드라이브 접수 폴더에서 가져오기]가 생기고 [새로고침] 때 '{화주}/새 서류/'를 읽습니다. 드라이브 미연결이면 그 이유를 알립니다.",
+    merge_spare_parts:
+      "부분품 여러 줄이 본품 모델 1행으로 합쳐집니다(행 수가 줄어듦).",
+    product_name_with_model:
+      "켜면 한글 제품명이 '전기밥솥(RC-100)', 끄면 '전기밥솥'으로 적힙니다(담당자가 고친 값은 그대로).",
     spare_same_as_model: "부분품 행의 재질·실적을 본품 이력에서 가져옵니다.",
-    split_record_by_part: "한 실적이 재질을 다 덮지 못할 때, 켜면 '본체 실적 / 뚜껑: 부품 실적'으로 나눠 쓰고, 끄면 정밀검사 대상이 됩니다.",
-    same_record_same_spec: "재질 구분(깊이·용량·용도)이 다른 실적은 고르지 않습니다.",
-    color_check: "시험성적서 검체 색과 현품 색이 다르면 그 실적을 쓰지 않습니다.",
+    split_record_by_part:
+      "한 실적이 재질을 다 덮지 못할 때, 켜면 '본체 실적 / 뚜껑: 부품 실적'으로 나눠 쓰고, 끄면 정밀검사 대상이 됩니다.",
+    same_record_same_spec:
+      "재질 구분(깊이·용량·용도)이 다른 실적은 고르지 않습니다.",
+    color_check:
+      "시험성적서 검체 색과 현품 색이 다르면 그 실적을 쓰지 않습니다.",
     material_source_order: "재질 근거를 찾는 순서가 바뀝니다.",
-    group_by_maker: "법·공통 규칙(RULES 11-6: 같은 모선·같은 제조업소만 한 신고)이라 항상 켜져 있고 끌 수 없습니다.",
+    group_by_maker:
+      "법·공통 규칙(RULES 11-6: 같은 모선·같은 제조업소만 한 신고)이라 항상 켜져 있고 끌 수 없습니다.",
     group_by_material: "재질이 다른 행은 다른 신고건으로 나뉩니다.",
-    group_by_color: "색상이 다른 행은 다른 신고건으로 나뉩니다(어느 색을 볼지는 '색상 기준').",
-    color_basis: "색상으로 나눌 때 내색만, 외색만, 또는 둘 다(전체)를 봅니다. '색상이 같아야 같은 신고'가 켜져 있어야 효과가 있습니다.",
-    one_record_per_declaration: "한 신고건에 실적번호가 여러 개면 경고를 붙입니다.",
-    max_rows_per_declaration: "신고건이 이 행 수에서 끊겨 여러 건으로 나뉩니다.",
-    sort_by: "신고건 안 행 순서와 신고건 순서가 고른 기준(앞이 우선)으로 바뀝니다. 최대 행 수와 함께 쓰면 신고건 구성도 달라집니다.",
-    prefer_past_factory_code: "회사명이 같으면 주소가 달라도 예전 신고의 해외제조업소 코드를 씁니다.",
+    group_by_color:
+      "색상이 다른 행은 다른 신고건으로 나뉩니다(어느 색을 볼지는 '색상 기준').",
+    color_basis:
+      "색상으로 나눌 때 내색만, 외색만, 또는 둘 다(전체)를 봅니다. '색상이 같아야 같은 신고'가 켜져 있어야 효과가 있습니다.",
+    one_record_per_declaration:
+      "한 신고건에 실적번호가 여러 개면 경고를 붙입니다.",
+    max_rows_per_declaration:
+      "신고건이 이 행 수에서 끊겨 여러 건으로 나뉩니다.",
+    sort_by:
+      "신고건 안 행 순서와 신고건 순서가 고른 기준(앞이 우선)으로 바뀝니다. 최대 행 수와 함께 쓰면 신고건 구성도 달라집니다.",
+    prefer_past_factory_code:
+      "회사명이 같으면 주소가 달라도 예전 신고의 해외제조업소 코드를 씁니다.",
   } as Record<string, string>,
   docOrder: "서류 순서",
   addSort: "+ 기준 추가",
@@ -49,22 +68,39 @@ export const SETTINGS = {
   title: "규칙 설정",
   sub: "화주별로 공통 규칙과 선택 규칙을 켜고 끕니다. 저장 전에 [시험 실행]으로 결과를 미리 봅니다.",
   shippersTitle: "화주 관리",
-  shippersSub: "화주 목록을 보고 새 화주를 추가합니다. 화주를 누르면 그 화주의 규칙 설정으로 갑니다.",
+  shippersSub:
+    "화주 목록을 보고 새 화주를 추가합니다. 화주를 누르면 그 화주의 규칙 설정으로 갑니다.",
   list: "화주 목록",
   add: "＋ 화주 추가",
   emptyList: "화주를 추가하세요",
   dryRun: "시험 실행",
   running: "시험 실행 중…",
   save: "저장",
-  saved: (rows: number) => `저장했습니다. 검역이력을 새 설정으로 다시 계산했습니다(B/L ${rows}건).`,
+  // 규칙 버전 기준 확정(12/03): 새 규칙은 저장 뒤 새로 만드는 행부터. 기존 행·신고건은 그대로(재계산 안 함)
+  saved: (ruleChanged: boolean) =>
+    ruleChanged
+      ? "저장했습니다. 새 규칙은 지금부터 새로 만드는 행에 적용됩니다(기존 행·신고건은 그대로 둡니다)."
+      : "저장했습니다. 규칙은 바뀌지 않았습니다.",
   unsaved: "저장하지 않은 변경이 있습니다",
+  // 저장 뒤 규칙 버전 기록 안내(AGENTS 5-6). 실패·보관 이유 문구는 서버 message를 그대로 붙인다(화주명·키 없음)
+  ruleVersion: {
+    saved: (n: number | null | undefined) =>
+      n ? `규칙 버전 ${n}을(를) 기록했습니다.` : "규칙 버전을 기록했습니다.",
+    queued: (reason: string) => `보관함: ${reason}`,
+    held: (reason: string) => `PC 보관: ${reason}`,
+    endLabel: "지금 규칙 종료 날짜",
+    endHelp:
+      "규칙이 바뀌는 저장일 때 지금 규칙 기간의 마지막 날로 기록됩니다(선택, 비우면 미정). 기록 뒤에는 고칠 수 없습니다.",
+    other: (reason: string) => `규칙 버전 기록: ${reason}`,
+  },
   leaveConfirm: "저장하지 않은 변경이 있습니다. 화면을 떠날까요?",
   fixed: "공통 규칙(끌 수 없음)",
   exception: "화주 요청 예외",
   proposal: "(제안)",
   advanced: "고급 설정",
   differs: "공통과 다름",
-  reasonPrompt: (label: string) => `'${label}'은(는) 화주 요청 예외입니다. 켜는 이유를 적어 주세요.`,
+  reasonPrompt: (label: string) =>
+    `'${label}'은(는) 화주 요청 예외입니다. 켜는 이유를 적어 주세요.`,
   reasonDefault: "화주 요청에 따른 예외",
   noLimit: "제한 없음",
   driveFolder: "드라이브 접수 폴더",
@@ -90,14 +126,17 @@ export const SETTINGS = {
   drive: {
     loading: "접수 폴더를 찾는 중…",
     connected: (label: string) => `${label} 폴더에 연결되어 있습니다.`,
-    notFound: (label: string) => `접수 폴더 아래에 '${label}' 폴더가 없습니다. 드라이브에 폴더를 만든 뒤 다시 불러오세요.`,
-    ambiguous: (label: string) => `'${label}' 이름의 폴더가 여러 개라 자동으로 연결하지 않았습니다. 하나만 남겨 주세요.`,
+    notFound: (label: string) =>
+      `접수 폴더 아래에 '${label}' 폴더가 없습니다. 드라이브에 폴더를 만든 뒤 다시 불러오세요.`,
+    ambiguous: (label: string) =>
+      `'${label}' 이름의 폴더가 여러 개라 자동으로 연결하지 않았습니다. 하나만 남겨 주세요.`,
     itemsTitle: "폴더 안 항목",
     empty: "폴더가 비어 있습니다.",
     hiddenName: "(이름 숨김)",
     namesHidden:
       "화주명 목록이 없어 실제 화주명을 가릴 수 없으므로 이름은 숨기고 종류만 보입니다. 목록은 서버가 DB에서 자동으로 만들며, 상태는 연결 설정에서 볼 수 있습니다.",
-    truncated: (n: number) => `항목이 많아 일부(${n}개)만 보입니다. 화주 폴더 안 3단계까지·하위 폴더 80개까지 조회합니다.`,
+    truncated: (n: number) =>
+      `항목이 많아 일부(${n}개)만 보입니다. 화주 폴더 안 3단계까지·하위 폴더 80개까지 조회합니다.`,
     retry: "다시 불러오기",
     note: "자동 연결이며 목록 조회만 합니다(드라이브 폴더·파일을 만들거나 옮기거나 내려받지 않음). 화주 폴더 안 3단계(건별 폴더 안 서류)까지 보입니다. 폴더명(B/L 번호 등)은 그대로 표시하고, 이름 속 실제 화주명만 가립니다. 폴더 ID는 서버 안에만 저장됩니다.",
     kinds: {
@@ -110,7 +149,8 @@ export const SETTINGS = {
     } as Record<string, string>,
     // 오류 코드(백엔드 a4_settings/drive_folders/service.py) → 고정 문구. 서버 메시지는 그대로 보이지 않는다
     errors: {
-      google_login_required: "구글 로그인이 필요합니다. 연결 설정에서 구글 로그인을 확인하세요.",
+      google_login_required:
+        "구글 로그인이 필요합니다. 연결 설정에서 구글 로그인을 확인하세요.",
       folder_not_configured: "드라이브 접수 폴더가 설정되지 않았습니다.",
       google_error: "드라이브 폴더 목록을 읽지 못했습니다.",
       no_alias: "이 화주의 별칭이 없어 폴더를 찾을 수 없습니다.",
@@ -123,11 +163,14 @@ export const SETTINGS = {
   sameVessel: "동일 모선 필수",
   sameVesselNote: "공통 규칙이라 끌 수 없습니다(같은 모선만 한 신고).",
   // 재질 판단 근거 순서: 누른 순서대로 ①②③ (A3 resolve.py: 고른 자료만 그 순서로, 비우면 기본 순서)
-  orderHint: "자료를 누른 순서대로 번호가 붙어요. 다시 누르면 빠지고 번호가 다시 매겨져요.",
+  orderHint:
+    "자료를 누른 순서대로 번호가 붙어요. 다시 누르면 빠지고 번호가 다시 매겨져요.",
   orderUnused: "번호가 없는 자료는 재질 판단에 쓰지 않아요.",
-  orderEmpty: (names: string) => `고른 자료가 없으면 기본 순서(${names})로 판단해요.`,
+  orderEmpty: (names: string) =>
+    `고른 자료가 없으면 기본 순서(${names})로 판단해요.`,
   orderReset: "순서 초기화",
-  orderPick: (name: string, n: number | null) => (n ? `${name}, ${n}번째 (누르면 빼기)` : `${name} (누르면 다음 순서로 추가)`),
+  orderPick: (name: string, n: number | null) =>
+    n ? `${name}, ${n}번째 (누르면 빼기)` : `${name} (누르면 다음 순서로 추가)`,
   orderUpLabel: (name: string) => `${name} 위로`,
   orderDownLabel: (name: string) => `${name} 아래로`,
   // 신규 화주 추가 모달: 통관고유부호 + 화주 별칭 (A4-1 개편 11/26). cancel은 화주 삭제 창(ShipperPicker)도 같이 쓴다
@@ -137,7 +180,8 @@ export const SETTINGS = {
     code: "사업자 통관고유부호",
     codePlaceholder: "예: TEST000000003",
     codeHelpDev: "개발용 가상 통관고유부호를 입력하세요.",
-    codeHelpProd: "실제 통관고유부호 형식이 확정되기 전이라 운영 환경에서는 등록할 수 없습니다.",
+    codeHelpProd:
+      "실제 통관고유부호 형식이 확정되기 전이라 운영 환경에서는 등록할 수 없습니다.",
     alias: "화주 별칭",
     aliasPlaceholder: "예: C, AA",
     aliasHelp: "영문 알파벳 1~3자",
@@ -149,11 +193,15 @@ export const SETTINGS = {
     // 사유 코드(백엔드 shippers/identity.py·service.py) → 문구
     codeReasons: {
       required: "통관고유부호를 입력해 주세요.",
-      format: "형식이 맞지 않습니다. 개발 환경에서는 TEST + 숫자 9자리(예: TEST000000003)만 쓸 수 있습니다.",
+      format:
+        "형식이 맞지 않습니다. 개발 환경에서는 TEST + 숫자 9자리(예: TEST000000003)만 쓸 수 있습니다.",
       duplicate: "이미 등록된 통관고유부호입니다.",
-      deleted_code: "삭제된 화주의 통관고유부호입니다. 관리자 확인이 필요합니다.",
-      prod_test_blocked: "운영 환경에서는 가상(TEST) 부호를 등록할 수 없습니다.",
-      prod_not_ready: "실제 통관고유부호 형식이 확정되기 전이라 운영 환경에서는 등록할 수 없습니다.",
+      deleted_code:
+        "삭제된 화주의 통관고유부호입니다. 관리자 확인이 필요합니다.",
+      prod_test_blocked:
+        "운영 환경에서는 가상(TEST) 부호를 등록할 수 없습니다.",
+      prod_not_ready:
+        "실제 통관고유부호 형식이 확정되기 전이라 운영 환경에서는 등록할 수 없습니다.",
     } as Record<string, string>,
     aliasReasons: {
       required: "화주 별칭을 입력해 주세요.",
@@ -170,13 +218,16 @@ export const SETTINGS = {
     intro: "이 화주의 사진을 받는 방식과 색상 확인 여부를 정해 주세요.",
     modeHelp: {
       reuse: "같은 품목·모델에 등록한 사진을 다시 활용하는 방식이에요.",
-      per_declaration: "이번 신고 건에 해당하는 품목 사진을 건마다 받는 방식이에요.",
+      per_declaration:
+        "이번 신고 건에 해당하는 품목 사진을 건마다 받는 방식이에요.",
     } as Record<string, string>,
-    productsPlaceholder: "예: 도자기 그릇 / 모델 SAMPLE-100\n실리콘 뚜껑 / 모델 SAMPLE-200",
+    productsPlaceholder:
+      "예: 도자기 그릇 / 모델 SAMPLE-100\n실리콘 뚜껑 / 모델 SAMPLE-200",
     productsSet: "위 제품은 제품 색상이 보이는 현품 사진을 반드시 받아야 해요.",
     productsNeeded: "대상 제품 확인 필요: 제품명·모델을 입력해 주세요.",
     photoIncluded: "‘받는 서류’에 현품사진이 포함되어 있어요.",
-    photoMissing: "사진을 필수로 받으려면 위 ‘받는 서류’에서 현품사진을 체크해 주세요.",
+    photoMissing:
+      "사진을 필수로 받으려면 위 ‘받는 서류’에서 현품사진을 체크해 주세요.",
     saveHint: "변경 후 화면 위의 ‘저장’을 눌러 주세요.",
   },
   dry: {
@@ -192,4 +243,67 @@ export const SETTINGS = {
   },
   orderUp: "↑",
   orderDown: "↓",
+  // ⑤ 규칙 버전 보기(읽기 전용, AGENTS 5-6). 과거 기록은 현재 설정·검역이력에 쓰지 않는다
+  versions: {
+    title: "규칙 버전 보기",
+    sub: "지금 규칙과 결과물, 지난 규칙 기간의 기록을 봅니다. 과거 기록은 읽기 전용이며 지금 작업에 반영되지 않습니다.",
+    open: "규칙 버전 보기 →",
+    backToRules: "← 규칙 설정",
+    pickLabel: "보기",
+    current: "지금 보기 (적용 중인 규칙)",
+    pastBadge: "과거 기록 · 읽기 전용",
+    currentBadge: "지금",
+    versionOption: (no: number, name: string) => `버전 ${no} · ${name}`,
+    period: "기간",
+    periodValue: (from: string, to: string | null) =>
+      `${from} ~ ${to ?? "(마지막 날 미입력)"}`,
+    currentSince: (since: string | null) =>
+      since
+        ? `${since}부터 적용 중(설정 저장 시각)`
+        : "시작일 미상(버전 기록 전부터 쓰던 규칙)",
+    recordedAt: "기록 시각",
+    changedTitle: "이 기간이 끝날 때 바뀐 설정",
+    changedNone: "바뀐 설정이 없습니다.",
+    changeKey: "설정",
+    changeBefore: "바꾸기 전",
+    changeAfter: "바꾼 뒤",
+    rulesTitle: "이 기간의 규칙 전체",
+    rulesTitleCurrent: "지금 규칙 전체",
+    historyTitle: (n: number) => `검역이력 (${n}행)`,
+    itemTitle: "신고건별 품목사항",
+    declarationTitle: (no: number, recordNos: string[]) =>
+      `신고건 ${no}${recordNos.length ? ` · 실적 ${recordNos.join(", ")}` : ""}`,
+    noRows: "행이 없습니다.",
+    noDeclarations: "신고건이 없습니다.",
+    snapshotAt: (at: string) => `결과물 기준 시각 ${at}`,
+    snapshotMissing: "결과물을 불러오지 못했습니다.",
+    pending: (n: number) =>
+      `보관함: 아직 올리지 못한 버전 기록 ${n}건이 이 PC에 있습니다(다음 설정 저장 때 올립니다).`,
+    listLimit:
+      "기록이 하나도 안 보이면 아직 기록이 없거나 조회에 실패한 것일 수 있습니다(지금은 구분할 수 없습니다).",
+    retry: "다시 불러오기",
+    pickShipper: "화주를 먼저 고르세요.",
+    heldGroup: "이 PC에 보관(Supabase 형식 대기)",
+    heldOption: (
+      startUnknown: boolean,
+      startedAt: string | null,
+      heldAt: string,
+    ) =>
+      `${startUnknown ? "시작일 미상" : (startedAt ?? "").slice(0, 10)} ~ · 보관 ${heldAt.slice(0, 16).replace("T", " ")}`,
+    heldBadge: "이 PC에 보관 · 읽기 전용",
+    heldReasons: {
+      start_unknown: "시작일 미상",
+      new_shipper: "새로 추가한 화주",
+    } as Record<string, string>,
+    heldNote:
+      "Supabase 기록 형식이 아직 이 기록을 받지 못해 이 PC에 보관했습니다(규칙·결과물 보관됨).",
+    startUnknown: "시작일 미상",
+    periodFull: (from: string | null, to: string | null) =>
+      `${from ?? "시작일 미상"} ~ ${to ?? "(마지막 날 미입력)"}`,
+    savedRemoteNote:
+      "Supabase 기록은 시작 날짜만 남습니다(시·분·초·시간대는 이 PC의 설정 기록에만 있음).",
+    yes: "켬",
+    no: "끔",
+    empty: "(비움)",
+  },
 } as const;
