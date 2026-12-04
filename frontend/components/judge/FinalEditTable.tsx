@@ -73,7 +73,8 @@ function NoteCell({ text }: { text: string }) {
       tabIndex={-1}
       title={open ? F.noteClose : F.noteOpen}
       onClick={() => setOpen((o) => !o)}
-      style={{ display: "block", cursor: "pointer", whiteSpace: open ? "normal" : "nowrap" }}
+      // 펼치면 칸을 넓혀 읽기 쉽게(12/04 LSY), 접으면 다른 칸과 같은 너비
+      style={{ display: "block", cursor: "pointer", whiteSpace: open ? "normal" : "nowrap", width: open ? 440 : undefined, maxWidth: open ? 440 : 260 }}
     >
       {parts.map((t, i) => (
         <span key={i} style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis" }}>
@@ -165,6 +166,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
             title={c === 0 ? undefined : [v, manual ? F.manual : "", check && field?.memo ? field.memo : ""].filter(Boolean).join(" · ")}
             style={{
               ...tdBase,
+              ...(columns[c - 1] === NOTE_COL && String(v ?? "").includes("⚠") ? { maxWidth: "none" } : {}), // 비고는 펼칠 때 넓어지게(NoteCell이 너비를 정함)
               ...stickyCol(c, check ? colors.needCheckSoft : lock ? colors.bgSubtle : colors.bg),
               cursor: canEdit ? "cell" : "default",
               // 문제 칸(12/04): 빨간 굵은 글자로만 표시(LSY: 색·표시 중 하나만). 빈 칸은 '확인 필요'
