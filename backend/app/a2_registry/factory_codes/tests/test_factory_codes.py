@@ -108,7 +108,13 @@ def test_refresh_fixes_ten_digit_code_and_manual_expires(db):
     from app.a2_registry.factory_codes import service
     from app.core.storage import work_db_more as store
 
-    base = {"name": "", "address": "", "registered_on": None, "expires_on": None, "status": "확인 필요"}
+    base = {
+        "name": "",
+        "address": "",
+        "registered_on": None,
+        "expires_on": None,
+        "status": "확인 필요",
+    }
     store.save_factory({**base, "code": "ZZ1230456789", "source": "실적"})
     store.save_factory({**base, "code": "ZZ999999999", "source": "실적"})
 
@@ -122,3 +128,45 @@ def test_refresh_fixes_ten_digit_code_and_manual_expires(db):
     assert (m.expires_on, m.status) == ("2027-01-31", "만료 임박")
     rows = {f.code: f for f in service.list_factories(today=date(2026, 12, 4))}
     assert rows["ZZ1230456789"].expires_on == "2027-05-01"
+
+
+def test_refresh_finds_by_name_when_code_wrong(db):
+    from app.a2_registry.factory_codes import service
+    from app.core.storage import work_db_more as store
+
+    base = {
+        "address": "",
+        "registered_on": None,
+        "expires_on": None,
+        "status": "확인 필요",
+        "source": "실적",
+    }
+    store.save_factory({**base, "code": "ZZ000000009", "name": "가상 공장"})
+    store.save_factory(
+        {**base, "code": "ZZ000000008", "name": "둘 공장", "address": "1 TEST ROAD CITY"}
+    )
+
+    def search(name: str) -> list[dict]:
+        if name == "가상 공장":
+            return [
+                {"code": "ZZ111111111", "name": name, "address": "", "expires_on": "2028-01-01"}
+            ]
+        return [
+            {
+                "code": "ZZ222222222",
+                "name": name,
+                "address": "1 Test Road, City",
+                "expires_on": "2027-02-02",
+            },
+            {
+                "code": "ZZ333333333",
+                "name": name,
+                "address": "9 OTHER ST",
+                "expires_on": "2027-03-03",
+            },
+        ]
+
+    got = service.refresh_from_mfds(lookup=lambda _c: {}, today=date(2026, 12, 4), search=search)
+    assert {b["site_code"] for b in got["by_name"]} == {"ZZ111111111", "ZZ222222222"}
+    rows = {f.code: f for f in service.list_factories(today=date(2026, 12, 4))}
+    assert rows["ZZ000000008"].expires_on == "2027-02-02"

@@ -175,16 +175,18 @@ def update_registered_on(
     return model
 
 
-def refresh_from_mfds(lookup=None, today: date | None = None) -> dict:
+def refresh_from_mfds(lookup=None, today: date | None = None, search=None) -> dict:
     """수입식품정보마루에서 등록(승인)일·만료일을 가져온다(google-test 전용, LSY 12/04).
     담당자가 직접 넣은 등록일(source '담당자')은 덮지 않는다. 만료일은 사이트 값(갱신 반영)을 그대로 쓴다."""
     from app.a2_registry.factory_codes import mfds_bssh
 
     lookup = lookup or mfds_bssh.lookup
+    search = search or (mfds_bssh.search_by_name if lookup is mfds_bssh.lookup else (lambda _n: []))
     sync()
     today = today or date.today()
     filled, failed = [], []
     suggested: list[dict] = []
+    by_name: list[dict] = []
     for row in store.list_factories():
         if row.get("source") == SAMPLE_SOURCE:
             continue  # 가상 샘플은 사이트에 조회하지 않음(12/04)
@@ -201,10 +203,16 @@ def refresh_from_mfds(lookup=None, today: date | None = None) -> dict:
             ]
             if len(hits) == 1:
                 fixed, got = hits[0]
+        if not got.get("expires_on") and row.get("name"):
+            # 코드를 잘못 가져온 경우(12/04): 업소명으로 찾아 하나로 좁혀지면 그 만료일(확인 필요)
+            pick = _pick_by_name(row, search(row["name"]))
+            if pick:
+                fixed, got = pick["code"], pick
+                by_name.append({"code": row["code"], "site_code": pick["code"]})
         if not got.get("registered_on") and not got.get("expires_on"):
             failed.append(row["code"])
             continue
-        if fixed:
+        if fixed and not any(b["code"] == row["code"] for b in by_name):
             suggested.append({"code": row["code"], "site_code": fixed})
         new = {
             **row,
@@ -217,7 +225,24 @@ def refresh_from_mfds(lookup=None, today: date | None = None) -> dict:
         new["expires_on"], new["status"] = m.expires_on, m.status
         store.save_factory(new)
         filled.append(row["code"])
-    return {"filled": filled, "failed": failed, "fixed": suggested}
+    return {"filled": filled, "failed": failed, "fixed": suggested, "by_name": by_name}
+
+
+def _addr_key(t: str) -> str:
+    return re.sub(r"[^0-9A-Z가-힣]", "", (t or "").upper())
+
+
+def _pick_by_name(row: dict, items: list[dict]) -> dict | None:
+    """업소명 검색 결과 중 만료일 있는 것이 하나뿐이면 그것. 여럿이면 주소가 같은(한쪽이 다른 쪽을 포함) 것 하나만.
+    못 좁히면 None(담당자가 화면에서 고름)."""
+    items = [i for i in items if i.get("expires_on")]
+    if len(items) == 1:
+        return items[0]
+    mine = _addr_key(row.get("address", ""))
+    if len(mine) < 8:
+        return None
+    same = [i for i in items if (k := _addr_key(i.get("address", ""))) and (k in mine or mine in k)]
+    return same[0] if len(same) == 1 else None
 
 
 def set_expires(

@@ -56,7 +56,7 @@ export const patchFactory = (code: string, registeredOn: string | null) =>
 
 /** 만료일 빈 해외제조업소 코드를 수입식품정보마루에서 채우기(12/04). fixed = 숫자 하나 더 읽힌 코드 → 사이트 코드 */
 export const refreshFactories = () =>
-  api<{ filled: string[]; failed: string[]; fixed?: { code: string; site_code: string }[] }>(`/registry/factories/refresh`, {
+  api<{ filled: string[]; failed: string[]; fixed?: { code: string; site_code: string }[]; by_name?: { code: string; site_code: string }[] }>(`/registry/factories/refresh`, {
     method: "POST",
   });
 

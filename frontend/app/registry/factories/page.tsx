@@ -24,6 +24,9 @@ export default function FactoriesPage() {
             (o.fixed?.length
               ? ` · 코드 숫자가 하나 더 읽힌 것 ${o.fixed.length}개(사이트 코드로 찾음, 확인 필요): ${o.fixed.map((f) => `${f.code}→${f.site_code}`).join(", ")}`
               : "") +
+            (o.by_name?.length
+              ? ` · 코드로 못 찾아 업소명으로 찾음 ${o.by_name.length}개(확인 필요): ${o.by_name.map((f) => `${f.code}→${f.site_code}`).join(", ")}`
+              : "") +
             (o.failed.length ? ` · 못 찾음 ${o.failed.length}개(업소명으로 찾기·직접 입력): ${o.failed.slice(0, 5).join(", ")}` : ""),
         ),
       )
