@@ -511,6 +511,38 @@ def _spec_from_reports(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str] | 
     return c, f"{SPEC_REPORT_NOTE}: 실적 {no}" + (f" 검체 '{part}'" if part else "")
 
 
+SAME_RECORD_SPEC_NOTE = "같은 실적을 쓴 이력 행의 재질 구분을 따름(same_record_same_spec, 2026-11-13 담당자 요청) — 확인 필요"
+
+
+def _spec_from_same_record(row: HistoryRow, ctx: JudgeContext) -> None:
+    """같은 실적접수번호 = 같은 재질 구분(12/04 LSY, A기업 특이사항). 실적을 고른 뒤 재질 구분 칸이 비었으면,
+    같은 실적을 쓴 다른 이력 행의 재질 구분을 따른다. 값이 하나로 모일 때만(여럿이면 두지 않음)."""
+    if not ctx.rule("same_record_same_spec", True):
+        return
+    cell = row.cells.get(C_SPEC)
+    if cell and cell.value:
+        return
+    no, _ = parse_record_cell(row.text(C_RECORD))
+    if not no:
+        return
+    seen: dict[str, str] = {}
+    for h in ctx.history:
+        if h.row_id == row.row_id:
+            continue
+        hno, _ = parse_record_cell(h.text(C_RECORD))
+        sp = h.text(C_SPEC).strip()
+        if hno == no and sp:
+            seen.setdefault(sp, h.row_id)
+    if len(seen) != 1:
+        return
+    ((sp, rid),) = seen.items()
+    note = f"{SAME_RECORD_SPEC_NOTE}: 실적 {no}"
+    row.set_ai(
+        C_SPEC, sp, [Evidence(source="HISTORY", ref=rid, note=note)], flag="need_check", memo=note
+    )
+    row.set_note(TAG_SPEC, None)
+
+
 def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
     """재질 구분(RULES 11-5). 칸이 비면 자동 값 또는 '칸 입력 필요', 담당자가 적었으면 바꾸지 않고 모자란 입력만 비고에."""
     mats = material_list(row.text(C_MATERIAL))
@@ -1184,6 +1216,7 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
     _spec(row, ctx)
     maker_detail = _maker(row, past, ctx, product)
     record_detail = _record(row, past, ctx, maker_detail.get("address", ""))
+    _spec_from_same_record(row, ctx)  # 실적을 고른 뒤: 같은 실적 = 같은 재질 구분(A기업 특이사항)
     _rule_check(row, ctx, maker_detail.get("address", ""))
     _label_check(row, ctx)
     review = _source_review(row, product, ctx)

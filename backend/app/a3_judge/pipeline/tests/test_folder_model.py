@@ -234,3 +234,30 @@ def test_no_source_note_when_nothing_registered():
     ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[], products={})
     out = judge_row(HistoryRow(row_id="n1", shipper_id="T", model="12345678901234"), ctx)
     assert f"{TAG_NO_SOURCE}: {NO_SOURCE_NOTE}" in out.text("비고")
+
+
+def test_same_record_same_spec_follows_history():
+    """12/04 LSY(A기업 특이사항): 같은 실적을 쓴 이력 행의 재질 구분을 따른다. 갈리면 두지 않음."""
+    from app.a3_judge.pipeline.context import JudgeContext
+    from app.a3_judge.pipeline.judge_row import _spec_from_same_record
+    from app.a4_settings.engine.service import merge_rules
+    from app.core.schema.history import HistoryRow
+
+    rec, spec = "실적접수번호 (승인일)", "재질 구분 (깊이·용량·용도)"
+    old = HistoryRow(row_id="h1", shipper_id="T", model="AF-1")
+    old.set_ai(rec, "202300233982 (2023.04.25)")
+    old.set_ai(spec, "액체를 채웠을 때 깊이 2.5 cm 이상")
+    new = HistoryRow(row_id="n1", shipper_id="T", model="AF-2")
+    new.set_ai(rec, "202300233982 (2023.04.25)")
+    ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[old], products={})
+    _spec_from_same_record(new, ctx)
+    assert new.text(spec) == "액체를 채웠을 때 깊이 2.5 cm 이상"
+    other = HistoryRow(row_id="h2", shipper_id="T", model="AF-3")
+    other.set_ai(rec, "202300233982")
+    other.set_ai(spec, "깊이 2.5 cm 미만")
+    again = HistoryRow(row_id="n2", shipper_id="T", model="AF-4")
+    again.set_ai(rec, "202300233982")
+    _spec_from_same_record(
+        again, JudgeContext(settings=merge_rules({}, {}, "T"), history=[old, other], products={})
+    )
+    assert again.text(spec) == ""
