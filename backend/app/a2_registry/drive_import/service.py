@@ -14,7 +14,7 @@ import json
 import logging
 import re
 
-from app.a2_registry.drive_import import history_sheet, mfds_detail
+from app.a2_registry.drive_import import history_sheet, mfds_detail, shipping_decl
 from app.a2_registry.products.service import latest_for_model, products_for
 from app.a2_registry.records import service as records
 from app.a2_registry.upload.service import commit_upload, create_upload
@@ -342,6 +342,7 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
     if not got:
         out["records"] = _records_in_order(shipper_id, record_dirs, root, h, out)
         out["need_record"] = models_without_record(shipper_id)
+        out["item_codes"] = _item_codes(shipper_id, force)
         return out
     body = create_upload(shipper_id, got, known, folders)
     res = commit_upload(body["upload_id"], [])
@@ -361,4 +362,14 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
         upload_id=body["upload_id"],
     )
     out["need_record"] = models_without_record(shipper_id)
+    out["item_codes"] = _item_codes(shipper_id, force)
     return out
+
+
+def _item_codes(shipper_id: str, force: bool) -> dict:
+    """선적서류 폴더의 수입신고서 → 품목코드 표(12/04). 실패해도 가져오기는 그대로 끝낸다."""
+    try:
+        return shipping_decl.import_item_codes(shipper_id, force)
+    except Exception as e:  # noqa: BLE001 - 드라이브·OCR 오류는 이유만 돌려준다
+        log.warning("shipping decl failed: %s", type(e).__name__)
+        return {"ok": False, "reason": f"선적서류 수입신고서 읽기 실패({type(e).__name__})"}
