@@ -395,7 +395,15 @@ def _maker_inner(
         doc_name, doc_addr, facs, past_codes, prefer_past, ctx.addr_min_score, ctx.addr_min_gap
     )
     detail["candidates"] = choice.candidates
-    detail["notes"] = choice.notes
+    # 비교에 쓴 주소·'어느 자료 주소인지'를 근거 창에 그대로 보이게(12/04 LSY)
+    detail["notes"] = [
+        *detail["notes"],
+        f"공장 비교에 쓴 주소: {doc_addr}"
+        if doc_addr
+        else "공장 비교에 쓸 주소 없음(서류·수입신고서 모두)",
+        *choice.notes,
+    ]
+    detail["address"] = detail["address"] or doc_addr
     # 화면에 '어떤 기준으로 골랐나'를 보여 주기 위한 값(12/01: 유사도 숫자만 떠서 실무자가 알기 어려움)
     detail["rule"] = {
         "min_score": ctx.addr_min_score,
