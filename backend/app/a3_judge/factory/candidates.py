@@ -23,8 +23,24 @@ def _mock(company: str) -> list[dict]:
     return [f for f in data if same_company(f.get("name", ""), company)]
 
 
+def _registered(company: str) -> list[dict]:
+    """탭 2(서류 등록)에 등록된 해외제조업소 중 같은 회사(12/04: 식약처 API 키가 없어도 등록 자료로 찾기).
+    탭 2 목록은 실적·수입신고서에서 온 코드라 식약처 등록 상태(취소·취하)는 모른다 → '정상'으로 두고 출처 'registry'."""
+    try:
+        from app.a2_registry.factory_codes.service import list_factories
+
+        facs = list_factories()
+    except Exception:  # noqa: BLE001 — 등록 자료를 못 읽어도 판단은 계속(수기 확인)
+        return []
+    return [
+        {"code": f.code, "name": f.name, "address": f.address, "status": "정상"}
+        for f in facs
+        if f.code and same_company(f.name, company)
+    ]
+
+
 def lookup(company: str) -> tuple[list[dict] | None, str]:
-    """(공장 목록 또는 None, 출처 'mfds'·'mock'·'error')"""
+    """(공장 목록 또는 None, 출처 'mfds'·'registry'·'mock'·'error'). 식약처에서 못 찾거나 키가 없으면 탭 2 등록 자료."""
     if not company:
         return [], "mfds"
     try:
@@ -43,6 +59,9 @@ def lookup(company: str) -> tuple[list[dict] | None, str]:
             again = [f for f in again if same_company(f.get("name", ""), company)]
             if again:
                 return again, "mfds"
+    reg = _registered(company)
+    if reg:
+        return reg, "registry"
     mock = _mock(company)
     if mock:
         return mock, "mock"

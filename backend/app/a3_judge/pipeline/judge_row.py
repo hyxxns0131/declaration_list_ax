@@ -208,7 +208,9 @@ def _maker(
         "prefer_past": bool(prefer_past),
     }
     note = " / ".join(choice.notes)
-    source_note = "식약처 등록 공장" if src == "mfds" else "가상 공장 목록(samples)"
+    source_note = {"mfds": "식약처 등록 공장", "registry": "탭 2 등록 해외제조업소(확인 필요)"}.get(
+        src, "가상 공장 목록(samples)"
+    )
     rule_ev = Evidence(source="RULE", ref="factory.choose", note=f"{source_note}: {note}")
     if choice.code:
         row.set_ai(
