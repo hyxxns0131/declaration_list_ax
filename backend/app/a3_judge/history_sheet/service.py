@@ -174,12 +174,17 @@ def sheet_values(
         [CHECK_HEAD, *values[1][:-1]],
     ]
     for i, v in enumerate(values[2:]):
-        out.append([] if not v else [ids[i] in keep, *v[:-1]])
+        # 줄바꿈 없이 한 줄로 쭉(12/04 LSY: 비고 ⚠️ 여러 줄도 엑셀처럼 한 줄, 칸을 누르면 전체)
+        out.append([] if not v else [ids[i] in keep, *(_one_line(x) for x in v[:-1])])
     return out
 
 
 def _on(v: object) -> bool:
     return v is True or str(v).upper() == "TRUE"
+
+
+def _one_line(text: str) -> str:
+    return " ".join(str(text).split("\n")).strip() if "\n" in str(text) else text
 
 
 def _stamp(notice_line: str) -> str:

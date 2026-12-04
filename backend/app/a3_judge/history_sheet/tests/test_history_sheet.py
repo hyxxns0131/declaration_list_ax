@@ -98,3 +98,12 @@ def test_b1_time_first():
 
     sv = sheet_values(build_values("A", [], [], "2026-12-04 15:00"), [])
     assert sv[0][1].startswith("2026-12-04 15:00 반영 · ") and NOTICE in sv[0][1]
+
+
+def test_sheet_note_one_line():
+    from app.a3_judge.history_sheet.service import sheet_ids, sheet_values
+
+    a = _row("a", "BL1")
+    a.set_ai("비고", "⚠️ 가: 하나\n⚠️ 나: 둘")
+    sv = sheet_values(build_values("A", [a], [["a"]], "t"), sheet_ids([a], [["a"]]))
+    assert sv[2][-1] == "⚠️ 가: 하나 ⚠️ 나: 둘"
