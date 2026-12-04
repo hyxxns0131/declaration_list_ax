@@ -118,7 +118,7 @@ export default function RegistryPage() {
   return (
     <div>
       <PageHeader
-        title={REGISTRY.title}
+        title={name ? `${REGISTRY.title} · ${name}` : REGISTRY.title} // 지금 화주(사이드바)를 제목에(12/04)
         sub={REGISTRY.sub}
         actions={
           <>
