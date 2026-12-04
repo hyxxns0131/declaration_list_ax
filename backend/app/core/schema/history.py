@@ -88,6 +88,9 @@ class HistoryRow(BaseModel):
     # 확인함(RULES 11-9): 켜면 확인 필요·불일치 경고를 해제. 자료 추가 필요는 그대로. 다시 누르면 취소
     confirmed: bool = False
     pending: bool = False  # 판독 중(DESIGN 3-1-1 "판독 중…")
+    # 이 행이 만들어진 규칙 기간의 시작 시각(a4 engine.current_rules_since, AGENTS 5-6, JUJ 요청 12/03).
+    # None = 규칙 버전 기록 전에 만든 행. 다시 읽어 갱신해도 처음 값을 유지한다(merge_with_existing).
+    rule_since: str | None = None
 
     @property
     def shipment_key(self) -> str:

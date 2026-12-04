@@ -13,7 +13,7 @@ import copy
 import json
 import logging
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import NamedTuple
 
@@ -225,7 +225,11 @@ def save_shipper_tracked(shipper_id: str, data: dict, rules_dir: Path = RULES_DI
             entry["saved_at"] = datetime.now().isoformat(timespec="seconds")
             if versions.rules_of(before) != versions.rules_of(after):
                 # 설정 저장이 성공한 시점부터 새 규칙 적용 → 다음 버전 기록의 valid_from(바로 전 규칙을 저장한 날)
-                entry["rules_since"] = datetime.now().astimezone().isoformat(timespec="seconds")
+                # 마이크로초까지: 같은 초에 두 번 바꿔도 기간 id(행 rule_since·당시 규칙 조회 rules_at)가 겹치지 않게(12/04)
+                now = datetime.now().astimezone()
+                if previous_since and now.isoformat(timespec="microseconds") <= previous_since:
+                    now = datetime.fromisoformat(previous_since) + timedelta(microseconds=1)
+                entry["rules_since"] = now.isoformat(timespec="microseconds")
             store["shippers"][shipper_id] = entry
             overrides.save(store)
     except registry.LockTimeout:
