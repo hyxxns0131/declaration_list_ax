@@ -23,7 +23,7 @@ GET  /judge/{row_id}/model-docs       모델 자료(현품사진·라벨 엑셀�
 import logging
 from urllib.parse import quote
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
@@ -55,15 +55,23 @@ class BulkIn(BaseModel):
     groups: list[str] | None = None
 
 
+def _token(request: Request) -> str | None:
+    """요청 세션의 로그인 토큰 — 당시 규칙을 Supabase rule_versions에서 읽을 때(12/04, a0_reader와 같은 방식)."""
+    sess = getattr(request.state, "session", None) or {}
+    return sess.get("remote_token")
+
+
 @router.post("/item-sheet/google")
-def item_sheet_google(shipper_id: str, declaration_id: str, row_ids: str = "") -> dict:
+def item_sheet_google(
+    request: Request, shipper_id: str, declaration_id: str, row_ids: str = ""
+) -> dict:
     """신고건 1건 → 결과물 드라이브 구글 시트(같은 신고건은 덮어씀). 엑셀을 받을 때 화면이 뒤에서 부른다(12/01).
     로그인·폴더가 없거나 실패하면 이유만 돌려준다(엑셀 받기는 막지 않음)."""
     from app.a3_judge.item_sheet.google_sheet import create_item_sheet
 
     try:
         ids = [x for x in row_ids.split(",") if x.strip()]  # 체크한 행만(12/04), 비우면 신고건 전체
-        return create_item_sheet(shipper_id, declaration_id, ids or None)
+        return create_item_sheet(shipper_id, declaration_id, ids or None, _token(request))
     except AppError as e:
         return {"ok": False, "reason": e.message}
 
@@ -74,11 +82,11 @@ class GoogleBulkIn(BaseModel):
 
 
 @router.post("/item-sheet/google-bulk")
-def item_sheet_google_bulk(body: GoogleBulkIn) -> dict:
+def item_sheet_google_bulk(request: Request, body: GoogleBulkIn) -> dict:
     """신고용 ZIP을 받을 때: 들어간 신고건마다 구글 시트(덮어쓰기). 하나가 실패해도 나머지는 계속."""
     from app.a3_judge.item_sheet.google_sheet import create_item_sheets
 
-    return create_item_sheets(body.shipper_id, body.declaration_ids)
+    return create_item_sheets(body.shipper_id, body.declaration_ids, _token(request))
 
 
 @router.post("/history-sheet/sync")
@@ -121,13 +129,13 @@ def saved_declarations(shipper_id: str) -> list[Declaration]:
 
 
 @router.post("/item-sheet/preview")
-def item_sheet_preview(body: RowIds) -> dict:
-    return item_sheet.preview(body.row_ids)
+def item_sheet_preview(request: Request, body: RowIds) -> dict:
+    return item_sheet.preview(body.row_ids, _token(request))
 
 
 @router.post("/item-sheet")
-def item_sheet_create(body: RowIds) -> dict:
-    return item_sheet.create(body.row_ids)
+def item_sheet_create(request: Request, body: RowIds) -> dict:
+    return item_sheet.create(body.row_ids, _token(request))
 
 
 @router.get("/item-sheet-groups")
@@ -136,16 +144,18 @@ def item_sheet_groups(shipper_id: str, group_by: str) -> list[dict]:
 
 
 @router.post("/item-sheet/bulk")
-def item_sheet_bulk(body: BulkIn) -> dict:
-    return item_bulk.export(body.shipper_id, body.declaration_ids, body.group_by, body.groups)
+def item_sheet_bulk(request: Request, body: BulkIn) -> dict:
+    return item_bulk.export(
+        body.shipper_id, body.declaration_ids, body.group_by, body.groups, _token(request)
+    )
 
 
 @router.get("/item-sheet/review")
-def item_sheet_review(shipper_id: str, declaration_ids: str = "") -> Response:
+def item_sheet_review(request: Request, shipper_id: str, declaration_ids: str = "") -> Response:
     """검토용 전체 엑셀 1개(시트 1장, 신고건 사이 빈 행, 막힌 건도 이유와 함께). 신고용이 아님.
     declaration_ids: 쉼표로 여러 개(비우면 전체)."""
     ids = [x for x in declaration_ids.split(",") if x.strip()]
-    filename, data = item_bulk.review_export(shipper_id, ids or None)
+    filename, data = item_bulk.review_export(shipper_id, ids or None, _token(request))
     return Response(
         data,
         media_type=XLSX_TYPE,

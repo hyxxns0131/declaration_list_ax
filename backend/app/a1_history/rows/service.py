@@ -26,7 +26,7 @@ from app.a1_history.price.service import fill_prices
 from app.a1_history.rows.build import build_rows, find_bl, merge_with_existing
 from app.a1_history.rows.names import apply_name_style
 from app.a3_judge.pipeline.service import judge_rows
-from app.a4_settings.engine.service import get_rules
+from app.a4_settings.engine.service import current_rules_since, get_rules
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.masking import all_names
@@ -763,7 +763,11 @@ def create_manual_row(shipper_id: str, bl_no: str, values: dict[str, object]) ->
     """서류에 없던 품목을 담당자가 추가. 넣은 칸은 모두 final_value + 근거 MANUAL, 행에는 '직접 추가' 표시."""
     bl = normalize_bl(bl_no) if bl_no else ""
     row = HistoryRow(
-        row_id=uuid.uuid4().hex[:12], shipper_id=shipper_id, manual=True, shipment_bl=bl
+        row_id=uuid.uuid4().hex[:12],
+        shipper_id=shipper_id,
+        manual=True,
+        shipment_bl=bl,
+        rule_since=current_rules_since(shipper_id),  # 지금 규칙 기간(AGENTS 5-6)
     )
     vals = {k: v for k, v in values.items() if v not in (None, "")}
     if bl:

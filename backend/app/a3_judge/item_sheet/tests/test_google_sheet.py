@@ -38,7 +38,9 @@ def test_title_format():
 
     assert google_sheet.sheet_title("A", 1, date(2026, 11, 28)) == "품목사항_A사_신고건1_20261128"
     assert (
-        google_sheet.sheet_title("A", 3, date(2026, 12, 4), vessel="26TESTCARGO", factory="CN900000009")
+        google_sheet.sheet_title(
+            "A", 3, date(2026, 12, 4), vessel="26TESTCARGO", factory="CN900000009"
+        )
         == "품목사항_A사_신고건3_26TESTCARGO_CN900000009_20261204"
     )
     assert (

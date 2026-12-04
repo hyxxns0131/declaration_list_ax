@@ -10,6 +10,7 @@ from datetime import date
 
 from app.a3_judge.grouping.keys import row_key
 from app.a3_judge.item_sheet.build import HEADERS, build_item_sheet
+from app.a3_judge.item_sheet.period_rules import PeriodRules
 from app.a3_judge.item_sheet.validate import check_one_declaration
 from app.a3_judge.item_sheet.writer import write_xlsx
 from app.a4_settings.engine.service import get_rules
@@ -29,13 +30,14 @@ def _rows(row_ids: list[str]) -> list[HistoryRow]:
     return sorted(got, key=lambda r: order.get(r.row_id, 0))
 
 
-def preview(row_ids: list[str]) -> dict:
+def preview(row_ids: list[str], user_token: str | None = None) -> dict:
     rows = _rows(row_ids)
     shipper_id = rows[0].shipper_id
-    settings = get_rules(shipper_id)
-    reasons = check_one_declaration(rows, settings)
+    # 고른 행의 규칙 기간 → 당시 규칙(12/04). 못 찾으면 지금 규칙으로 대신하지 않고 보류
+    settings, hold = PeriodRules(shipper_id, user_token).for_rows(rows)
+    reasons = check_one_declaration(rows, settings) if settings else [hold]
     sheet = build_item_sheet(rows)
-    key = row_key(rows[0], settings)
+    key = row_key(rows[0], settings or get_rules(shipper_id))  # 화면 표시용 키(보류여도 모양만)
     arrivals = sorted({r.text(C_ARRIVAL) for r in rows if r.text(C_ARRIVAL)})
     bls = sorted({r.text(C_BL) for r in rows if r.text(C_BL)})
     records = sorted({r.text(C_RECORD).split(" ")[0] for r in rows if r.text(C_RECORD)})
@@ -57,8 +59,8 @@ def preview(row_ids: list[str]) -> dict:
     }
 
 
-def create(row_ids: list[str]) -> dict:
-    info = preview(row_ids)
+def create(row_ids: list[str], user_token: str | None = None) -> dict:
+    info = preview(row_ids, user_token)
     if not info["ok"]:
         raise AppError("not_one_declaration", " / ".join(info["reasons"]), 400)
     rows = _rows(row_ids)

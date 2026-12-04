@@ -124,13 +124,16 @@ export function ShipperManager({
   };
 
   const change = (key: string, value: RuleValue, exception?: ShipperException) => {
-    if (!values) return;
-    const next: ShipperValues = { ...values, [key]: value };
-    if (exception) {
-      const list = (Array.isArray(values.exceptions) ? values.exceptions : []) as ShipperException[];
-      next.exceptions = [...list.filter((e) => e.key !== key), exception];
-    }
-    setValues(next);
+    // 최신 값 기준으로 고친다: 한 번에 여러 키를 바꿔도(실적 구분 기준 드롭다운 = 키 2개) 앞의 변경이 사라지지 않게
+    setValues((prev) => {
+      if (!prev) return prev;
+      const next: ShipperValues = { ...prev, [key]: value };
+      if (exception) {
+        const list = (Array.isArray(prev.exceptions) ? prev.exceptions : []) as ShipperException[];
+        next.exceptions = [...list.filter((e) => e.key !== key), exception];
+      }
+      return next;
+    });
   };
 
   const editable = (v: ShipperValues): ShipperValues => {

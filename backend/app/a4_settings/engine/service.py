@@ -9,10 +9,14 @@
 import json
 import re
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from app.a4_settings.shippers import overrides
 from app.core.config import REPO_ROOT
 from app.core.schema.shipper import ShipperSettings
+
+if TYPE_CHECKING:
+    from app.a4_settings.versions.rules_at import RulesAt
 
 RULES_DIR = REPO_ROOT / "backend" / "rules"
 
@@ -112,6 +116,18 @@ def split_by_period(shipper_id: str, rows: list) -> tuple[list, list]:
 def period_key(row: object) -> str:
     """신고건 나누기 키에 넣을 규칙 기간 값(서로 다른 기간의 행이 한 신고건으로 묶이지 않게). 기록 전 기간은 ''."""
     return row_rule_since(row) or ""
+
+
+def rules_at(shipper_id: str, since: str | None, user_token: str | None = None) -> "RulesAt":
+    """규칙 기간 since(행·신고건의 rule_since)에 실제로 적용되던 규칙 전체(공개 함수, 12/04).
+
+    지금 기간이면 지금 규칙, 과거 기간이면 보관된 당시 규칙. 못 찾으면 지금 규칙·기본 JSON으로 대신하지 않는다.
+    반환 RulesAt: `.ok`면 `.rules`(ShipperSettings) 사용, 아니면 `.status`·`.message`로 '당시 규칙 확인 필요' 보류.
+    상태·찾는 순서는 a4_settings/versions/rules_at.py 머리말.
+    """
+    from app.a4_settings.versions.rules_at import rules_at as _rules_at
+
+    return _rules_at(shipper_id, since, user_token)
 
 
 def rule(settings: ShipperSettings, key: str, fallback: object = None) -> object:

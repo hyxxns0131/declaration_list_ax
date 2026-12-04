@@ -21,7 +21,9 @@ class _Row(HistoryRow):
 
 def prow(rid: str, since: str | None, **kw) -> _Row:
     base = row(rid, **kw)
-    return _Row(**base.model_dump(), rule_since=since)
+    return _Row(
+        **{**base.model_dump(), "rule_since": since}
+    )  # HistoryRow.rule_since 생김(KHS 12/04)
 
 
 def test_no_period_info_behaves_as_before():
