@@ -5,8 +5,10 @@ import { useEffect, useState } from "react";
 
 import {
   FactoryCard,
+  FactoryCases,
   MaterialCards,
   RecordCard,
+  SourceReview,
 } from "@/components/judge/JudgeDetailPanel";
 import { LabelReadBox } from "@/components/judge/LabelReadBox";
 import { Button } from "@/components/ui/Button";
@@ -175,8 +177,10 @@ export function JudgeEvidence({
               onOpenLabel={() => setPage("label")}
             />
           )}
+          {detail && kind === "material" && <SourceReview detail={detail} />}
           {detail && kind === "maker" && <FactoryCard detail={detail} />}
           {detail && kind === "record" && <RecordCard detail={detail} />}
+          {detail && (kind === "maker" || kind === "record") && <FactoryCases detail={detail} />}
           {/* 카드가 근거를 다 보여 주므로, 판단 정보를 못 받았을 때만 칸 근거 목록 */}
           {!detail && (
             <>
