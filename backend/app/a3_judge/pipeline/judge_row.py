@@ -6,6 +6,8 @@
 - judge_row_detail은 화면 팝오버(DESIGN 5장 JudgeEvidence)용 후보·근거도 돌려준다.
 """
 
+import re
+
 from app.a2_registry.records.service import expires_on, is_expired, parse_record_cell, to_date
 from app.a3_judge.factory.choose import choose_factory
 from app.a3_judge.history_lookup.lookup import find_past
@@ -57,10 +59,19 @@ def _is_doc_missing_mark(row: HistoryRow, col: str) -> bool:
     return bool(cell and cell.flag == "need_input" and cell.final_value is None)
 
 
+def _real_name(ko: str, model: str) -> bool:
+    """한글 제품명이 실제 이름인지. 모델 코드만 들어 있거나(B사 숫자 품목코드, 12/04) 비면 아님."""
+    t = (ko or "").strip()
+    if not t or t.upper() == (model or "").upper():
+        return False
+    return not re.fullmatch(r"[\d\s()-]+", t)
+
+
 def _names(row: HistoryRow, past: HistoryRow | None, from_main: bool, product: dict | None) -> None:
     if _is_doc_missing_mark(row, C_NAME_KO):
         return
-    if past:
+    # 이력 이름이 모델 코드뿐이면(B사 숫자 품목코드) 수입신고서 한글명을 먼저 쓴다(12/04)
+    if past and (_real_name(past.text(C_NAME_KO), past.model) or not product):
         e = ev("HISTORY", past.row_id, f"이력 {past.text(C_BL)} 같은 모델 제품명")
         ko = past.text(C_NAME_KO)
         row.set_ai(C_NAME_KO, f"{ko} 부분품" if from_main and ko else ko or None, [e])
@@ -75,8 +86,8 @@ def _names(row: HistoryRow, past: HistoryRow | None, from_main: bool, product: d
         ko = product["product_ko"]
         row.set_ai(C_NAME_KO, f"{ko} 부분품" if merged_part else ko, [e])
         return
-    if not row.text(C_NAME_KO):
-        row.set_ai(C_NAME_KO, None, flag="need_check", memo="이력 없음: 한글 제품명 입력 필요")
+    if not _real_name(row.text(C_NAME_KO), row.model):
+        row.set_ai(C_NAME_KO, None, flag="need_check", memo="이력·수입신고서 없음: 한글 제품명 입력 필요")
 
 
 def _doc_maker(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str, str]:
@@ -240,6 +251,32 @@ def _label_raw_terms(row: HistoryRow, ctx: JudgeContext) -> list[str]:
     return [str(t.get("raw") or t.get("code_name") or "") for t in saved.terms if t] or (
         [saved.material_text] if saved.material_text else []
     )
+
+
+def product_for(row: HistoryRow, ctx: JudgeContext) -> dict | None:
+    """행의 수입신고서(등록 제품). 모델이 같으면 그것. 없으면 영문 제품명으로(12/04 B사: 검역이력 모델은
+    숫자 품목코드인데 수입신고서 모델 칸은 영문 품명이라 모델로는 안 맞음).
+    영문명은 ① 대문자·영문·숫자만 남겨 같은 것 → ② 한쪽이 다른 쪽을 포함(6자 이상)하는 것. 후보가 하나일 때만
+    고른다(여러 개면 고르지 않음, 보수적)."""
+    hit = ctx.products.get(row.model.upper()) if row.model else None
+    if hit:
+        return hit
+    key = name_key(row.text(C_NAME_EN))
+    if len(key) < 4:
+        return None
+
+    def keys(p: dict) -> set[str]:
+        return {k for k in (name_key(str(p.get("model", ""))), name_key(str(p.get("product_en", "")))) if k}
+
+    same = [p for p in ctx.products.values() if key in keys(p)]
+    if not same:
+        same = [
+            p
+            for p in ctx.products.values()
+            if any(len(k) >= 6 and (k in key or key in k) for k in keys(p))
+        ]
+    uniq = {str(p.get("receipt_no") or id(p)): p for p in same}
+    return next(iter(uniq.values())) if len(uniq) == 1 else None
 
 
 def _decl_for(
@@ -494,7 +531,7 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
     # 아니면 부분품 자체 모델의 신고서만 본다(합친 부분품 행은 모델이 본품과 같아 쓰지 않음)
     spare_same = bool(ctx.rule("spare_same_as_model", False))
     use_product = bool(row.model) and (not row.is_part or spare_same or not row.part_lines)
-    product = ctx.products.get(row.model.upper()) if use_product else None
+    product = product_for(row, ctx) if use_product else None
 
     _names(row, past, from_main, product)
 
