@@ -149,7 +149,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
               ...tdBase,
               // 칸 너비: 머리글에서 끌어 바꾼 값(표의 CSS 변수 --w{c}, 12/04 LSY). 없으면 기본(최대 260)
               width: `var(--w${c}, auto)`,
-              maxWidth: `var(--w${c}, 260px)`,
+              maxWidth: c === 0 ? `var(--w0, 480px)` : `var(--w${c}, 260px)`, // 첫 칸은 구분(차이) 글자까지 보이게 넓게(12/04)
               ...stickyCol(c, check ? colors.needCheckSoft : lock ? colors.bgSubtle : colors.bg),
               cursor: canEdit ? "cell" : "default",
               // 문제 칸(12/04): 빨간 굵은 글자로만 표시(LSY: 색·표시 중 하나만). 빈 칸은 '확인 필요'
@@ -206,7 +206,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                 {/* 같은 신고건 안 차이(12/04): 예 '영문 제품명: ○○' */}
                 <span
                   title={line.diff ? `${F.diffTitle}: ${line.diff}` : undefined}
-                  style={{ fontSize: font.sm, color: colors.muted, maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                  style={{ fontSize: font.sm, color: colors.text, minWidth: 140, maxWidth: 340, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
                 >
                   {line.diff ?? ""}
                 </span>
