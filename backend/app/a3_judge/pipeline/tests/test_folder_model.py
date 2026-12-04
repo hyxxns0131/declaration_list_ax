@@ -190,3 +190,21 @@ def test_photo_folder_by_english_name():
     assert _photo_by_name("WOOD TRAY", folders)
     assert _photo_by_name("BLACK POT 20CM", folders)
     assert not _photo_by_name("GLASS CUP", folders)
+
+
+def test_maker_code_by_company_core_name():
+    from app.a3_judge.pipeline.context import JudgeContext
+    from app.a3_judge.pipeline.judge_row import _code_by_name, company_core
+    from app.a4_settings.engine.service import merge_rules
+    from app.core.schema.record import Record
+
+    assert company_core("ABC Ceramics Co., Ltd.") == company_core("ABC CERAMICS LIMITED")
+    ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[], products={})
+    ctx.records = [
+        Record(record_no="1", factory_name="ABC CERAMICS LIMITED", factory_code="CN0001")
+    ]
+    assert _code_by_name("ABC Ceramics Co., Ltd.", ctx) == ("ABC CERAMICS LIMITED", "CN0001")
+    ctx.records.append(
+        Record(record_no="2", factory_name="ABC Ceramics Co.", factory_code="CN0002")
+    )
+    assert _code_by_name("ABC Ceramics Co., Ltd.", ctx) is None  # 코드 2개면 고르지 않음

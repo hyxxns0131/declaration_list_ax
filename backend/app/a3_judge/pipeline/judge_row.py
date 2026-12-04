@@ -169,6 +169,30 @@ def _doc_maker_typed(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str, str,
 EXPORTER_NOTE = "확인 필요: C/O 없음 — 선적서류 회사명은 수출자일 수 있음, 실제 제조사 확인"
 
 
+COMPANY_FORM_RE = re.compile(
+    r"\b(CO|COMPANY|CORP|CORPORATION|LTD|LIMITED|INC|LLC|GMBH|PLC|PTE|PVT|SDN|BHD|"
+    r"MANUFACTURING|MANUFACTORY|MFG|INDUSTRIAL|INDUSTRY|TRADING|FACTORY|THE)\b"
+)
+
+
+def company_core(name: str) -> str:
+    """회사명 비교 키: 'ABC Ceramics Co., Ltd.' → 'ABCCERAMICS'. 회사 형태 글자·기호를 뺀다."""
+    n = re.sub(r"\(.*?\)", " ", (name or "").upper())
+    n = COMPANY_FORM_RE.sub(" ", re.sub(r"[.,&/]", " ", n))
+    return re.sub(r"[^0-9A-Z가-힣]", "", n)
+
+
+def _code_by_name(doc_name: str, ctx: JudgeContext) -> tuple[str, str] | None:
+    """탭 2(실적·수입신고서)에 등록된 업소명 중 회사 형태를 뺀 이름이 같은 업소코드. 코드가 1개일 때만."""
+    key = company_core(doc_name)
+    if len(key) < 4:
+        return None
+    pairs = [(r.factory_name, r.factory_code) for r in ctx.records]
+    pairs += [(p.get("maker_name", ""), p.get("maker_code", "")) for p in ctx.products.values()]
+    hits = {code: name for name, code in pairs if code and name and company_core(name) == key}
+    return next(((n, c) for c, n in hits.items()), None) if len(hits) == 1 else None
+
+
 def _maker(
     row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, product: dict | None
 ) -> dict:
@@ -318,6 +342,16 @@ def _maker_inner(
                 ],
                 flag="need_check",
                 memo="해외제조업소 조회 실패 → 수입신고서 업소코드 사용, 확인 필요",
+            )
+        elif hit := _code_by_name(doc_name, ctx):
+            # 탭 2에 등록된 같은 회사(CO., LTD 등 뺀 이름)의 업소코드가 1개뿐이면 그것(12/04 LSY)
+            reg_name, reg_code = hit
+            row.set_ai(
+                C_MAKER,
+                join_maker(reg_name or doc_name, reg_code),
+                [co_ev, ev("RULE", reg_code, f"탭 2 등록 업소명이 같음: {reg_name}")],
+                flag="need_check",
+                memo="해외제조업소 조회 실패 → 탭 2에 같은 이름으로 등록된 업소코드 사용, 확인 필요",
             )
         else:
             row.set_ai(
