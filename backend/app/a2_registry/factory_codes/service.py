@@ -94,18 +94,28 @@ CODE_RE = re.compile(r"^[A-Z]{2}\d{9}$")  # 해외제조업소 등록번호: 영
 
 
 def code_variants(code: str) -> list[str]:
-    """형식이 틀린 코드(숫자 10자리 등, 12/04 '0이 하나 더 읽힘') → 숫자 하나를 뺀 후보(0 먼저). 맞는 형식이면 []."""
-    c = (code or "").strip().upper()
+    """형식이 틀린 코드 → 숫자 9자리로 맞춘 후보(12/04). 맞는 형식이면 [].
+    - 숫자가 많으면(0이 더 읽힘) 0을 빼서, 그래도 많으면 아무 숫자나 빼서
+    - 숫자가 적으면(0이 빠짐) 0을 끼워서. 후보가 너무 많아지지 않게 2자리 차이까지만."""
+    c = re.sub(r"[\s\-]", "", (code or "").strip().upper())
     if CODE_RE.match(c):
         return []
-    m = re.match(r"^([A-Z]{2})(\d{10})$", c)
+    m = re.match(r"^([A-Z]{2})(\d{7,11})$", c)
     if not m:
         return []
     head, digits = m.groups()
-    zeros = [i for i, d in enumerate(digits) if d == "0"]
-    others = [i for i in range(len(digits)) if i not in zeros]
-    out = [head + digits[:i] + digits[i + 1 :] for i in zeros + others]
-    return list(dict.fromkeys(out))
+    cur = {digits}
+    while cur and len(next(iter(cur))) != 9:
+        nxt: set[str] = set()
+        for d in cur:
+            if len(d) > 9:
+                zeros = [i for i, x in enumerate(d) if x == "0"]
+                idx = zeros or range(len(d))
+                nxt |= {d[:i] + d[i + 1 :] for i in idx}
+            else:
+                nxt |= {d[:i] + "0" + d[i:] for i in range(len(d) + 1)}
+        cur = nxt
+    return sorted({head + d for d in cur})
 
 
 def _to_model(row: dict, today: date, stages: list[int]) -> FactoryCode:
@@ -205,7 +215,11 @@ def refresh_from_mfds(lookup=None, today: date | None = None, search=None) -> di
                 fixed, got = hits[0]
         if not got.get("expires_on") and row.get("name"):
             # 코드를 잘못 가져온 경우(12/04): 업소명으로 찾아 하나로 좁혀지면 그 만료일(확인 필요)
-            pick = _pick_by_name(row, search(row["name"]))
+            pick = None
+            for q in name_queries(row["name"]):
+                pick = _pick_by_name(row, search(q))
+                if pick:
+                    break
             if pick:
                 fixed, got = pick["code"], pick
                 by_name.append({"code": row["code"], "site_code": pick["code"]})
@@ -226,6 +240,18 @@ def refresh_from_mfds(lookup=None, today: date | None = None, search=None) -> di
         store.save_factory(new)
         filled.append(row["code"])
     return {"filled": filled, "failed": failed, "fixed": suggested, "by_name": by_name}
+
+
+CORP_WORDS = r"\b(CO|COMPANY|LTD|LIMITED|INC|CORP|CORPORATION|LLC|GMBH|SDN|BHD|PTE|PVT|PLC|S\.?A|SRL|SPA|AG|JSC)\b\.?"
+
+
+def name_queries(name: str) -> list[str]:
+    """업소명 검색어(12/04: 사이트는 표기가 조금만 달라도 못 찾음): 그대로 → 회사 형태 글자 뺀 이름 → 앞 두 낱말 → 첫 낱말."""
+    raw = " ".join((name or "").split())
+    core = " ".join(re.sub(CORP_WORDS, " ", re.sub(r"[,.()]", " ", raw.upper())).split())
+    words = core.split()
+    out = [raw, core, " ".join(words[:2]), words[0] if words and len(words[0]) >= 4 else ""]
+    return [q for q in dict.fromkeys(out) if len(q) >= 2]
 
 
 def _addr_key(t: str) -> str:

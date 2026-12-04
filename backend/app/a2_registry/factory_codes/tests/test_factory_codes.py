@@ -101,7 +101,18 @@ def test_code_variants_extra_zero_first():
 
     assert code_variants("AB123456789") == []  # 맞는 형식
     v = code_variants("AB1230456789")  # 숫자 10자리(0이 하나 더)
-    assert v[0] == "AB123456789" and all(len(x) == 11 for x in v)
+    assert "AB123456789" in v and all(len(x) == 11 for x in v)
+    assert "AB100000001" in code_variants("AB10000000001")  # 0이 둘 더
+    assert "AB120345678" in code_variants("AB12345678")  # 0이 하나 빠짐
+
+
+def test_name_queries():
+    from app.a2_registry.factory_codes.service import name_queries
+
+    q = name_queries("Test Kitchen Ware Co., Ltd.")
+    assert (
+        q[0] == "Test Kitchen Ware Co., Ltd." and "TEST KITCHEN WARE" in q and "TEST KITCHEN" in q
+    )
 
 
 def test_refresh_fixes_ten_digit_code_and_manual_expires(db):

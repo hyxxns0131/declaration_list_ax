@@ -13,6 +13,26 @@ import type { AlertsOut, MailPreview } from "@/lib/types/registry";
 
 const A = REGISTRY.alerts;
 
+// 카드 아이콘(12/04: 이모지 대신 선 그림). 색은 시안처럼 실적 초록·업소 파랑
+function ClipboardIcon() {
+  return (
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke={colors.ok} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <rect x="5" y="4" width="14" height="17" rx="2" />
+      <rect x="9" y="2.5" width="6" height="3" rx="1" />
+      <path d="M9 10h6M9 14h6M9 18h4" />
+    </svg>
+  );
+}
+
+function FactoryIcon() {
+  return (
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke={colors.primary} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M3 21V10l5 3V10l5 3V10l5 3V4h3v17z" />
+      <path d="M7 17h2M11 17h2M15 17h2" />
+    </svg>
+  );
+}
+
 export function ExpiryAlerts({ shipperId, reloadKey }: { shipperId: string; reloadKey: number }) {
   const [data, setData] = useState<AlertsOut | null>(null);
   const [preview, setPreview] = useState<MailPreview | null>(null);
@@ -75,7 +95,7 @@ export function ExpiryAlerts({ shipperId, reloadKey }: { shipperId: string; relo
             return (
               <div key={kind} style={{ background: colors.bg, border: `1px solid ${colors.border}`, borderRadius: 12, overflow: "hidden" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.sm}px ${space.md}px`, borderBottom: `1px solid ${colors.border}` }}>
-                  <span aria-hidden style={{ fontSize: 22 }}>{kind === "record" ? "📋" : "🏭"}</span>
+                  {kind === "record" ? <ClipboardIcon /> : <FactoryIcon />}
                   <strong style={{ fontSize: font.lg }}>{A.cardTitle[kind]}</strong>
                   <span style={{ color: colors.muted }}>({items.length})</span>
                 </div>
