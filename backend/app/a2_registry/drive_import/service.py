@@ -200,6 +200,10 @@ def declarations_overview(shipper_id: str) -> list[dict]:
     return sorted(out, key=lambda d: (d["model"], d["receipt_date"] or "", d["receipt_no"]))
 
 
+# 검역 이력 (공유본) 시트에서 실적번호 가져오기 — 끔(LSY 12/04). 다시 쓰려면 True. 코드(history_sheet.py)는 남겨 둠
+USE_HISTORY_SHEET = False
+
+
 def fill_from_decl(shipper_id: str) -> list[str]:
     """제조업소·재질이 빈 실적 → 그 실적 모델의 최근 수입신고서(같은 폴더에서 가져온 것)로 채운다(12/04 LSY).
     있는 값은 덮지 않는다. 채운 실적은 메모에 '확인 필요'."""
@@ -234,7 +238,10 @@ def _records_in_order(
     → 빈 제조업소·재질은 같은 모델 수입신고서로."""
     folder_nos = register_record_folders(shipper_id, record_dirs)
     have = {m.upper() for rec, _ in store.list_records(shipper_id) for m in rec.products}
-    sheet_nos, msg = history_sheet.import_sheet(shipper_id, root, h, have)
+    if USE_HISTORY_SHEET:
+        sheet_nos, msg = history_sheet.import_sheet(shipper_id, root, h, have)
+    else:
+        sheet_nos, msg = [], ""  # 연결 끔(LSY 12/04: 관세청 검사검역내역으로 직접 해 보기로)
     out["sheet_records"], out["sheet_msg"] = sheet_nos, msg
     out["filled"] = fill_from_decl(shipper_id)
     return list(dict.fromkeys(folder_nos + sheet_nos))
