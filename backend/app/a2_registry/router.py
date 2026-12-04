@@ -48,6 +48,17 @@ async def upload_docs(shipper_id: str = Form(...), files: list[UploadFile] = Fil
     return body
 
 
+@router.post("/drive-import")
+def drive_import(shipper_id: str, force: bool = False) -> dict:
+    """드라이브 '현품 사진 및 라벨' 폴더의 수입신고서 JSON·시험성적서 → 등록 → 다시 판단(google-test 전용, 12/04)."""
+    from app.a2_registry.drive_import.service import import_from_drive
+
+    out = import_from_drive(shipper_id, load_known_names(), force)
+    if out.get("ok") and out.get("new"):
+        out["rejudged"] = rows_service.rejudge(shipper_id)
+    return out
+
+
 @router.post("/upload/{upload_id}/commit")
 def commit(upload_id: str, body: CommitIn) -> dict:
     out = upload.commit_upload(upload_id, body.edits)

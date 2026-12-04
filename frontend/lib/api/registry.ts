@@ -56,3 +56,18 @@ export const patchFactory = (code: string, registeredOn: string | null) =>
 
 export const sendAlerts = (shipperId: string) =>
   api<SendOut>(`/registry/alerts/send${qs({ shipper_id: shipperId })}`, { method: "POST" });
+
+/** 드라이브 '현품 사진 및 라벨' 폴더에서 수입신고서·시험성적서 가져와 등록(google-test 전용, 12/04) */
+export interface DriveImportOut {
+  ok: boolean;
+  reason?: string;
+  found?: number;
+  new?: number;
+  products?: number;
+  records?: string[];
+  skipped?: string[];
+}
+export const driveImportRegistry = (shipperId: string, force = false) =>
+  api<DriveImportOut>(`/registry/drive-import?shipper_id=${encodeURIComponent(shipperId)}${force ? "&force=true" : ""}`, {
+    method: "POST",
+  });

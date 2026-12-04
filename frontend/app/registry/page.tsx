@@ -9,7 +9,7 @@ import { Card, PageHeader, StatCard, StatGrid } from "@/components/ui/Card";
 import { EmptyState, ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { space } from "@/components/ui/tokens";
 import { shippers as getShippers } from "@/lib/api/core";
-import { getRecords } from "@/lib/api/registry";
+import { driveImportRegistry, getRecords } from "@/lib/api/registry";
 import { T } from "@/lib/text/common";
 import { REGISTRY } from "@/lib/text/registry";
 import type { Shipper } from "@/lib/types/core";
@@ -27,6 +27,8 @@ export default function RegistryPage() {
   const [error, setError] = useState<unknown>(null);
   const [upload, setUpload] = useState(false);
   const [all, setAll] = useState<PreciseRecord[] | null>(null);
+  const [driveMsg, setDriveMsg] = useState("");
+  const [driveBusy, setDriveBusy] = useState(false);
 
   useEffect(() => {
     getShippers()
@@ -56,6 +58,22 @@ export default function RegistryPage() {
 
   const name = shippers.find((s) => s.shipper_id === shipperId)?.display_name ?? shipperId;
   const changed = load;
+  // 드라이브 '현품 사진 및 라벨' → 등록(google-test 전용, 12/04)
+  const fromDrive = () => {
+    setDriveBusy(true);
+    setDriveMsg("드라이브에서 가져오는 중…");
+    driveImportRegistry(shipperId)
+      .then((o) => {
+        setDriveMsg(
+          o.ok
+            ? `드라이브 파일 ${o.found ?? 0}개 중 새 파일 ${o.new ?? 0}개 등록: 제품 ${o.products ?? 0}개, 실적 ${o.records?.length ?? 0}개${o.skipped?.length ? `, 건너뜀 ${o.skipped.length}개` : ""}`
+            : `가져오지 못함: ${o.reason ?? ""}`,
+        );
+        load();
+      })
+      .catch(() => setDriveMsg("가져오지 못함: 서버 오류"))
+      .finally(() => setDriveBusy(false));
+  };
   const count = (st: string) => (all ? all.filter((r) => r.status === st).length : null);
 
   return (
@@ -64,11 +82,17 @@ export default function RegistryPage() {
         title={REGISTRY.title}
         sub={REGISTRY.sub}
         actions={
-          <Button variant="primary" disabled={!shipperId} onClick={() => setUpload(true)}>
-            {REGISTRY.upload}
-          </Button>
+          <>
+            <Button disabled={!shipperId || driveBusy} onClick={fromDrive}>
+              드라이브에서 가져오기
+            </Button>
+            <Button variant="primary" disabled={!shipperId} onClick={() => setUpload(true)}>
+              {REGISTRY.upload}
+            </Button>
+          </>
         }
       />
+      {driveMsg && <p style={{ margin: `0 0 ${space.sm}px`, fontSize: 13 }}>{driveMsg}</p>}
       <StatGrid>
         <StatCard label={REGISTRY.stats.all} value={all?.length ?? null} tone="info" />
         <StatCard label={REGISTRY.stats.valid} value={count("유효")} tone="ok" />
