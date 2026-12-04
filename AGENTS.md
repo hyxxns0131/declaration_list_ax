@@ -516,7 +516,7 @@ a3_judge/                                  (LSY)
 | `samc_json` | path, category, shipper, body(jsonb) | 검역 데이터·회사 프로그램 JSON / **로그인만** |
 | `samc_sheet_rows` | workbook, sheet, row_no, cells(jsonb) | 검역 이력·품목사항·선적서류 엑셀 행 / **로그인만** |
 | Storage `samc-originals` | `<sha256><확장자>` 원본 파일 | `samc_files.storage_path`로 찾음 / **로그인만** |
-| `rule_versions` | shipper(가명 A사·B사, 새 화주는 C사처럼 약칭 1~3자 + 사), version_no, name, valid_from(날짜), started_at(시작 시각, 시간대 포함), start_unknown(시작일 미상이면 true, 날짜 칸 둘 다 비움), valid_to, changed(jsonb), rules(jsonb), snapshot(jsonb, 검역이력·품목사항 결과물), created_at — 칸 보강: JUJ 요청 ④ 12/04 | 기업 설정 저장 시 프로그램이 추가 / **로그인만 읽기·추가**, 고치기·지우기 없음(5-6) |
+| `rule_versions` | shipper(가명 A사·B사, 새 화주는 C사처럼 약칭 1~3자 + 사), version_no, name, valid_from(날짜), started_at(시작 시각, 시간대 포함), start_unknown(시작일 미상이면 true, 날짜 칸 둘 다 비움), valid_to, changed(jsonb), rules(jsonb), snapshot(jsonb, 검역이력·품목사항 결과물, 확인함·승인 행만), created_at, kind(version·end_fix), corrects(end_fix가 고치는 버전 id) — 칸 보강: JUJ 요청 ④ 12/04, 마지막 날 수정 줄: HS 결정 12/04 | 기업 설정 저장 시 프로그램이 추가 / **로그인만 읽기·추가**, 고치기·지우기 없음(5-6) |
 
 ### 5-4. 로컬 SQLite 테이블
 | 테이블 | 내용 | 담당 |
@@ -625,7 +625,10 @@ B사 탭은 `색상` 열이 재질 다음에 있다. 행에는 추가로 `row_id
 - **저장 내용:** 규칙 전체 + 바뀐 설정 + 결과물(검역이력·품목사항)만. 선적서류 원본·추출 글자는 넣지 않는다. 화주는 가명(A사·B사), 보내기 전에 `masking.mask_screen`으로 한 번 더 가린다.
 - **권한:** 프로그램(로그인 계정)은 '새 버전 추가'만 한다. 이미 쌓인 버전은 고치거나 지울 수 없다. 표·정책 변경, 잘못 쌓인 기록 정리는 PM만. secret 키는 PM만 보관(팀원 PC·exe에 넣지 않음). 추가한 기록은 로컬 `audit_log`(`rule_version_saved`)에 남긴다.
 - **역할:** KHS = 표·insert 정책 마이그레이션(`supabase/migrations/20261203000000_rule_versions.sql`), 저장 코드(`core/storage/rule_versions.py`: `save_version` `list_versions` `get_version` `next_valid_from` `default_name`) · JUJ = 설정 저장 때 부르기, 바뀐 설정 뽑기, 버전 이름 규칙·날짜 입력, 버전 목록 화면 · LSY = 결과물 묶음(`a3_judge/snapshot`).
-- **버전 기간:** 적용 시작일은 바로 전 규칙을 저장한 날로 자동으로 들어간다. 적용 마지막 날은 담당자가 적는다. 버전 이름은 시작일 자동 + 마지막 날 입력으로 만들고, 이름 규칙은 기업 설정(JUJ)에서 고친다. 날짜 기준은 화주 규칙 설정 날짜다(신고일·반입일·서류 등록일이 아님).
+- **버전 기간:** 적용 시작일은 바로 전 규칙을 저장한 날로 자동으로 들어간다. 적용 마지막 날은 담당자가 **반드시** 적는다(화면 기본값 오늘, 비어 오면 백엔드가 오늘로 둔다. HS 결정 12/04).
+- **마지막 날 고치기(HS 결정 12/04):** 이미 쌓인 줄을 고치거나 지우지 않고 `kind='end_fix'`, `corrects=<고칠 버전 id>` 한 줄을 추가한다(`rule_versions.fix_valid_to`, 화면: 규칙 버전 보기 › 마지막 날 고치기). 보기는 가장 최근 수정 값을 마지막 날로, 처음 값과 수정 이력을 함께 보인다. 수정 줄은 버전 번호가 없고 번호 세기에서 빠진다. 마이그레이션 `20261204010000_rule_versions_end_fix.sql`(같은 화주의 버전 줄만 고칠 수 있게 트리거로 막음).
+- **확정 행만 기록(HS 결정 12/04 (가)):** 결과물(snapshot)에는 확인함·승인 행만 넣고 나머지는 개수(`counts.unconfirmed`)만 남긴다. 설정을 저장하기 전에 화면이 "확정 안 된 행 N개"를 먼저 묻는다(`GET /settings/shippers/{id}/unconfirmed`).
+- **이전 기간 행의 빈 칸(HS 결정 12/04 (가)):** 기존 값은 바꾸지 않는다. 새로고침 때 비어 있는 칸(반입일·반입지·입항일 등)만 유니패스 값으로 채운다(`arrival.fill_empty`, 대조·재판단 없음). 담당자가 빈 칸을 채워도 같다. 채운 칸은 `HistoryRow.filled_after_period`에 남고, 드라이브 검역이력 시트에서 **노란색**으로 계속 칠해 '기록 때는 빈칸'이었음을 보인다(대상: 필수 14칸 + 유니패스 칸, 지금 기간 행은 칠하지 않음, `a3_judge/history_sheet`). 버전 이름은 시작일 자동 + 마지막 날 입력으로 만들고, 이름 규칙은 기업 설정(JUJ)에서 고친다. 날짜 기준은 화주 규칙 설정 날짜다(신고일·반입일·서류 등록일이 아님).
 - **재판단:** 이전 규칙 기간의 행은 새 규칙으로 다시 판단하지 않는다. 다시 판단할 때도 담당자 확정 값(`final_value`)은 그대로 둔다(0-5).
 - **민감한 값 빼기:** 올리기 전에 규칙·결과물에서 폴더·시트 ID, 메일 주소, 토큰류 키와 드라이브·시트 주소, ID처럼 보이는 긴 글자를 `[제외]`로 바꾼다(`strip_sensitive`).
 - **실패해도:** 버전 기록을 못 남겨도(오프라인·로그인 만료) 기업 설정 저장은 그대로 끝난다. 연결 문제면 PC의 `DATA_DIR/rule_versions_pending.jsonl`에 보관했다가 다음 저장 때(또는 `flush_pending`) 보관 순서대로 먼저 올리고, 화면에는 '보관함' 안내를 보여 준다.
@@ -773,6 +776,8 @@ frontend: NEXT_PUBLIC_API_BASE
 - [ ] 시험성적서 원본 보관 기간(기존 도구: 실적 만료 + 2개월 뒤 휴지통)
 - [ ] 신고건 정렬 기준(품목군 등)과 재질 판단 근거 순서를 화주마다 어디까지 설정으로 열지
 - [ ] B사 한글 제품명 규칙, `same_record_same_spec` A사·B사 값
+- [ ] B사 신고건 최대 행 수: 지금 5로 둔다(HS 결정 12/04). SAMC 줌 피드백에서 확정
+- [x] 신고건 키의 제조업소: **코드로 비교**(코드가 없을 때만 이름) — HS 결정 12/04, `a3_judge/grouping/keys.factory_key` 그대로
 - [ ] 폴더별 CODEOWNERS에 넣을 팀원 GitHub 아이디(LSY·JUJ)
 
 자료

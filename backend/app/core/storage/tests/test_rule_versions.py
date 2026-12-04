@@ -236,3 +236,59 @@ def test_list_checked_tells_empty_from_failure(monkeypatch):
         rule_versions.httpx, "get", lambda *a, **kw: _resp(401, {"message": "jwt expired"})
     )
     assert "로그인" in rule_versions.list_versions_checked("A", "user-token")["reason"]
+
+
+# --- 마지막 날 수정 줄(HS 결정 12/04): 원래 줄은 그대로, 한 줄 추가 ---
+VER = {
+    "id": 11,
+    "shipper": "A사",
+    "kind": "version",
+    "version_no": 3,
+    "name": "A사 규칙 2026-11-25 ~ 2026-12-03",
+    "valid_from": "2026-11-25",
+    "started_at": None,
+    "start_unknown": False,
+    "valid_to": "2026-12-03",
+}
+
+
+def test_with_fixes_uses_latest_and_keeps_history():
+    fixes = [
+        {"id": 2, "corrects": 11, "valid_to": "2026-12-06", "created_at": "2026-12-05T10:00"},
+        {"id": 1, "corrects": 11, "valid_to": "2026-12-05", "created_at": "2026-12-04T10:00"},
+        {"id": 3, "corrects": 99, "valid_to": "2026-12-09", "created_at": "2026-12-06T10:00"},
+    ]
+    got = rule_versions.with_fixes(VER, fixes)
+    assert got["valid_to"] == "2026-12-06" and got["valid_to_original"] == "2026-12-03"
+    assert [f["valid_to"] for f in got["valid_to_fixes"]] == ["2026-12-05", "2026-12-06"]
+    plain = rule_versions.with_fixes(VER, [])
+    assert plain["valid_to"] == "2026-12-03" and plain["valid_to_fixes"] == []
+
+
+def test_fix_valid_to_appends_end_fix_row(monkeypatch):
+    sent: list[dict] = []
+
+    def get(url, params=None, headers=None, timeout=None):
+        if params.get("kind") == "eq.end_fix":
+            return _resp(200, [])
+        return _resp(200, [VER])
+
+    def post(url, json=None, headers=None, timeout=None):
+        sent.append(json)
+        return _resp(201, [])
+
+    monkeypatch.setattr(rule_versions.httpx, "get", get)
+    monkeypatch.setattr(rule_versions.httpx, "post", post)
+    assert (
+        rule_versions.fix_valid_to("A", 11, "2026-11-01", "user-token")["ok"] is False
+    )  # 시작일 앞
+    assert sent == []
+    res = rule_versions.fix_valid_to("A", 11, "2026-12-06", "user-token")
+    assert res == {"ok": True, "valid_to": "2026-12-06"}
+    (row,) = sent
+    assert row["kind"] == "end_fix" and row["corrects"] == 11 and row["version_no"] is None
+    assert row["valid_from"] == "2026-11-25" and row["valid_to"] == "2026-12-06"
+    assert (
+        rule_versions.fix_valid_to("B", 11, "2026-12-06", "user-token")["ok"] is False
+    )  # 다른 화주
+    assert rule_versions.fix_valid_to("A", 11, "12/06", "user-token")["ok"] is False

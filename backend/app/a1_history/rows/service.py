@@ -11,7 +11,7 @@ from pathlib import Path
 
 from app.a0_reader.classify.service import classify_by_name
 from app.a0_reader.extract.service import extract_documents, mark_reference_invoices
-from app.a1_history.arrival.service import apply_cargo
+from app.a1_history.arrival.service import apply_cargo, fill_empty
 from app.a1_history.crosscheck.ai_check import analyze as analyze_with_ai
 from app.a1_history.crosscheck.service import (
     apply_flags,
@@ -363,15 +363,28 @@ def scan_inbox(shipper_id: str) -> dict:
 
 
 def refresh(shipper_id: str) -> dict:
-    """새로고침: 유니패스(캐시 없이)·대조·가격·판단·신고건을 다시. 확정 값 유지(DESIGN 3-3)."""
+    """새로고침: 유니패스(캐시 없이)·대조·가격·판단·신고건을 다시. 확정 값 유지(DESIGN 3-3).
+    이전 규칙 기간 행(HS 결정 12/04 (가)): 기존 값은 바꾸지 않고 비어 있는 칸(반입일 등)만 유니패스 값으로 채운다.
+    채운 칸은 filled_after_period에 남아 검역이력 시트에서 노란색으로 계속 보인다."""
     rows = work_db.list_rows(shipper_id)
     bls = sorted({r.shipment_key for r in rows if r.shipment_key})
-    n = 0
+    _cur, old_rows = split_by_period(shipper_id, [r for r in rows if not r.manual])
+    old_ids = {r.row_id for r in old_rows}
+    n, late = 0, 0
     for bl in bls:
         group = [r for r in rows if r.shipment_key == bl and not r.locked]
         if not group:
             continue
         cargo = get_cargo(bl, use_cache=False)
+        old = [r for r in group if r.row_id in old_ids]
+        group = [r for r in group if r.row_id not in old_ids]
+        for r in old:
+            if fill_empty(r, cargo):
+                r.refresh_status()
+                work_db.save_rows([r])
+                late += 1
+        if not group:
+            continue
         for r in group:
             apply_cargo(r, cargo)
         docs = _latest_by_type(work_db_more.documents_for_bl(shipper_id, bl))
@@ -381,7 +394,7 @@ def refresh(shipper_id: str) -> dict:
     judged = rejudge(shipper_id)
     # 접수 폴더 자동 처리가 켜진 화주는 새로고침 때 드라이브 접수 폴더도 본다(로직 점검 반영 11/25)
     inbox = scan_inbox(shipper_id) if getattr(get_rules(shipper_id), "inbox", False) else None
-    return {"rows": n, "judged": judged, "bls": len(bls), "inbox": inbox}
+    return {"rows": n, "judged": judged, "bls": len(bls), "inbox": inbox, "late_filled": late}
 
 
 def patch_cell(
@@ -399,6 +412,7 @@ def patch_cell(
         raise AppError("computed", "가격(USD)은 계산 칸입니다. 가격(수출국)·환율을 고치세요.", 400)
     row.shipment_bl = row.shipment_key
     cell = row.cells.setdefault(column, Field())
+    was_blank = cell.value is None or str(cell.value).strip() == ""
     if clear:
         cell.final_value = None
         cell.flag = "ok"
@@ -438,6 +452,10 @@ def patch_cell(
         fill_prices([row])
     if column == C_APPROVAL and cell.value:
         row.status = "승인"
+    # 이전 규칙 기간 행의 빈 칸을 담당자가 채움 → 기록 때 비어 있던 칸으로 남긴다(시트 노란색, HS 결정 12/04 (가))
+    if was_blank and cell.value is not None and column not in row.filled_after_period:
+        if not row.manual and split_by_period(row.shipper_id, [row])[1]:
+            row.filled_after_period.append(column)
     row.refresh_status()
     work_db.save_rows([row])
     local_db.audit("edit", row_id, column)

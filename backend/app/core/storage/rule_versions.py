@@ -27,6 +27,12 @@
 - C. 새 화주: 화주 id가 한 글자가 아니면(S0003 등) alias에 표시 가명(C사 등, 약칭 1~3자 + 사)을 준다.
   내부 id·실명은 올리지 않는다.
 - 목록 조회는 list_versions_checked로 '기록 0건'과 '조회 실패'를 나눠 받을 수 있다.
+
+마지막 날 수정(HS 결정 12/04, supabase/migrations/20261204010000_rule_versions_end_fix.sql):
+- 마지막 날(valid_to)은 저장 때 담당자가 반드시 적는다. 고치고 싶으면 기존 줄을 고치거나 지우지 않고
+  kind='end_fix', corrects=<고칠 버전 id>, valid_to=<새 날짜> 한 줄을 추가한다(fix_valid_to).
+- 읽을 때(list_versions_checked·get_version) 버전마다 가장 최근 수정 값을 valid_to로 보여 주고,
+  처음 값은 valid_to_original, 수정 이력은 valid_to_fixes[{valid_to, created_at}]로 붙인다.
 """
 
 import json
@@ -42,9 +48,10 @@ from app.core.config import get_settings
 from app.core.storage import local_db
 
 TABLE = "rule_versions"
-LIST_FIELDS = (
-    "id,shipper,version_no,name,valid_from,started_at,start_unknown,valid_to,changed,created_at"
-)
+LIST_FIELDS = "id,shipper,version_no,name,valid_from,started_at,start_unknown,valid_to,changed,created_at,kind"
+FIX_FIELDS = "id,corrects,valid_to,name,created_at"
+KIND_VERSION = "version"  # 규칙 기간 한 줄
+KIND_END_FIX = "end_fix"  # 마지막 날 수정 한 줄(HS 결정 12/04): 원래 줄을 고치지 않고 아래에 추가
 MAX_BYTES = 5_000_000  # 한 버전 묶음 상한(Supabase 요청 크기·비용 보호). 넘으면 저장하지 않고 이유를 돌려준다.
 _SHIPPER_ID = re.compile(r"^[A-Z]$")
 _ALIAS = re.compile(r"^[A-Z]{1,3}사$")  # 표시 가명: 화주 등록 약칭(^[A-Z]{1,3}$) + 사
@@ -164,9 +171,21 @@ def list_versions_checked(
             _url(),
             params={
                 "shipper": f"eq.{shipper}",
+                "kind": f"eq.{KIND_VERSION}",
                 "select": LIST_FIELDS,
                 "order": "version_no.desc",
                 "limit": str(limit),
+            },
+            headers=_headers(user_token or ""),
+            timeout=30,
+        )
+        fx = httpx.get(
+            _url(),
+            params={
+                "shipper": f"eq.{shipper}",
+                "kind": f"eq.{KIND_END_FIX}",
+                "select": FIX_FIELDS,
+                "order": "created_at.asc,id.asc",
             },
             headers=_headers(user_token or ""),
             timeout=30,
@@ -181,7 +200,24 @@ def list_versions_checked(
         }
     if r.status_code >= 300:
         return {"ok": False, "rows": [], "reason": f"Supabase 조회 실패({r.status_code})"}
-    return {"ok": True, "rows": r.json()}
+    fixes = fx.json() if fx.status_code < 300 else []
+    return {"ok": True, "rows": [with_fixes(x, fixes) for x in r.json()]}
+
+
+def with_fixes(row: dict, fixes: list[dict]) -> dict:
+    """순수 함수: 버전 줄에 마지막 날 수정 줄을 붙인다. valid_to = 가장 최근 수정 값(없으면 처음 값)."""
+    mine = [f for f in fixes if f.get("corrects") == row.get("id")]
+    mine.sort(key=lambda f: (str(f.get("created_at") or ""), f.get("id") or 0))
+    out = {
+        **row,
+        "valid_to_original": row.get("valid_to"),
+        "valid_to_fixes": [
+            {"valid_to": f.get("valid_to"), "created_at": f.get("created_at")} for f in mine
+        ],
+    }
+    if mine:
+        out["valid_to"] = mine[-1].get("valid_to")
+    return out
 
 
 def list_versions(
@@ -202,10 +238,94 @@ def get_version(version_id: int, user_token: str | None) -> dict | None:
             headers=_headers(user_token or ""),
             timeout=30,
         )
+        rows = r.json() if r.status_code < 300 else []
+        if not rows or rows[0].get("kind", KIND_VERSION) != KIND_VERSION:
+            return None  # 수정 줄은 버전으로 보이지 않는다
+        fx = httpx.get(
+            _url(),
+            params={
+                "corrects": f"eq.{int(version_id)}",
+                "kind": f"eq.{KIND_END_FIX}",
+                "select": FIX_FIELDS,
+            },
+            headers=_headers(user_token or ""),
+            timeout=30,
+        )
     except httpx.HTTPError:
         return None
-    rows = r.json() if r.status_code < 300 else []
-    return rows[0] if rows else None
+    return with_fixes(rows[0], fx.json() if fx.status_code < 300 else [])
+
+
+def fix_valid_to(
+    shipper_id: str,
+    version_id: int,
+    valid_to: str,
+    user_token: str | None,
+    alias: str | None = None,
+) -> dict:
+    """마지막 날 수정(HS 결정 12/04): 원래 줄은 그대로 두고 kind='end_fix' 한 줄을 추가한다.
+    시작일·시작 시각은 고칠 버전에서 그대로 가져온다(표 check: 마지막 날 ≥ 시작일).
+    {"ok": True, "valid_to"} / {"ok": False, "reason"} — 연결 문제여도 PC에 보관하지 않는다(다시 누르면 됨)."""
+    from app.core.masking import mask_screen
+
+    try:
+        end = date.fromisoformat(valid_to)
+    except (TypeError, ValueError):
+        return {"ok": False, "reason": "마지막 날은 YYYY-MM-DD 형식이어야 합니다."}
+    reason = _ready(user_token)
+    if reason:
+        return {"ok": False, "reason": reason}
+    try:
+        shipper = pseudonym(shipper_id, alias)
+    except ValueError as e:
+        return {"ok": False, "reason": str(e)}
+    row = get_version(version_id, user_token)
+    if not row or row.get("shipper") != shipper:
+        return {
+            "ok": False,
+            "reason": "고칠 버전 기록을 찾지 못했습니다(다른 화주이거나 조회 실패).",
+        }
+    start = row.get("valid_from")
+    if start and end < date.fromisoformat(str(start)[:10]):
+        return {"ok": False, "reason": f"마지막 날이 이 규칙의 시작일({start})보다 앞입니다."}
+    if str(row.get("valid_to") or "") == end.isoformat():
+        return {"ok": True, "valid_to": end.isoformat(), "unchanged": True}
+    item = mask_screen(
+        {
+            "shipper": shipper,
+            "kind": KIND_END_FIX,
+            "corrects": int(version_id),
+            "version_no": None,
+            "name": f"{row.get('name') or shipper} — 마지막 날 수정 {end.isoformat()}"[:200],
+            "valid_from": row.get("valid_from"),
+            "started_at": row.get("started_at"),
+            "start_unknown": bool(row.get("start_unknown")),
+            "valid_to": end.isoformat(),
+            "changed": [
+                {"key": "valid_to", "before": row.get("valid_to"), "after": end.isoformat()}
+            ],
+            "rules": {},
+            "snapshot": {},
+        }
+    )
+    try:
+        r = httpx.post(
+            _url(),
+            json=item,
+            headers={**_headers(user_token or ""), "Prefer": "return=minimal"},
+            timeout=30,
+        )
+    except httpx.HTTPError:
+        return {"ok": False, "reason": "Supabase에 연결하지 못했습니다. 잠시 뒤 다시 눌러 주세요."}
+    if r.status_code in (401, 403):
+        return {
+            "ok": False,
+            "reason": "Supabase 로그인이 만료됐거나 권한이 없습니다. 다시 로그인해 주세요.",
+        }
+    if r.status_code >= 300:
+        return {"ok": False, "reason": f"마지막 날 수정 저장 실패({r.status_code})"}
+    local_db.audit("rule_version_end_fixed", f"{shipper}#{row.get('version_no')}", end.isoformat())
+    return {"ok": True, "valid_to": end.isoformat()}
 
 
 def next_valid_from(
@@ -263,6 +383,7 @@ def _insert(item: dict, user_token: str) -> int:
                 _url(),
                 params={
                     "shipper": f"eq.{item['shipper']}",
+                    "kind": f"eq.{KIND_VERSION}",  # 수정 줄(version_no 없음)은 번호 세기에서 뺀다
                     "select": "version_no",
                     "order": "version_no.desc",
                     "limit": "1",

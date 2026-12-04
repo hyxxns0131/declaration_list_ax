@@ -12,8 +12,12 @@ GET  /settings/shippers/{id}/rule-versions          규칙 버전 목록(읽기 
 GET  /settings/shippers/{id}/rule-versions/current  현재 보기: 지금 규칙 + 지금 결과물(저장 없음) — 12/03
 GET  /settings/shippers/{id}/rule-versions/held/{key}  이 PC에 보관한 기록(시작일 미상·신규 화주, 읽기 전용) — 12/03
 GET  /settings/shippers/{id}/rule-versions/{vid}    과거 버전 하나(기간·바뀐 설정·규칙·결과물, 읽기 전용) — 12/03
+GET  /settings/shippers/{id}/unconfirmed       저장 전 경고: 확정(확인함·승인) 안 된 행 수 — 버전 기록엔 개수만 (HS 결정 12/04)
+POST /settings/shippers/{id}/rule-versions/{vid}/valid-to  마지막 날 수정 줄 추가(지우기·고치기 없음, HS 결정 12/04)
 GET  /settings/shippers/{id}/drive-folder 드라이브 접수 폴더 자동 연결·안의 항목(가명·가린 이름만, ID 없음, 조회만) — 12/02
 """
+
+from datetime import date
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict
@@ -78,6 +82,8 @@ def get(shipper_id: str) -> dict:
 @router.put("/shippers/{shipper_id}")
 def save(shipper_id: str, body: SaveIn, request: Request) -> dict:
     since = (overrides.entry(shipper_id) or {}).get("rules_since")
+    # 마지막 날은 필수(HS 결정 12/04): 화면이 오늘을 기본으로 채워 보낸다. 비어 오면 오늘 날짜로 둔다.
+    body.valid_to = body.valid_to or date.today().isoformat()
     bad = versions.check_valid_to(body.valid_to, since)
     if bad:  # 날짜만 틀리면 설정도 저장하지 않고 고치게 한다(기록 뒤에는 못 고침)
         raise AppError("invalid_valid_to", bad, 422)
@@ -118,6 +124,24 @@ def rule_versions_current(shipper_id: str) -> dict:
 def rule_versions_held(shipper_id: str, key: str) -> dict:
     service.get_shipper(shipper_id)
     return versions.held_view(shipper_id, key)
+
+
+@router.get("/shippers/{shipper_id}/unconfirmed")
+def unconfirmed(shipper_id: str) -> dict:
+    service.get_shipper(shipper_id)
+    return versions.unconfirmed(shipper_id)
+
+
+class FixEndIn(BaseModel):
+    valid_to: str
+
+
+@router.post("/shippers/{shipper_id}/rule-versions/{version_id}/valid-to")
+def rule_versions_fix_end(
+    shipper_id: str, version_id: int, body: FixEndIn, request: Request
+) -> dict:
+    service.get_shipper(shipper_id)
+    return versions.fix_end(shipper_id, version_id, body.valid_to, _token(request))
 
 
 @router.get("/shippers/{shipper_id}/rule-versions/{version_id}")
