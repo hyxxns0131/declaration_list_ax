@@ -182,11 +182,22 @@ def company_core(name: str) -> str:
     return re.sub(r"[^0-9A-Z가-힣]", "", n)
 
 
-def _known_candidate(cands: list[dict], ctx: JudgeContext) -> str:
+def _known_candidate(cands: list[dict], ctx: JudgeContext, shipper_id: str = "") -> str:
     """후보 공장 코드 중 탭 2(실적·수입신고서)에 나온 코드가 딱 하나면 그 코드."""
-    known = {r.factory_code for r in ctx.records} | {
-        str(p.get("maker_code") or "") for p in ctx.products.values()
-    }
+    from app.a2_registry.drive_import.shipping_decl import decl_factories
+
+    # 탭 2 실적·수입신고서 + 선적서류 수입신고서(PDF)의 업소코드(12/04 LSY: 주소 표기가 달라 점수로는
+    # 떨어져도 코드가 같으면 같은 공장)
+    known = (
+        {r.factory_code for r in ctx.records}
+        | {str(p.get("maker_code") or "") for p in ctx.products.values()}
+        | {str(v.get("factory_code") or "") for v in ctx.item_codes.values()}
+        | {
+            c
+            for c, v in decl_factories().items()
+            if not shipper_id or v.get("shipper") in (None, "", shipper_id)
+        }
+    )
     hits = {str(c.get("code") or "") for c in cands} & (known - {""})
     return next(iter(hits)) if len(hits) == 1 else ""
 
@@ -425,7 +436,7 @@ def _maker_inner(
             flag="need_check" if choice.need_check else "ok",
             memo=note if choice.need_check else "",
         )
-    elif known := _known_candidate(choice.candidates or facs, ctx):
+    elif known := _known_candidate(choice.candidates or facs, ctx, row.shipper_id):
         # 같은 이름 공장이 여럿인데 주소로 못 골랐을 때: 이 화주 탭 2 실적·신고서에 나온 코드가 하나면 그것(12/04 LSY)
         row.set_ai(
             C_MAKER,
