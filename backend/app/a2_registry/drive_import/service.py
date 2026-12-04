@@ -147,25 +147,35 @@ def register_record_folders(shipper_id: str, found: list[tuple[str, str, str]]) 
 def models_without_record(shipper_id: str) -> list[str]:
     """서류검사 신고만 있고 실적(정밀 실적 폴더·정밀 신고서·성적서)이 없는 모델(LSY 12/04 결정).
     서류 신고 번호는 실적이 아니라서 실적으로 만들지 않는다 → 담당자가 실적번호를 찾아 넣는다."""
-    with_record = {m.upper() for rec, _ in store.list_records() for m in rec.products}
+    with_record = {
+        history_sheet.model_key(m) for rec, _ in store.list_records() for m in rec.products
+    }
     out = {
         str(p.get("model", "")).upper()
         for p in products_for(shipper_id)
         if p.get("model") and p.get("inspection_type") != "정밀"
     }
     # '-'처럼 모델 코드가 아닌 값은 뺀다(B사 신고서에 모델이 '-'로 들어옴, 12/04)
-    return sorted(m for m in out - with_record if re.search(r"[A-Z0-9]", m))
+    return sorted(
+        m
+        for m in out
+        if history_sheet.model_key(m) and history_sheet.model_key(m) not in with_record
+    )
 
 
 def declarations_overview(shipper_id: str) -> list[dict]:
     """모델별 수입신고서 전부(접수번호·날짜·검사 구분·제조사·재질)와 그 모델이 들어간 실적번호.
     규칙을 눈으로 보려는 확인용 표(LSY 12/04). 실적을 새로 만들지 않는다 → 탭 4 실적 고르기에 영향 없음."""
     recs = [rec for rec, _ in store.list_records(shipper_id)]
+    raw = history_sheet.sheet_raw(shipper_id)
     out = []
     for p in products_for(shipper_id):
         model = str(p.get("model", "")).upper()
+        key = history_sheet.model_key(model)
         nos = sorted(
-            r.record_no for r in recs if model and model in {m.upper() for m in r.products}
+            r.record_no
+            for r in recs
+            if key and key in {history_sheet.model_key(m) for m in r.products}
         )
         is_record = p.get("inspection_type") == "정밀" and p.get("receipt_no") in nos
         out.append(
@@ -178,6 +188,8 @@ def declarations_overview(shipper_id: str) -> list[dict]:
                 "maker_code": p.get("maker_code", ""),
                 "materials": p.get("materials") or [],
                 "record_nos": nos,
+                # 검역 이력 공유본 V열 원래 글자(확인용) — 확인 필요인데 여기 값이 있으면 읽는 규칙 문제
+                "sheet_value": " / ".join(raw.get(key, [])),
                 "status": "실적" if is_record else ("실적 연결됨" if nos else "확인 필요"),
             }
         )

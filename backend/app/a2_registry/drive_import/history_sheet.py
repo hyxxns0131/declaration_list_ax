@@ -22,7 +22,15 @@ from app.core.storage import work_db_more as store
 
 SHEET_INDEX = {"A": 0, "B": 2}  # 화주 → 시트 순서(0부터)
 NAME_RE = re.compile(r"검역\s*이력.*공유")
-CELL_RE = re.compile(r"(\d{12})\s*\(?\s*(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2})")
+# 날짜가 없거나('202300233982'만) 줄바꿈·공백이 끼어도 번호는 읽는다(12/04)
+CELL_RE = re.compile(r"(\d{12})(?:\D{0,5}?(\d{4})[.\-/](\d{1,2})[.\-/](\d{1,2}))?")
+
+
+def model_key(model: str) -> str:
+    """모델 비교용: 대문자, 영문·숫자만('AB-100' = 'AB 100' = 'ab100')."""
+    return re.sub(r"[^0-9A-Z]", "", (model or "").upper())
+
+
 REF = "drive-sheet:검역이력공유본"
 
 
@@ -106,17 +114,16 @@ def parse_rows(data: bytes, shipper_id: str) -> list[dict]:
 
     out = []
     for r in rows[head_i + 1 :]:
-        m = CELL_RE.search(cell(r, col))
+        raw = cell(r, col).strip()
+        # '전기밥솥(모델) 부분품'도 같은 모델(본품 실적). 괄호 안 쉼표 뒤는 뺀다
+        model = model_from_name(cell(r, name_col)).split(",")[0].strip().upper()
+        m = CELL_RE.search(raw)
         if not m:
+            if model and raw:
+                out.append({"record_no": "", "approved_on": "", "model": model, "raw": raw})
             continue
-        out.append(
-            {
-                "record_no": m.group(1),
-                "approved_on": f"{m.group(2)}-{int(m.group(3)):02d}-{int(m.group(4)):02d}",
-                # '전기밥솥(모델) 부분품'도 같은 모델(본품 실적). 괄호 안 쉼표 뒤는 뺀다
-                "model": model_from_name(cell(r, name_col)).split(",")[0].strip().upper(),
-            }
-        )
+        day = f"{m.group(2)}-{int(m.group(3)):02d}-{int(m.group(4)):02d}" if m.group(2) else ""
+        out.append({"record_no": m.group(1), "approved_on": day, "model": model, "raw": raw})
     return out
 
 
@@ -125,6 +132,8 @@ def register(shipper_id: str, items: list[dict]) -> list[str]:
     saved = []
     for it in items:
         no = it["record_no"]
+        if not no:
+            continue
         got = store.get_record(no)
         rec = got[0] if got else Record(record_no=no)
         rec.approved_on = rec.approved_on or it["approved_on"]
@@ -145,6 +154,36 @@ def register(shipper_id: str, items: list[dict]) -> list[str]:
     return saved
 
 
+def _raw_path(shipper_id: str):
+    from app.core.config import get_settings
+
+    return get_settings().data_path / "registry" / f"sheet_raw_{shipper_id}.json"
+
+
+def _save_raw(shipper_id: str, items: list[dict]) -> None:
+    """모델 → 시트 V열 원래 글자(확인용, 내 PC만). 모델별 표에서 '시트에는 뭐라고 적혔나'를 보인다."""
+    import json
+
+    by: dict[str, list[str]] = {}
+    for it in items:
+        k = model_key(it.get("model", ""))
+        if k and it.get("raw") and it["raw"] not in by.setdefault(k, []):
+            by[k].append(it["raw"])
+    p = _raw_path(shipper_id)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(by, ensure_ascii=False), encoding="utf-8")
+
+
+def sheet_raw(shipper_id: str) -> dict[str, list[str]]:
+    import json
+
+    p = _raw_path(shipper_id)
+    try:
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+    except ValueError:
+        return {}
+
+
 def import_sheet(
     shipper_id: str, root_id: str, h: dict[str, str], skip_models: set[str] | None = None
 ) -> tuple[list[str], str]:
@@ -158,7 +197,8 @@ def import_sheet(
         items = parse_rows(d[1], shipper_id) if d else []
     except Exception:  # noqa: BLE001
         return [], "검역 이력 공유본을 읽지 못함"
-    skip = skip_models or set()
-    use = [it for it in items if not (it.get("model") and it["model"] in skip)]
+    _save_raw(shipper_id, items)
+    skip = {model_key(m) for m in skip_models or set()}
+    use = [it for it in items if not (it.get("model") and model_key(it["model"]) in skip)]
     msg = f"검역 이력 공유본 {len(items)}줄 중 폴더에 실적 없는 {len(use)}줄"
     return register(shipper_id, use), msg

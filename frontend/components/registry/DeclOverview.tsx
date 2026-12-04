@@ -43,7 +43,7 @@ export function DeclOverview({ shipperId, reloadKey }: { shipperId: string; relo
           <table style={{ borderCollapse: "collapse", width: "100%" }}>
             <thead>
               <tr>
-                {["모델", "접수번호", "접수일", "처리일", "검사", "제조업소 코드", "재질", "연결된 실적번호", "상태"].map((h) => (
+                {["모델", "접수번호", "접수일", "처리일", "검사", "제조업소 코드", "재질", "연결된 실적번호", "공유본 V열(원래 글자)", "상태"].map((h) => (
                   <th key={h} style={{ ...cell, textAlign: "left", color: colors.muted }}>
                     {h}
                   </th>
@@ -61,6 +61,7 @@ export function DeclOverview({ shipperId, reloadKey }: { shipperId: string; relo
                   <td style={cell}>{r.maker_code}</td>
                   <td style={cell}>{r.materials.join(", ")}</td>
                   <td style={cell}>{r.record_nos.join(", ")}</td>
+                  <td style={cell}>{r.sheet_value || "—"}</td>
                   <td style={cell}>
                     <Badge tone={r.status === "확인 필요" ? "needCheck" : "ok"}>{r.status}</Badge>
                   </td>

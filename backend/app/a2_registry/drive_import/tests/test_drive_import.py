@@ -199,7 +199,9 @@ def test_history_sheet_records(fake):
     wb.save(buf)
     items = hs.parse_rows(buf.getvalue(), "A")
     assert items[0]["record_no"] == "202300000001" and items[0]["approved_on"] == "2023-12-12"
-    assert items[0] == {"record_no": "202300000001", "approved_on": "2023-12-12", "model": "AB-100"}
+    assert {k: items[0][k] for k in ("record_no", "approved_on", "model")} == {
+        "record_no": "202300000001", "approved_on": "2023-12-12", "model": "AB-100"
+    }  # fmt: skip
     assert hs.parse_rows(buf.getvalue(), "B") == []  # 3번째 시트 없음
     hs.register("A", items)
     rec, _ = store.get_record("202300000001")
@@ -269,3 +271,13 @@ def test_sheet_skips_models_found_in_folder(fake, monkeypatch):
     monkeypatch.setattr(hs, "parse_rows", lambda data, sid: items)
     nos, msg = hs.import_sheet("A", "ROOT", {}, {"AB-100"})
     assert nos == ["202300000009"] and "2줄 중" in msg
+
+
+def test_sheet_cell_variants():
+    """V열 모양이 조금 달라도 번호는 읽는다: 날짜 없음·줄바꿈·공백 (12/04)."""
+    from app.a2_registry.drive_import.history_sheet import CELL_RE, model_key
+
+    assert CELL_RE.search("202300233982").group(1) == "202300233982"
+    m = CELL_RE.search("202300233982\n(2023.04.25)")
+    assert m.group(2) == "2023" and m.group(4) == "25"
+    assert model_key("ab 100") == model_key("AB-100")

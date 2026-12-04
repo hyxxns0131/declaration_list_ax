@@ -92,6 +92,7 @@ export type DeclRow = {
   maker_code: string;
   materials: string[];
   record_nos: string[];
+  sheet_value?: string; // 검역 이력 공유본 V열 원래 글자(확인용)
   status: "실적" | "실적 연결됨" | "확인 필요";
 };
 export const getOverview = (shipperId: string) =>
