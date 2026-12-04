@@ -48,3 +48,28 @@ def test_material_filled_from_matched_decl():
     r = judge_row(r, _ctx([P_POT]))
     assert "스테인레스" in r.text(C_MATERIAL)
     assert "자료 추가 필요" not in r.text(C_MATERIAL)
+
+
+def test_korean_name_from_decl_not_code():
+    """한글 제품명 칸에 숫자 품목코드만 있으면 수입신고서 한글명으로(12/04 B사)."""
+    from app.core.schema.history import C_NAME_KO
+
+    p = dict(P_POT, product_ko="식탁용 조리기구")
+    r = _row("89850000409030", "STAINLESS POT")
+    r.set_ai(C_NAME_KO, "89850000409030")
+    past = _row("89850000409030", "STAINLESS POT")
+    past.row_id = "old"
+    past.set_ai(C_NAME_KO, "89850000409030")  # 예전 행도 코드만
+    ctx = _ctx([p])
+    ctx.history = [past]
+    r = judge_row(r, ctx)
+    assert r.text(C_NAME_KO) == "식탁용 조리기구"
+
+
+def test_code_only_name_without_decl_asks_input():
+    from app.core.schema.history import C_NAME_KO
+
+    r = _row("89850000409030", "UNKNOWN THING")
+    r.set_ai(C_NAME_KO, "89850000409030")
+    r = judge_row(r, _ctx([]))
+    assert r.text(C_NAME_KO) == "" and r.cells[C_NAME_KO].flag == "need_check"
