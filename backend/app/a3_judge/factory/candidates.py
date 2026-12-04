@@ -92,15 +92,19 @@ def _site(company: str) -> list[dict]:
         ]
         if found:
             break
-    out = [
-        {
-            "code": f["code"],
-            "name": f.get("name", ""),
-            "address": f.get("address", ""),
-            "status": "정상",
-        }
-        for f in found
-    ]
+    # 같은 업소가 사이트 화면에서 두 번 잡히는 일이 있어 코드로 한 번만(12/04 LSY: 사이트엔 1개인데 2개로 셈)
+    out: list[dict] = []
+    for f in found:
+        if any(o["code"] == f["code"] for o in out):
+            continue
+        out.append(
+            {
+                "code": f["code"],
+                "name": f.get("name", ""),
+                "address": f.get("address", ""),
+                "status": "정상",
+            }
+        )
     _SITE_CACHE[key] = out
     return out
 

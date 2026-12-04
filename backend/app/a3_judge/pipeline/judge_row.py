@@ -373,6 +373,24 @@ def _maker_inner(
         detail["notes"].append("식약처 해외제조업소 조회 실패")
         return detail
 
+    if not doc_addr:
+        # 서류(C/O 등)에 주소가 없으면 다른 자료의 주소로 같은 이름 공장을 고른다(12/04 LSY):
+        # 짝 맞은 탭 2 신고서 → 선적서류 수입신고서 품목코드 줄 → 선적서류 수입신고서 공장 목록(이름 같음)
+        doc_addr = str(
+            (product or {}).get("maker_address") or code_info.get("factory_address") or ""
+        )
+        if not doc_addr:
+            from app.a2_registry.drive_import.shipping_decl import decl_factories
+
+            same = [
+                str(f.get("address") or "")
+                for f in decl_factories().values()
+                if f.get("address")
+                and company_core(str(f.get("name") or "")) == company_core(doc_name)
+            ]
+            doc_addr = same[0] if len(set(same)) == 1 else ""
+        if doc_addr:
+            detail["notes"].append("서류에 주소가 없어 수입신고서 주소로 공장 비교")
     choice = choose_factory(
         doc_name, doc_addr, facs, past_codes, prefer_past, ctx.addr_min_score, ctx.addr_min_gap
     )
