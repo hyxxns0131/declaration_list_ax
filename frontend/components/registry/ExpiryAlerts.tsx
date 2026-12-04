@@ -8,8 +8,9 @@ import { ErrorLine, Notice } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { fmtDate } from "@/lib/format";
 import { getAlerts, previewAlertMail, sendAlerts } from "@/lib/api/registry";
+import { useShipper } from "@/lib/hooks/useShipper";
 import { REGISTRY } from "@/lib/text/registry";
-import type { AlertsOut, MailPreview } from "@/lib/types/registry";
+import type { AlertItem, AlertsOut, MailPreview } from "@/lib/types/registry";
 
 const A = REGISTRY.alerts;
 
@@ -33,12 +34,69 @@ function FactoryIcon() {
   );
 }
 
+// 눌러야 펼쳐지는 이름(12/04): 마우스를 올리면 밑줄
+function ToggleName({ text, open, onClick, strike }: { text: string; open: boolean; onClick: () => void; strike?: boolean }) {
+  const [hover, setHover] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      aria-expanded={open}
+      style={{
+        all: "unset",
+        cursor: "pointer",
+        fontWeight: 700,
+        textDecoration: [hover || open ? "underline" : "", strike ? "line-through" : ""].join(" ").trim() || "none",
+      }}
+    >
+      {text}
+    </button>
+  );
+}
+
+// 펼친 자세한 정보(12/04): 화주·업소·재질·모델·대체 실적·메일
+function Detail({ a, shipper, expired }: { a: AlertItem; shipper: string; expired?: boolean }) {
+  const line = (k: string, v: string) =>
+    v ? (
+      <div>
+        <span style={{ color: colors.muted, display: "inline-block", minWidth: 72 }}>{k}</span>
+        {v}
+      </div>
+    ) : null;
+  return (
+    <div style={{ marginTop: 6, padding: `${space.xs}px ${space.sm}px`, background: colors.surface, borderRadius: 8, fontSize: font.sm, color: colors.text }}>
+      {line("화주", shipper)}
+      {line("만료일", fmtDate(a.expires_on))}
+      {a.kind === "record" ? (
+        <>
+          {line("제조업소", a.factory)}
+          {line("재질", a.materials.join(", "))}
+          {line("사용 모델", a.models.length ? a.models.join(", ") : "없음")}
+          {line("대체 실적", expired ? A.expiredRecordHint : A.alt(a.alternative))}
+        </>
+      ) : (
+        <>
+          {line("업소코드", a.record_no)}
+          {line("할 일", A.renew)}
+        </>
+      )}
+      {line("메일", expired ? "보내지 않음(이미 만료)" : a.sent ? A.stageSent(a.stage) : A.notSent)}
+    </div>
+  );
+}
+
 export function ExpiryAlerts({ shipperId, reloadKey }: { shipperId: string; reloadKey: number }) {
   const [data, setData] = useState<AlertsOut | null>(null);
   const [preview, setPreview] = useState<MailPreview | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const { shippers } = useShipper();
+  const shipperName = shippers.find((s) => s.shipper_id === shipperId)?.display_name ?? shipperId;
+  const toggle = (k: string) => setOpenKey((cur) => (cur === k ? null : k));
 
   const load = useCallback(() => {
     getAlerts(shipperId).then(setData).catch(setError);
@@ -126,15 +184,16 @@ export function ExpiryAlerts({ shipperId, reloadKey }: { shipperId: string; relo
                           {a.sent ? `✓ ${A.stageSent(a.stage)}` : A.notSent}
                         </span>
                       </div>
-                      <div style={{ fontSize: font.lg, fontWeight: 700, marginTop: 4 }}>
-                        {a.kind === "factory_code" ? a.factory : a.record_no}
+                      {/* 눈에 띄는 것: 번호(업소명)·만료일만. 나머지는 이름을 눌러 펼침(12/04) */}
+                      <div style={{ fontSize: font.lg, marginTop: 4 }}>
+                        <ToggleName
+                          text={a.kind === "factory_code" ? a.factory || a.record_no : a.record_no}
+                          open={openKey === `${a.kind}:${a.record_no}`}
+                          onClick={() => toggle(`${a.kind}:${a.record_no}`)}
+                        />
+                        <span style={{ fontSize: font.md, fontWeight: 400, marginLeft: space.sm }}>{A.expires(fmtDate(a.expires_on))}</span>
                       </div>
-                      <div>{A.expires(fmtDate(a.expires_on))}</div>
-                      <div style={{ color: colors.muted, fontSize: font.sm }}>
-                        {a.kind === "factory_code"
-                          ? A.renew
-                          : `${a.factory}${a.materials.length ? ` · ${a.materials.join(", ")}` : ""} · ${A.modelsInUse(a.models.length)} · ${A.alt(a.alternative)}`}
-                      </div>
+                      {openKey === `${a.kind}:${a.record_no}` && <Detail a={a} shipper={shipperName} />}
                     </div>
                   );
                 })}
@@ -144,13 +203,14 @@ export function ExpiryAlerts({ shipperId, reloadKey }: { shipperId: string; relo
                     <summary style={{ cursor: "pointer", color: colors.mismatch, fontWeight: 700 }}>{A.expiredTitle(gone.length)}</summary>
                     {gone.map((a) => (
                       <div key={`x:${a.kind}:${a.record_no}`} style={{ padding: `${space.xs}px 0`, color: colors.expired }}>
-                        <span style={{ textDecoration: "line-through", fontWeight: 700 }}>
-                          {a.kind === "factory_code" ? a.factory : a.record_no}
-                        </span>{" "}
+                        <ToggleName
+                          strike
+                          text={a.kind === "factory_code" ? a.factory || a.record_no : a.record_no}
+                          open={openKey === `x:${a.kind}:${a.record_no}`}
+                          onClick={() => toggle(`x:${a.kind}:${a.record_no}`)}
+                        />{" "}
                         · {A.expiredOn(fmtDate(a.expires_on), -a.days_left)}
-                        <div style={{ fontSize: font.sm, color: colors.muted }}>
-                          {a.kind === "factory_code" ? A.renew : `${a.factory} · ${A.modelsInUse(a.models.length)} · ${A.expiredRecordHint}`}
-                        </div>
+                        {openKey === `x:${a.kind}:${a.record_no}` && <Detail a={a} shipper={shipperName} expired />}
                       </div>
                     ))}
                   </details>
