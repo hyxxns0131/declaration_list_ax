@@ -14,7 +14,7 @@ import json
 import logging
 import re
 
-from app.a2_registry.drive_import import mfds_detail
+from app.a2_registry.drive_import import history_sheet, mfds_detail
 from app.a2_registry.products.service import latest_for_model, products_for
 from app.a2_registry.records import service as records
 from app.a2_registry.upload.service import commit_upload, create_upload
@@ -199,6 +199,8 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
     docs = _find(shipper["id"], DOCS_DIRS, h)
     if not docs:
         return {"ok": False, "reason": f"화주 폴더에 '{DOCS_DIRS[0]}' 폴더가 없습니다"}
+    # 검역 이력 공유본 시트의 실적접수번호(체크용)를 먼저 실적으로(LSY 12/04) — 폴더에 실적이 없을 때 대비
+    sheet_records, sheet_msg = history_sheet.import_sheet(shipper_id, root, h)
     record_dirs: list[tuple[str, str, str]] = []
     files = _walk(docs["id"], h, found=record_dirs)
     seen = {} if force else _load_seen()
@@ -222,6 +224,8 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
         "upload_id": "",
         # 찾은 '정밀 실적' 폴더 번호(몇 개 읽었는지 화면에 보여 확인용, 12/04)
         "record_dirs": sorted({no for no, _, _ in record_dirs}),
+        "sheet_records": sheet_records,
+        "sheet_msg": sheet_msg,
     }
     if not got:
         out["records"] = register_record_folders(shipper_id, record_dirs)

@@ -72,6 +72,8 @@ export interface DriveImportOut {
   skipped?: string[];
   doc_only?: number; // 서류검사 신고(새 실적 아님)
   record_dirs?: string[]; // 찾은 '정밀 실적' 폴더 번호
+  sheet_records?: string[]; // 검역 이력 공유본에서 가져온 실적번호
+  sheet_msg?: string;
   need_record?: string[]; // 서류 신고만 있고 실적번호를 못 찾은 모델
 }
 export const driveImportRegistry = (shipperId: string, force = false) =>

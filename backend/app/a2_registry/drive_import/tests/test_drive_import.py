@@ -165,3 +165,40 @@ def test_declarations_overview(fake):
         got["AAA-1"]["record_nos"] == ["202300000001"] and got["AAA-1"]["status"] == "실적 연결됨"
     )
     assert got["BBB-2"]["status"] == "확인 필요"
+
+
+def test_history_sheet_records(fake):
+    """검역 이력 공유본: 1번째 시트 = A사, V열 '{번호} (YYYY.MM.DD)' → 실적(LSY 12/04). 가상 값."""
+    import io
+
+    from openpyxl import Workbook
+
+    from app.a2_registry.drive_import import history_sheet as hs
+    from app.core.schema.history import C_MAKER, C_MATERIAL, C_NAME_KO, C_RECORD
+    from app.core.storage import work_db_more as store
+
+    wb = Workbook()
+    ws = wb.active
+    head = [""] * 22
+    head[8], head[10], head[19], head[21] = C_MAKER, C_NAME_KO, C_MATERIAL, C_RECORD
+    ws.append(head)
+    row = [""] * 22
+    row[8], row[10], row[19], row[21] = (
+        "TEST CO (CN000000001)",
+        "전기밥솥(AB-100)",
+        "스테인리스, 폴리프로필렌",
+        "202300000001 (2023.12.12)",
+    )
+    ws.append(row)
+    ws.append([""] * 22)  # 빈 줄(신고건 경계)은 건너뜀
+    wb.create_sheet("시트2")
+    buf = io.BytesIO()
+    wb.save(buf)
+    items = hs.parse_rows(buf.getvalue(), "A")
+    assert items[0]["record_no"] == "202300000001" and items[0]["approved_on"] == "2023-12-12"
+    assert items[0]["maker_code"] == "CN000000001"
+    assert hs.parse_rows(buf.getvalue(), "B") == []  # 3번째 시트 없음
+    hs.register("A", items)
+    rec, _ = store.get_record("202300000001")
+    assert rec.approved_on == "2023-12-12" and rec.factory_code == "CN000000001"
+    assert rec.materials == ["스테인리스", "폴리프로필렌"] and rec.products

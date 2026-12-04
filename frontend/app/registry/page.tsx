@@ -69,6 +69,7 @@ export default function RegistryPage() {
         setDriveMsg(
           o.ok
             ? `[${name}] 드라이브 파일 ${o.found ?? 0}개 중 새 파일 ${o.new ?? 0}개 등록: 제품 ${o.products ?? 0}개, 실적 ${o.records?.length ?? 0}개` +
+                (o.sheet_msg ? ` · ${o.sheet_msg} → 실적 ${o.sheet_records?.length ?? 0}개` : "") +
                 (o.record_dirs?.length ? ` · '정밀 실적' 폴더 ${o.record_dirs.length}개: ${o.record_dirs.join(", ")}` : "") +
                 (o.doc_only ? ` (서류검사 신고 ${o.doc_only}건은 기존 실적을 빌려 쓴 건이라 실적으로 세지 않음)` : "") +
                 (o.need_record?.length
