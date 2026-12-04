@@ -1,6 +1,6 @@
 "use client";
 // ⑤ 규칙 버전 보기 (AGENTS 5-6, 12/03). 지금 보기 / 과거 버전 보기를 나눈다. 담당: JUJ
-// - 과거 기록은 읽기 전용: 이 화면은 GET만 부른다(설정 저장·행 수정 없음).
+// - 과거 기록은 읽기 전용: 설정 저장·행 수정 없음. 예외 하나 — 마지막 날 고치기는 원래 기록을 두고 수정 한 줄을 추가한다(HS 결정 12/04).
 // - core 한계: '기록 0건'과 '조회 실패'를 구분하지 못한다 → 빈 목록을 '기록 없음'으로 단정하지 않고 서버 안내를 그대로 보인다.
 import {
   useCallback,
@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import {
+  fixRuleVersionEnd,
   getCurrentRuleView,
   getHeldRecord,
   getRuleVersion,
@@ -197,7 +198,84 @@ function SnapshotTables({ snap }: { snap: VersionSnapshot | null }) {
   );
 }
 
-function PastView({ v }: { v: RuleVersionDetail }) {
+/** 마지막 날 고치기(HS 결정 12/04): 원래 기록은 두고 수정 한 줄을 추가. 수정 이력도 보인다 */
+function FixEnd({
+  shipperId,
+  v,
+  onFixed,
+}: {
+  shipperId: string;
+  v: RuleVersionDetail;
+  onFixed: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [date, setDate] = useState(v.valid_to ?? "");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const fixes = v.valid_to_fixes ?? [];
+  const submit = async () => {
+    if (!date) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await fixRuleVersionEnd(shipperId, v.id, date);
+      if (out.ok) {
+        setNote(TX.fixEndDone(out.valid_to ?? date));
+        setOpen(false);
+        onFixed();
+      } else setNote(out.reason ?? "");
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div style={{ marginTop: space.xs }}>
+      {fixes.length > 0 && (
+        <p style={{ margin: 0, color: colors.muted, fontSize: font.sm }}>
+          {TX.fixHistory(v.valid_to_original ?? null, fixes)}
+        </p>
+      )}
+      {!open ? (
+        <Button small onClick={() => setOpen(true)}>
+          {TX.fixEnd}
+        </Button>
+      ) : (
+        <span style={{ display: "inline-flex", gap: space.xs, alignItems: "center", flexWrap: "wrap" }}>
+          <input
+            type="date"
+            value={date}
+            required
+            onChange={(e) => setDate(e.target.value)}
+            disabled={busy}
+            style={{ padding: 2, borderColor: colors.border }}
+          />
+          <Button small variant="primary" onClick={() => void submit()} disabled={busy || !date}>
+            {TX.fixEndSave}
+          </Button>
+          <Button small onClick={() => setOpen(false)} disabled={busy}>
+            ✕
+          </Button>
+          <span style={{ color: colors.muted, fontSize: font.sm }}>{TX.fixEndHelp}</span>
+        </span>
+      )}
+      {note && <Notice>{note}</Notice>}
+      {error !== null && <ErrorLine error={error} />}
+    </div>
+  );
+}
+
+function PastView({
+  v,
+  shipperId,
+  onFixed,
+}: {
+  v: RuleVersionDetail;
+  shipperId: string;
+  onFixed: () => void;
+}) {
   return (
     <>
       <Card>
@@ -216,6 +294,7 @@ function PastView({ v }: { v: RuleVersionDetail }) {
           {TX.period}: {TX.periodValue(v.valid_from, v.valid_to)} ·{" "}
           {TX.recordedAt}: {v.created_at}
         </p>
+        <FixEnd key={`${v.id}:${v.valid_to ?? ""}`} shipperId={shipperId} v={v} onFixed={onFixed} />
         <p
           style={{
             margin: `${space.xs}px 0 0`,
@@ -453,7 +532,14 @@ export function RuleVersionViewer({ shipperId }: { shipperId: string }) {
         ) : view.data.kind === "held" ? (
           <HeldView h={view.data.h} />
         ) : (
-          <PastView v={view.data.v} />
+          <PastView
+            v={view.data.v}
+            shipperId={shipperId}
+            onFixed={() => {
+              void loadList();
+              void loadView();
+            }}
+          />
         ))}
     </div>
   );

@@ -7,6 +7,8 @@
   3행부터 신고건 순서대로 행, 신고건 사이 빈 행 1개(기존 검역이력 시트와 같음). 값 = 확정 값(final) 우선, 없으면 프로그램 값.
 - 한 방향: 시트에서 손으로 고친 값은 다음 반영 때 덮어쓴다(안내 행에 적음).
 - 재질 칸 색(12/01, 원본 시트처럼): 재질 글자가 완전히 같으면 같은 색, 처음 나온 순서대로 10색을 돌려 씀(화면과 같은 규칙)
+- 노란 칸(HS 결정 12/04 (가)): 이전 규칙 기간 행에서 규칙 버전 기록 때 비어 있던 칸. 나중에 유니패스·담당자가
+  채워도(filled_after_period) 노란색을 남겨 '기록 때는 빈칸'이었음을 보인다. 지금 기간 행은 칠하지 않는다.
 - 원본 파일·화주 실명은 쓰지 않는다(행 값은 검역이력 그대로, 화주 이름은 가명 'A사').
 - 구글 로그인·폴더 없음 → 아무것도 쓰지 않고 이유만. 실패해도 내 PC 값(로컬 DB)은 그대로다.
 """
@@ -15,6 +17,8 @@ import hashlib
 import json
 from datetime import datetime
 
+from app.a1_history.arrival.service import COLS as ARRIVAL_COLS
+from app.a1_history.rows.steps import REQUIRED_COLUMNS
 from app.a3_judge.item_sheet.alias_mask import alias_values
 from app.a3_judge.item_sheet.google_sheet import (
     DRIVE_FILES,
@@ -24,7 +28,7 @@ from app.a3_judge.item_sheet.google_sheet import (
     folder_id,
     shipper_folder,
 )
-from app.a4_settings.engine.service import get_rules
+from app.a4_settings.engine.service import get_rules, split_by_period
 from app.core.config import get_settings
 from app.core.schema.history import C_MATERIAL, COLOR_COLUMN, COLUMNS, HistoryRow
 from app.core.storage import google_auth, work_db, work_db_more
@@ -52,28 +56,60 @@ def _text(row: HistoryRow, col: str) -> str:
     return str(v)
 
 
-def build_values(
-    shipper_id: str, rows: list[HistoryRow], decl_order: list[list[str]], now: str
-) -> list[list[str]]:
-    """시트에 쓸 값(순수 함수). decl_order = 신고건마다 행 id 목록(순서대로). 신고건 밖 행은 맨 뒤."""
-    cols = columns_for(shipper_id)
+def layout(rows: list[HistoryRow], decl_order: list[list[str]]) -> list[HistoryRow | None]:
+    """시트 3행부터의 순서(순수 함수): 행 또는 None(신고건 경계 빈 행). 신고건 밖 행은 맨 뒤."""
     by_id = {r.row_id: r for r in rows}
-    out: list[list[str]] = [[f"{NOTICE} (마지막 반영 {now})"], cols]
+    out: list[HistoryRow | None] = []
     used: set[str] = set()
     for ids in decl_order:
         part = [by_id[i] for i in ids if i in by_id and i not in used]
         if not part:
             continue
-        if len(out) > 2:
-            out.append([])  # 신고건 경계 = 빈 행
+        if out:
+            out.append(None)  # 신고건 경계 = 빈 행
         for r in part:
-            out.append([_text(r, c) for c in cols])
+            out.append(r)
             used.add(r.row_id)
     rest = [r for r in rows if r.row_id not in used]
     if rest:
-        if len(out) > 2:
-            out.append([])
-        out += [[_text(r, c) for c in cols] for r in rest]
+        if out:
+            out.append(None)
+        out += rest
+    return out
+
+
+def build_values(
+    shipper_id: str, rows: list[HistoryRow], decl_order: list[list[str]], now: str
+) -> list[list[str]]:
+    """시트에 쓸 값(순수 함수). decl_order = 신고건마다 행 id 목록(순서대로). 신고건 밖 행은 맨 뒤."""
+    cols = columns_for(shipper_id)
+    out: list[list[str]] = [[f"{NOTICE} (마지막 반영 {now})"], cols]
+    out += [[] if r is None else [_text(r, c) for c in cols] for r in layout(rows, decl_order)]
+    return out
+
+
+# 이전 규칙 기간 행의 '기록 때 빈 칸' 노란색(HS 결정 12/04 (가)). 재질 10색의 연노랑(#fff2cc)과 구분되는 진한 노랑.
+# 대상 칸 = 검역 리스트 필수 14칸 + 유니패스가 나중에 채우는 칸. 값이 나중에 채워져도(filled_after_period) 노란색 유지.
+HIGHLIGHT_COLOR = "#ffff00"
+HIGHLIGHT_COLUMNS: tuple[str, ...] = (
+    *REQUIRED_COLUMNS,
+    *(c for c, _attr in ARRIVAL_COLS if c not in REQUIRED_COLUMNS),
+)
+
+
+def highlight_cells(
+    shipper_id: str, rows: list[HistoryRow], decl_order: list[list[str]], old_ids: set[str]
+) -> list[tuple[int, int]]:
+    """노란색 칸 [(시트 행 번호(0부터, 머리글 2줄 포함), 열 번호)](순수 함수).
+    old_ids = 이전 규칙 기간 행(규칙 버전 기록에 들어간 기간). 지금 비어 있거나 기록 뒤에 채워진 칸."""
+    cols = columns_for(shipper_id)
+    out: list[tuple[int, int]] = []
+    for i, r in enumerate(layout(rows, decl_order), start=2):
+        if r is None or r.row_id not in old_ids:
+            continue
+        for j, c in enumerate(cols):
+            if c in HIGHLIGHT_COLUMNS and (_text(r, c).strip() == "" or c in r.filled_after_period):
+                out.append((i, j))
     return out
 
 
@@ -111,29 +147,47 @@ def _rgb(hex_color: str) -> dict:
     return {k: int(h[i : i + 2], 16) / 255 for k, i in (("red", 0), ("green", 2), ("blue", 4))}
 
 
-def _paint_materials(sid: str, values: list[list[str]], col: int, h: dict[str, str]) -> None:
+def _fill(gid: int, row: int, col: int, color: str | None) -> dict:
+    rng = {
+        "sheetId": gid,
+        "startRowIndex": row,
+        "startColumnIndex": col,
+        "endColumnIndex": col + 1,
+    }
+    if color is not None:
+        rng["endRowIndex"] = row + 1
+    return {
+        "repeatCell": {
+            "range": rng,
+            "cell": {"userEnteredFormat": {"backgroundColor": _rgb(color)} if color else {}},
+            "fields": "userEnteredFormat.backgroundColor",
+        }
+    }
+
+
+def paint_requests(
+    gid: int, values: list[list[str]], col: int, highlights: list[tuple[int, int]]
+) -> list[dict]:
+    """색 요청(순수 함수): 지난 색 지우기(데이터 영역 전체) → 재질 10색 → 기록 때 빈 칸 노란색(맨 나중, 재질 색보다 우선)."""
+    width = len(values[1]) if len(values) > 1 else col + 1
+    reqs = [
+        _fill(gid, 2, c, None) for c in range(width)
+    ]  # 행이 줄거나 값이 바뀌어도 지난 색이 남지 않게
+    reqs += [_fill(gid, row, col, color) for row, color in material_colors(values, col)]
+    reqs += [_fill(gid, row, c, HIGHLIGHT_COLOR) for row, c in highlights]
+    return reqs
+
+
+def _paint(
+    sid: str,
+    values: list[list[str]],
+    col: int,
+    highlights: list[tuple[int, int]],
+    h: dict[str, str],
+) -> None:
     meta = _call("GET", f"{SHEETS_API}/{sid}", h, params={"fields": "sheets.properties.sheetId"})
     gid = meta["sheets"][0]["properties"]["sheetId"]
-    whole = {"sheetId": gid, "startRowIndex": 2, "startColumnIndex": col, "endColumnIndex": col + 1}
-    reqs: list[dict] = [  # 지난 반영의 색을 먼저 지운다(행이 줄거나 재질이 바뀌어도 남지 않게)
-        {
-            "repeatCell": {
-                "range": whole,
-                "cell": {"userEnteredFormat": {}},
-                "fields": "userEnteredFormat.backgroundColor",
-            }
-        }
-    ]
-    for row, color in material_colors(values, col):
-        reqs.append(
-            {
-                "repeatCell": {
-                    "range": {**whole, "startRowIndex": row, "endRowIndex": row + 1},
-                    "cell": {"userEnteredFormat": {"backgroundColor": _rgb(color)}},
-                    "fields": "userEnteredFormat.backgroundColor",
-                }
-            }
-        )
+    reqs = paint_requests(gid, values, col, highlights)
     _call("POST", f"{SHEETS_API}/{sid}:batchUpdate", h, json={"requests": reqs})
 
 
@@ -244,8 +298,12 @@ def sync(shipper_id: str) -> dict:
         folder, shipper_id, h
     )  # 화주 폴더(A·B) 안, 품목사항 시트와 같은 곳(12/01)
     sid, url = _find_or_create(shipper_id, folder, h)
-    # 바뀐 게 있을 때만 쓴다(처음 한 번은 씀, 12/01): 안내 행(시각)을 뺀 값으로 비교
-    digest = hashlib.sha256(json.dumps(values[1:], ensure_ascii=False).encode("utf-8")).hexdigest()
+    _cur, old = split_by_period(shipper_id, [r for r in rows if not r.manual])
+    highlights = highlight_cells(shipper_id, rows, order, {r.row_id for r in old})
+    # 바뀐 게 있을 때만 쓴다(처음 한 번은 씀, 12/01): 안내 행(시각)을 뺀 값 + 노란 칸으로 비교
+    digest = hashlib.sha256(
+        json.dumps([values[1:], highlights], ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
     if _last_digest(shipper_id, sid) == digest:
         return {
             "ok": True,
@@ -266,7 +324,7 @@ def sync(shipper_id: str) -> dict:
     )
     _save_digest(shipper_id, sid, digest)
     try:  # 색은 보기용이라 실패해도 값 반영은 성공으로 둔다
-        _paint_materials(sid, values, values[1].index(C_MATERIAL), h)
+        _paint(sid, values, values[1].index(C_MATERIAL), highlights, h)
     except Exception:  # noqa: BLE001
         pass
     return {"ok": True, "title": sheet_title(shipper_id), "url": url, "rows": len(rows), "at": now}

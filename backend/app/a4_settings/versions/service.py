@@ -7,7 +7,9 @@
 - 시작 시각: 새 규칙의 시작 = 설정 저장이 성공한 시각(설정 항목 rules_since, 날짜·시·분·초·시간대 그대로).
   끝난 기간의 시작 = 그 기간 규칙을 저장한 시각(previous_rules_since).
   → core 표의 valid_from이 date라 Supabase에는 날짜만 들어간다(시각·시간대는 PC의 rules_since에만, KHS 변경 요청).
-- 종료 날짜(valid_to): 담당자가 저장할 때 적는다(끝나는 기간의 마지막 날). 표가 추가만 되므로 기록 뒤에는 고칠 수 없다.
+- 종료 날짜(valid_to): 담당자가 저장할 때 반드시 적는다(끝나는 기간의 마지막 날, 화면 기본값 오늘, HS 결정 12/04).
+  비워 보내면 오늘 날짜로 넣는다. 기록 뒤 고치려면 지우지 않고 '마지막 날 수정' 한 줄을 추가한다(fix_end → core).
+- 결과물(snapshot): 확인함·승인 행만 넣고 확정 안 된 행은 개수만(HS 결정 12/04 (가)). 저장 전 화면이 개수를 묻는다(unconfirmed).
 - core가 아직 받지 못하는 기록은 건너뛰지 않고 PC에 보관한다(held.py, KHS 변경 요청):
   시작일 미상(버전 기록 전부터 쓰던 규칙 — 임의 날짜를 넣지 않음), 신규 화주(core가 A~Z 한 글자만 받음).
 - 실명 없음: 실제 화주명 목록(mask_names)·화주 이름(display_name)·내부 id(shipper_id)는 규칙 기록에서 뺀다.
@@ -83,10 +85,33 @@ def check_valid_to(valid_to: str | None, previous_rules_since: str | None) -> st
 
 
 def _snapshot(shipper_id: str) -> dict:
-    """A3 공개 함수(LSY): 지금 결과물 묶음(저장 없음). 함수 안에서 불러 import 순환을 피한다."""
+    """기록용 결과물(A3 공개 함수, LSY): 확인함·승인 행만, 나머지는 개수만(HS 결정 12/04 (가)).
+    함수 안에서 불러 import 순환을 피한다."""
+    from app.a3_judge.snapshot.service import snapshot
+
+    return snapshot(shipper_id, only_final=True)
+
+
+def _current_snapshot(shipper_id: str) -> dict:
+    """지금 보기용 결과물(전체 행, 저장 없음)."""
     from app.a3_judge.snapshot.service import snapshot
 
     return snapshot(shipper_id)
+
+
+def unconfirmed(shipper_id: str) -> dict:
+    """설정 저장 전 경고(HS 결정 12/04 (가)): {count, total}. 확정 안 된 행은 버전 기록에 개수만 남는다."""
+    from app.a3_judge.snapshot.service import unconfirmed as count
+
+    return count(shipper_id)
+
+
+def fix_end(shipper_id: str, version_id: int, valid_to: str, user_token: str | None) -> dict:
+    """과거 버전의 마지막 날 고치기(HS 결정 12/04): 지우거나 고치지 않고 '마지막 날 수정' 한 줄을 추가한다(core)."""
+    blocked = _unavailable(shipper_id, user_token)
+    if blocked:
+        return {"ok": False, "reason": blocked["message"]}
+    return rule_versions.fix_valid_to(shipper_id, version_id, valid_to, user_token)
 
 
 def _status(status: str, message: str | None = None, **extra: object) -> dict:
@@ -197,7 +222,19 @@ VIEW_MESSAGES = {
     "있습니다(지금은 둘을 구분할 수 없습니다).",
 }
 
-_LIST_KEYS = ("id", "version_no", "name", "valid_from", "valid_to", "changed", "created_at")
+# valid_to = 마지막 날(수정 줄이 있으면 가장 최근 수정 값), valid_to_original = 처음 기록한 값,
+# valid_to_fixes = 수정 이력[{valid_to, created_at}] (HS 결정 12/04, core list_versions가 붙여 준다)
+_LIST_KEYS = (
+    "id",
+    "version_no",
+    "name",
+    "valid_from",
+    "valid_to",
+    "valid_to_original",
+    "valid_to_fixes",
+    "changed",
+    "created_at",
+)
 
 
 def _unavailable(shipper_id: str, user_token: str | None) -> dict | None:
@@ -287,7 +324,7 @@ def held_view(shipper_id: str, key: str) -> dict:
 def current_view(shipper_id: str, rules: ShipperSettings, rules_since: str | None) -> dict:
     """현재 보기: 지금 적용 중인 규칙 + 지금 결과물(A3 snapshot, 저장 없음). 결과물을 못 읽으면 snapshot=None."""
     try:
-        snap: dict | None = _snapshot(shipper_id)
+        snap: dict | None = _current_snapshot(shipper_id)
         status, message = OK, ""
     except Exception:
         log.warning("current snapshot failed: %s", shipper_id)

@@ -15,7 +15,22 @@ import { Modal } from "@/components/ui/Modal";
 import { ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { SHIPPER_KEY, forgetShipper, notifyShippersChanged, rememberShipper } from "@/lib/hooks/useShipper";
-import { deleteShipper, dryRun, getRules, getShipper, listShippers, saveShipper } from "@/lib/api/settings";
+import {
+  deleteShipper,
+  dryRun,
+  getRules,
+  getShipper,
+  getUnconfirmed,
+  listShippers,
+  saveShipper,
+} from "@/lib/api/settings";
+
+/** 오늘(이 PC 시간대) YYYY-MM-DD */
+function todayIso(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
 import { SETTINGS } from "@/lib/text/settings";
 import type { Shipper } from "@/lib/types/core";
 import type { Catalog, DryRunOut, RuleValue, ShipperException, ShipperValues } from "@/lib/types/settings";
@@ -43,9 +58,9 @@ export function ShipperManager({
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<"" | "save" | "dry" | "delete">("");
   const [msg, setMsg] = useState("");
-  // 지금 규칙 기간의 종료 날짜(규칙 버전 기록용, 선택). 화주를 바꾸면 비운다
-  const [validTo, setValidTo] = useState("");
-  useEffect(() => setValidTo(""), [current]);
+  // 지금 규칙 기간의 마지막 날(규칙 버전 기록용, 필수 · 기본 오늘, HS 결정 12/04). 화주를 바꾸면 오늘로
+  const [validTo, setValidTo] = useState(todayIso());
+  useEffect(() => setValidTo(todayIso()), [current]);
   const [dry, setDry] = useState<DryRunOut | null>(null);
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(""); // 등록 완료 문구(다른 화주를 고르면 지움)
@@ -143,9 +158,16 @@ export function ShipperManager({
 
   const save = async () => {
     if (!values) return;
+    if (!validTo) {
+      setMsg(SETTINGS.ruleVersion.endRequired);
+      return;
+    }
     setBusy("save");
     setError(null);
     try {
+      // 확정 안 된 행이 있으면 먼저 묻는다: 기록엔 확인함·승인 행만 들어간다(HS 결정 12/04 (가))
+      const un = await getUnconfirmed(current);
+      if (un.count > 0 && !window.confirm(SETTINGS.ruleVersion.unconfirmedAsk(un.count, un.total))) return;
       const out = await saveShipper(current, editable(values), validTo);
       setSaved(out.settings);
       setValues(out.settings);
@@ -160,7 +182,7 @@ export function ShipperManager({
               : rv.status === "held"
                 ? SETTINGS.ruleVersion.held(rv.message)
                 : SETTINGS.ruleVersion.other(rv.message);
-      if (rv && rv.status !== "unchanged") setValidTo(""); // 기록에 들어갔으면 비움(다음 기간은 새로 적음)
+      if (rv && rv.status !== "unchanged") setValidTo(todayIso()); // 기록에 들어갔으면 다음 기간은 다시 오늘부터
       setMsg([SETTINGS.saved(Boolean(rv && rv.status !== "unchanged")), versionNote].filter(Boolean).join(" "));
       await loadList(current);
     } catch (e) {
@@ -257,6 +279,7 @@ export function ShipperManager({
                   <input
                     type="date"
                     value={validTo}
+                    required
                     onChange={(e) => setValidTo(e.target.value)}
                     disabled={busy !== ""}
                     style={{ padding: 2, borderColor: colors.border }}

@@ -389,7 +389,9 @@ export function FinalEditTable({
   }, []);
   const goItems = () => {
     if (!picked.ids.length) return;
-    router.push(`/judge/items/?rows=${encodeURIComponent(picked.ids.join(","))}`);
+    router.push(
+      `/judge/items/?rows=${encodeURIComponent(picked.ids.join(","))}&decl=${encodeURIComponent(picked.declId)}`,
+    ); // decl: 품목사항 화면이 열리면 그 신고건 구글 시트를 자동으로 만든다(12/04)
   };
   const onPaste = async (e: ClipboardEvent<HTMLTableElement>) => {
     if (!cur || editing) return;

@@ -12,6 +12,7 @@ from fastapi import APIRouter, File, Form, UploadFile
 from pydantic import BaseModel
 from pydantic import Field as PField
 
+from app.a1_history.fill import service as fill_service
 from app.a1_history.rows import service as rows_service
 from app.a2_registry.alerts import service as alerts
 from app.a2_registry.factory_codes.router import router as factory_codes_router
@@ -48,11 +49,23 @@ async def upload_docs(shipper_id: str = Form(...), files: list[UploadFile] = Fil
     return body
 
 
+@router.post("/drive-import")
+def drive_import(shipper_id: str, force: bool = False) -> dict:
+    """드라이브 '현품 사진 및 라벨' 폴더의 수입신고서 JSON·시험성적서 → 등록 → 다시 판단(google-test 전용, 12/04)."""
+    from app.a2_registry.drive_import.service import import_from_drive
+
+    out = import_from_drive(shipper_id, load_known_names(), force)
+    if out.get("ok") and out.get("new"):
+        out["rejudged"] = rows_service.rejudge(shipper_id)
+    return out
+
+
 @router.post("/upload/{upload_id}/commit")
 def commit(upload_id: str, body: CommitIn) -> dict:
     out = upload.commit_upload(upload_id, body.edits)
-    # 등록하면 재질·제조사·실적 판단을 이 데이터로 다시 계산한다(DESIGN 6장)
-    out["rejudged"] = rows_service.rejudge(out["shipper_id"])
+    # 등록하면 재질·제조사·실적 판단을 이 데이터로 다시 계산하고 '서류 등록 필요' 비고도 고친다(DESIGN 6장, AGENTS 4-6).
+    # 지금 규칙 기간 행만, final_value 유지(AGENTS 5-6)
+    out["rejudged"] = fill_service.fill(out["shipper_id"])["judged"]
     up = store.get_upload(upload_id) or {}
     out["drive"] = drive.status()
     if out["drive"]["ok"]:
@@ -88,6 +101,44 @@ def list_records(
     return records.attach_uses(recs, rows)
 
 
+@router.get("/overview")
+def declarations_overview(shipper_id: str) -> list[dict]:
+    """모델별 수입신고서 전부 + 연결된 실적번호(규칙 확인용, google-test 전용 12/04)."""
+    from app.a2_registry.drive_import.service import declarations_overview as overview
+
+    return overview(shipper_id)
+
+
+@router.post("/link-rounds")
+def link_rounds(shipper_id: str, force: bool = False) -> dict:
+    """정밀실적마다 유니패스 차수 조회 → 같은 정밀검사에 같이 신고된 모델 연결(google-test 전용 12/04)."""
+    from app.a2_registry.drive_import.rounds import link_round_models
+
+    return link_round_models(shipper_id, force=force)
+
+
+class ConfirmIn(BaseModel):
+    shipper_id: str
+    model: str
+    record_no: str
+    note: str = ""
+
+
+@router.post("/overview/confirm")
+def confirm_model_record(body: ConfirmIn) -> Record:
+    """담당자가 고른 실적번호를 그 모델에 확정(google-test 전용 12/04). 다음부터 이 모델은 '실적 연결됨'."""
+    from app.a2_registry.drive_import.manual_link import confirm
+
+    return confirm(body.shipper_id, body.model, body.record_no, body.note)
+
+
+@router.delete("/overview/confirm")
+def undo_model_record(shipper_id: str, model: str, record_no: str) -> Record:
+    from app.a2_registry.drive_import.manual_link import undo
+
+    return undo(shipper_id, model, record_no)
+
+
 @router.get("/records/{record_no}")
 def get_record(record_no: str) -> Record:
     return records.get_record(record_no)
@@ -98,7 +149,7 @@ def patch_record(record_no: str, body: RecordPatch) -> Record:
     rec = records.update_record(record_no, body.changes)
     got = store.get_record(record_no)
     if got and got[1]:
-        rows_service.rejudge(got[1])
+        fill_service.fill(got[1])
     return rec
 
 

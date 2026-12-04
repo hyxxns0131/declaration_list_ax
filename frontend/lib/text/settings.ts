@@ -91,9 +91,12 @@ export const SETTINGS = {
       n ? `규칙 버전 ${n}을(를) 기록했습니다.` : "규칙 버전을 기록했습니다.",
     queued: (reason: string) => `보관함: ${reason}`,
     held: (reason: string) => `PC 보관: ${reason}`,
-    endLabel: "지금 규칙 종료 날짜",
+    endLabel: "지금 규칙 마지막 날(필수)",
     endHelp:
-      "규칙이 바뀌는 저장일 때 지금 규칙 기간의 마지막 날로 기록됩니다(선택, 비우면 미정). 기록 뒤에는 고칠 수 없습니다.",
+      "규칙이 바뀌는 저장일 때 지금 규칙 기간의 마지막 날로 기록됩니다(필수, 기본 오늘). 나중에 고치면 원래 기록은 두고 수정 한 줄이 추가됩니다.",
+    endRequired: "지금 규칙의 마지막 날을 적어 주세요(규칙 버전 기록에 필요).",
+    unconfirmedAsk: (n: number, total: number) =>
+      `확정(확인함·승인) 안 된 행이 ${n}개 있습니다(전체 ${total}개).\n규칙 버전 기록에는 확정된 행만 들어가고, 나머지는 개수만 남습니다.\n그래도 저장할까요?`,
     other: (reason: string) => `규칙 버전 기록: ${reason}`,
   },
   leaveConfirm: "저장하지 않은 변경이 있습니다. 화면을 떠날까요?",
@@ -265,6 +268,12 @@ export const SETTINGS = {
         ? `${since}부터 적용 중(설정 저장 시각)`
         : "시작일 미상(버전 기록 전부터 쓰던 규칙)",
     recordedAt: "기록 시각",
+    fixEnd: "마지막 날 고치기",
+    fixEndSave: "수정 줄 추가",
+    fixEndHelp: "원래 기록은 지우지 않고, 고친 날짜를 한 줄 더 추가합니다(가장 최근 수정 값이 마지막 날로 보입니다).",
+    fixEndDone: (d: string) => `마지막 날을 ${d}(으)로 고쳤습니다(수정 줄 추가).`,
+    fixHistory: (orig: string | null, fixes: { valid_to: string | null; created_at: string | null }[]) =>
+      `처음 기록: ${orig ?? "(미입력)"} → ` + fixes.map((f) => `${f.valid_to ?? ""} (${f.created_at ?? ""})`).join(" → "),
     changedTitle: "이 기간이 끝날 때 바뀐 설정",
     changedNone: "바뀐 설정이 없습니다.",
     changeKey: "설정",

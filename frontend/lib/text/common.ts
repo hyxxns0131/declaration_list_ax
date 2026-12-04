@@ -20,7 +20,7 @@ export const T = {
     list: { upload: "서류 올리기·추출", review: "서류 대조·검수", table: "완성된 검역 리스트" },
     judge: { groups: "판단·수정", evidence: "판단 근거", items: "품목사항" },
     itemSheet: { all: "검역이력" },
-    settings: { shippers: "화주 선택·관리", rules: "규칙 설정" },
+    settings: { shippers: "화주 선택·관리", rules: "규칙 설정", versions: "규칙 버전 보기" },
     connections: { all: "전체 연결", ai: "AI 모델" },
   },
   // 작업 화주 (탭 1 기업 설정 첫 화면에서 고름, 모든 탭 공용. HS 요청 11/25)

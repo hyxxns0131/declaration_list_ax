@@ -157,6 +157,8 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 
 원칙: **1 기능 ID = 1 폴더 = 1 담당자.** 폴더별 기능 목록은 [AGENTS.md 4장](AGENTS.md#4장-저장소-구조).
 
+> 팀 변경(HS 12/04): YHS가 팀에서 빠져 2번 영역(`a2_registry/`, 탭 2 서류 등록·만료 알림, `components/registry/`, `lib/api/registry.ts`)은 KHS가 맡는다. 아래 표의 담당도 KHS로 바꿨다(개인 브랜치 YHS는 기록으로만 남김).
+
 | 경로 | 소유 | 다른 사람이 고칠 때 |
 |---|---|---|
 | `backend/app/core/` (schema·llm·masking·unipass·storage 포함) | KHS | PR 설명에 변경 요청 → KHS가 반영 |
@@ -166,9 +168,9 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 | `backend/tests/e2e/` | KHS | 변경 요청 |
 | `backend/app/law_data/`, `a0_reader/`, `a1_history/` | KHS | 소유자 확인 후 PM 수락 |
 | `frontend/components/reader/`, `components/review/`, `lib/api/core·reader·history.ts`, `lib/types/` | KHS | 소유자 확인 후 PM 수락 |
-| `backend/app/a2_registry/` | YHS | 소유자 확인 후 PM 수락 |
+| `backend/app/a2_registry/` | KHS | 소유자 확인 후 PM 수락 |
 | `frontend/app/page.tsx`(홈), `frontend/app/history/`(탭 2), `components/home/`, `lib/nav.ts`, `lib/hooks/` | KHS | 소유자 확인 후 PM 수락 |
-| `frontend/app/registry/`(탭 1), `components/registry/`, `lib/api/registry.ts` | YHS | 소유자 확인 후 PM 수락 |
+| `frontend/app/registry/`(탭 1), `components/registry/`, `lib/api/registry.ts` | KHS | 소유자 확인 후 PM 수락 |
 | `backend/app/a3_judge/`, `backend/templates/item_sheet.xlsx` | LSY | 소유자 확인 후 PM 수락 |
 | `frontend/app/judge/`(탭 3), `components/judge/`, `lib/api/judge.ts` | LSY | 소유자 확인 후 PM 수락 |
 | `backend/app/a4_settings/`, `backend/rules/` | JUJ | 소유자 확인 후 PM 수락 |
@@ -218,7 +220,7 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 
 ## 6. 탭과 부품의 경계
 
-- 홈 + 탭 6개, 탭 하나 = 담당 1명(홈 KHS `/`, 탭 1 JUJ `/settings`, 탭 2 YHS `/registry`, 탭 3 KHS `/history`(메인 화면), 탭 4 LSY `/judge`, 탭 5 LSY `/item-sheet`(HS 요청 11/26), 탭 6 KHS `/connections`). 탭 순서 변경: 로직 점검 반영 11/25.
+- 홈 + 탭 6개, 탭 하나 = 담당 1명(홈 KHS `/`, 탭 1 JUJ `/settings`, 탭 2 KHS `/registry`, 탭 3 KHS `/history`(메인 화면), 탭 4 LSY `/judge`, 탭 5 LSY `/item-sheet`(HS 요청 11/26), 탭 6 KHS `/connections`). 탭 순서 변경: 로직 점검 반영 11/25.
 - 탭 안의 세부 화면은 왼쪽 사이드바 메뉴로 나눈다(탭마다 2~3개, 경로는 `<탭>/<세부>/page.tsx`). 사이드바 목록은 `lib/nav.ts` 한 곳(PM 수정)이고, 세부 화면 page.tsx는 그 탭 담당이 만든다.
 - 탭 페이지(`app/**/page.tsx`)는 **배치와 상태 연결만** 한다. 데이터 가공·판단을 하지 않는다.
 - 탭 페이지 파일은 그 탭 담당만 고친다. 남의 탭에 기능을 넣을 때는 부품을 만들어 props로 넘긴다.
@@ -397,7 +399,7 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 | 조건 | 강도 | 근거 |
 |---|---|---|
 | 같은 모선 (화물관리번호 앞 11자리) | **반드시** | [미팅][PDF] — 앞 11자리 판정은 확인 필요 2 |
-| 같은 해외제조업소 코드 | **반드시** | [미팅][기존 `group_by_maker`] |
+| 같은 해외제조업소 코드 | **반드시** | [미팅][기존 `group_by_maker`] — 코드로 비교, 코드가 없을 때만 이름(HS 결정 12/04) |
 | 같은 재질 | 보통(화주 설정) | [미팅][기존] |
 | 같은 색상 / 같은 내색 | 화주·제품별(설정) | [미팅][제안서 개선 ②] |
 | 신고건당 최대 행 수 | 화주 설정 | [제안서][PDF] B사 5개 |
@@ -431,13 +433,13 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 | 과거 코드 우선 | `prefer_past_factory_code`가 켜진 화주는 회사명이 같고 서류 공장 ≠ 과거 신고 공장이면 과거 신고 코드를 쓴다(A사, 화주 요청 "최대한 실적대로 신고") | [PDF][기존] |
 | 2년 갱신 관리 | A2-5로 만든다(11-8-1). 제안서 2번, HS 결정 11/25로 범위에 다시 넣음 | [제안서] |
 
-### 11-8-1. 해외제조업소 코드 갱신 (A2-5 YHS)
+### 11-8-1. 해외제조업소 코드 갱신 (A2-5 KHS)
 - 유효기간 = 등록(갱신)일 + **2년**. 설정값 `FACTORY_CODE_VALID_YEARS`(기본 2). 근거 법령: 수입식품안전관리 특별법 시행규칙(해외제조업소 등록 유효기간) — **최신본 확인 필요**.
 - 만료 **3개월·1개월 전** 알림(실적 만료 알림과 같은 메일·`alerts_sent` 기록 방식, 종류 `factory_code`). 같은 코드·같은 단계는 1회만.
 - 등록(갱신)일을 모르면 만료일을 추측하지 않고 상태 "확인 필요"로 둔다.
 - 만료된 코드는 지우지 않고 상태 "만료"로 남긴다.
 
-### 11-8. 실적 고르기·유효기간·만료 (A3-2 LSY, A2-2·A2-3 YHS)
+### 11-8. 실적 고르기·유효기간·만료 (A3-2 LSY, A2-2·A2-3 KHS)
 **고르기** [PDF][기존 `choose_approval`]
 - 쓸 수 있는 실적: **같은 공장(업소코드) + 같은 품명 + 제품 재질을 모두 포함 + 유효**.
 - 그중 **재질을 가장 많이 포함하는(가장 포괄적인) 실적**, 같으면 최신. 만료되면 다음 실적.
@@ -480,7 +482,7 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 - 신청서의 다른 칸(공통사항, 한글표시사항 7개 항목, 현품사진 첨부)은 범위 밖이다. 필수 칸 범위는 확인 필요 5.
 
 ### 11-11. 화주별 특이 규칙
-화주별 차이는 코드가 아니라 `backend/rules/shippers/<id>.json`의 스위치로만 둔다. 키 이름은 기존 도구 `CompanyRules` 필드 이름을 그대로 쓰고, 기존에 없는 키는 (제안)이다. 화면 묶음은 [DESIGN.md 7장](DESIGN.md#7-화주-설정-첨부-화면-2).
+화주별 차이는 코드가 아니라 `backend/rules/shippers/<id>.json`의 스위치로만 둔다. 키 이름은 기존 도구 `CompanyRules` 필드 이름을 그대로 쓰고, 기존에 없는 키는 (제안)이다. A3가 쓰는 키(`prefer_past_factory_code` `spare_same_as_model` `group_by_maker` `group_by_color` `one_record_per_declaration` `same_record_same_spec`)는 `core/schema/shipper.py`에 기본값과 함께 정식으로 적었다(LSY 요청, KHS 12/04). 화면 묶음은 [DESIGN.md 7장](DESIGN.md#7-화주-설정-첨부-화면-2).
 
 | 화면 묶음 | 키 | 뜻 | 기본 | A사(가전) | B사(주방용품) |
 |---|---|---|---|---|---|
@@ -496,9 +498,9 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 | 신고 묶음 | `group_by_maker` | 제조사가 같아야 같은 신고 | true (끌 수 없음) | true | true |
 | 신고 묶음 | `group_by_material` (제안) | 재질이 같아야 같은 신고 | true | true | true |
 | 신고 묶음 | `group_by_color` | 색상이 같아야 같은 신고 | false | false | true |
-| 신고 묶음 | `color_basis` (제안) | 색상 기준(내색/외색) | — | — | 내색 |
+| 신고 묶음 | `color_basis` (제안, 신규 설정 — 기존 도구에 없음, 제안서 개선 ②) | 색상 기준(내색/외색) | — | — | 내색 |
 | 신고 묶음 | `one_record_per_declaration` | 한 신고에 실적 1개(끄면 여러 개 허용) | true | true | false |
-| 신고 묶음 | `max_rows_per_declaration` (제안) | 신고당 최대 행 수 | 없음 | 없음 | 5 |
+| 신고 묶음 | `max_rows_per_declaration` (제안, 신규 설정 — 기존 도구에 없음, 제안서 개선 ②) | 신고당 최대 행 수 | 없음 | 없음 | 5 (HS 결정 12/04: 5로 두고 SAMC 줌 피드백에서 확정) |
 | 신고 묶음 | `sort_by` (제안) | 신고건 안 정렬 기준(품목군 등) | 서류 순서 | 확인 필요 | 확인 필요 |
 | 제조사 코드 | `prefer_past_factory_code` | 서류 주소와 달라도 과거 신고 코드 우선 | false | true (화주 요청 예외) | false (서류·실적 기준) |
 

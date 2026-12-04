@@ -20,7 +20,12 @@ def row_since(row: HistoryRow) -> str:
 
 
 def current_since(shipper_id: str) -> str | None:
-    """지금 규칙 기간. JUJ engine.current_rules_since가 있으면 그 값, 없으면 None(기간 구분 안 함)."""
+    """지금 규칙 기간. JUJ engine.current_rules_since가 있으면 그 값, 없으면 None(기간 구분 안 함).
+
+    행 칸 HistoryRow.rule_since(KHS)가 아직 없으면 None — 행마다 기간을 모르는데 규칙만 바뀌었다고
+    모든 행을 '이전 기간'으로 보면 새로 올린 행도 묶이지 않는다(12/04 dev 합칠 때 확인)."""
+    if "rule_since" not in HistoryRow.model_fields:
+        return None
     try:
         from app.a4_settings.engine import service as engine
 

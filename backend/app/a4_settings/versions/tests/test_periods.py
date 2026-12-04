@@ -164,7 +164,7 @@ def test_new_rows_follow_new_rules(rules):
     assert decl_of["n1"] and decl_of["n2"] and decl_of["n1"] != decl_of["n2"]  # 최대 1행 규칙 적용
 
 
-# --- KHS·LSY 경로: 묶음은 반영됨(LSY #45 + KHS rule_since 12/04). 재판단(rejudge)은 아직 KHS 변경 요청 ---
+# --- KHS·LSY 경로: 묶음(LSY #45 + KHS rule_since 12/04)과 재판단(KHS rejudge 12/04) 모두 반영 ---
 def test_regroup_after_change_keeps_old_declarations(rules):
     work_db.save_rows([_row("r1", "M-1"), _row("r2", "M-2"), _row("r3", "M-3")])
     _group_now()
@@ -187,10 +187,6 @@ def test_rows_of_different_periods_not_in_one_declaration(rules):
     assert d["new1"] and d["old1"] != d["new1"]  # 새 행은 묶이되, 이전 기간 행과는 따로
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a1_history/rows/service.rejudge(KHS)가 규칙 기간을 모르고 과거 행을 다시 판단한다(재질·상태 등이 바뀜)",
-)
 def test_rejudge_after_change_keeps_old_rows(rules):
     from app.a1_history.rows import service as rows_service
 

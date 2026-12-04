@@ -42,6 +42,17 @@ export const saveShipper = (
     body: JSON.stringify({ settings, valid_to: validTo || null }),
   });
 
+/** 저장 전 경고(HS 결정 12/04 (가)): 확정(확인함·승인) 안 된 행 수 — 규칙 버전 기록엔 개수만 남는다 */
+export const getUnconfirmed = (id: string) =>
+  api<{ count: number; total: number }>(`/settings/shippers/${encodeURIComponent(id)}/unconfirmed`);
+
+/** 과거 버전 마지막 날 고치기: 원래 줄은 그대로 두고 수정 한 줄 추가(HS 결정 12/04) */
+export const fixRuleVersionEnd = (id: string, versionId: number, validTo: string) =>
+  api<{ ok: boolean; valid_to?: string; reason?: string; unchanged?: boolean }>(
+    `/settings/shippers/${encodeURIComponent(id)}/rule-versions/${encodeURIComponent(String(versionId))}/valid-to`,
+    { method: "POST", body: JSON.stringify({ valid_to: validTo }) },
+  );
+
 /** 신규 화주 미리 검사 결과(형식·중복). 서버는 통관고유부호를 되돌려주지 않는다. A4-1 개편 11/26 */
 export interface NewShipperField {
   ok: boolean;
@@ -141,7 +152,9 @@ export interface RuleVersionItem {
   version_no: number;
   name: string;
   valid_from: string;
-  valid_to: string | null;
+  valid_to: string | null; // 마지막 날: 수정 줄이 있으면 가장 최근 수정 값(HS 결정 12/04)
+  valid_to_original?: string | null;
+  valid_to_fixes?: { valid_to: string | null; created_at: string | null }[];
   changed: RuleChange[];
   created_at: string;
 }

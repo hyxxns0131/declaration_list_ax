@@ -22,10 +22,36 @@ from app.core.storage import work_db, work_db_more
 SNAPSHOT_VERSION = 1  # 묶음 모양이 바뀌면 올린다
 
 
+def is_final(row: HistoryRow) -> bool:
+    """규칙 버전 기록에 넣는 행: 확인함 또는 승인(승인번호 있음). HS 결정 12/04 (가)."""
+    return row.confirmed or row.locked
+
+
+def unconfirmed(shipper_id: str) -> dict:
+    """설정 저장 전 경고용: {count: 확정 안 된 행 수, total: 전체 행 수}. 저장은 하지 않는다."""
+    rows = work_db.list_rows(shipper_id)
+    return {"count": sum(1 for r in rows if not is_final(r)), "total": len(rows)}
+
+
 def build_snapshot(
-    shipper_id: str, rows: list[HistoryRow], decls: list[Declaration], at: str
+    shipper_id: str,
+    rows: list[HistoryRow],
+    decls: list[Declaration],
+    at: str,
+    only_final: bool = False,
 ) -> dict:
-    """결과물 묶음(순수 함수). rows = 화주의 검역이력 행(표 순서), decls = 신고건(화면 순서)."""
+    """결과물 묶음(순수 함수). rows = 화주의 검역이력 행(표 순서), decls = 신고건(화면 순서).
+    only_final=True(규칙 버전 기록, HS 결정 12/04 (가)): 확인함·승인 행만 넣고 나머지는 개수(counts.unconfirmed)만."""
+    skipped = 0
+    if only_final:
+        skipped = sum(1 for r in rows if not is_final(r))
+        rows = [r for r in rows if is_final(r)]
+        keep = {r.row_id for r in rows}
+        decls = [
+            d.model_copy(update={"row_ids": [i for i in d.row_ids if i in keep]})
+            for d in decls
+            if any(i in keep for i in d.row_ids)
+        ]
     history = build_values(shipper_id, rows, [d.row_ids for d in decls], at)
     by_id = {r.row_id: r for r in rows}
     order = {r.row_id: i for i, r in enumerate(rows)}
@@ -45,14 +71,20 @@ def build_snapshot(
         "shipper": shipper_label(shipper_id),  # 표시 가명(새 화주도 'C사' 등, 12/03 JUJ 요청)
         "shipper_id": shipper_id,  # 내부 화주 id(가명과 구분)
         "at": at,
-        "counts": {"rows": len(rows), "declarations": len(decls)},
+        "counts": {
+            "rows": len(rows),
+            "declarations": len(decls),
+            **({"unconfirmed": skipped, "only_final": True} if only_final else {}),
+        },
         "history": {"columns": history[1], "rows": alias_values(history[2:])},
         "item_sheet": {"columns": list(FORM_HEADERS), "declarations": items},
     }
 
 
-def snapshot(shipper_id: str) -> dict:
-    """지금 로컬 DB의 결과물 묶음. 저장은 하지 않는다."""
+def snapshot(shipper_id: str, only_final: bool = False) -> dict:
+    """지금 로컬 DB의 결과물 묶음. 저장은 하지 않는다.
+    only_final=True = 규칙 버전 기록용(확인함·승인 행만, HS 결정 12/04 (가)). 기본은 지금 보기용(전체)."""
     rows = work_db.list_rows(shipper_id)
     decls = work_db_more.list_declarations(shipper_id)
-    return build_snapshot(shipper_id, rows, decls, datetime.now().strftime("%Y-%m-%d %H:%M"))
+    at = datetime.now().strftime("%Y-%m-%d %H:%M")
+    return build_snapshot(shipper_id, rows, decls, at, only_final=only_final)

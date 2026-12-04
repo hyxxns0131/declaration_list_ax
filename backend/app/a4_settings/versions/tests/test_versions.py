@@ -89,6 +89,7 @@ def _row(rid: str, final_bl: str | None = None) -> HistoryRow:
     r.set_ai("제조사", f"{FAKE_REAL_NAME} (TESTCODE1)")
     if final_bl:
         r.cells["B/L Number"].final_value = final_bl
+    r.confirmed = True  # 버전 기록엔 확인함 행만 들어간다(HS 결정 12/04 (가))
     return r
 
 

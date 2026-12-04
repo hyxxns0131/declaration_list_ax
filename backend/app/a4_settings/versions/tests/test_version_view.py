@@ -81,6 +81,10 @@ def supa(monkeypatch):
         if state["fail"]:
             raise httpx.ConnectError("offline")
         rows = state["rows"]
+        if (params or {}).get(
+            "kind"
+        ) == "eq.end_fix":  # 마지막 날 수정 줄(12/04) — 이 가짜 표에는 없음
+            return httpx.Response(200, json=[], request=httpx.Request("GET", url))
         if "id" in (params or {}):
             vid = int(params["id"].split(".")[1])
             return httpx.Response(
@@ -88,7 +92,7 @@ def supa(monkeypatch):
             )
         shipper = params["shipper"].split(".", 1)[1]
         body = [
-            {k: r[k] for k in rule_versions.LIST_FIELDS.split(",")}
+            {k: r.get(k) for k in rule_versions.LIST_FIELDS.split(",")}
             for r in rows
             if r["shipper"] == shipper
         ]

@@ -39,9 +39,10 @@ export interface GoogleSheetOut {
 export const createItemGoogleSheet = (
   shipperId: string,
   declarationId: string,
+  rowIds: string[] = [],
 ) =>
   api<GoogleSheetOut>(
-    `/judge/item-sheet/google?shipper_id=${encodeURIComponent(shipperId)}&declaration_id=${encodeURIComponent(declarationId)}`,
+    `/judge/item-sheet/google?shipper_id=${encodeURIComponent(shipperId)}&declaration_id=${encodeURIComponent(declarationId)}${rowIds.length ? `&row_ids=${encodeURIComponent(rowIds.join(","))}` : ""}`,
     { method: "POST" },
   );
 
@@ -223,3 +224,24 @@ export const forgetLabelTerm = (shipperId: string, term: string) =>
 
 /** 공식 재질 코드명 목록(라벨 표기를 담당자가 직접 고를 때, 12/01) */
 export const getMaterialNames = () => api<string[]>(`/judge/material-names`);
+
+// 수입신고서 연결(12/04): 이름으로 못 찾은 행을 담당자가 탭 2 신고서와 한 번 연결 → 모델(품목코드)별로 기억
+export type ProductChoice = {
+  key: string;
+  name_en: string;
+  name_ko: string;
+  materials: string[];
+  maker: string;
+  maker_code: string;
+  receipt_no: string;
+  receipt_date: string;
+};
+export const getProductChoices = (shipperId: string) =>
+  api<{ products: ProductChoice[]; links: Record<string, string> }>(
+    `/judge/products${qs({ shipper_id: shipperId })}`,
+  );
+export const linkProduct = (rowId: string, key: string) =>
+  api<{ ok: boolean }>(`/judge/${encodeURIComponent(rowId)}/product-link`, {
+    method: "POST",
+    body: JSON.stringify({ key }),
+  });

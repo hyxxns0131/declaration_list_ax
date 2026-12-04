@@ -37,6 +37,16 @@ def test_title_format():
     from datetime import date
 
     assert google_sheet.sheet_title("A", 1, date(2026, 11, 28)) == "품목사항_A사_신고건1_20261128"
+    assert (
+        google_sheet.sheet_title(
+            "A", 3, date(2026, 12, 4), vessel="26TESTCARGO", factory="CN900000009"
+        )
+        == "품목사항_A사_신고건3_26TESTCARGO_CN900000009_20261204"
+    )
+    assert (
+        google_sheet.sheet_title("A", 3, date(2026, 12, 4), vessel="모선명:GOOD SHIP", factory="")
+        == "품목사항_A사_신고건3_GOOD_SHIP_20261204"
+    )
 
 
 def test_creates_sheet_in_folder_with_rows(client, fake_google):  # noqa: F811
@@ -90,3 +100,23 @@ def test_folder_falls_back_to_write_drive(monkeypatch):
         assert google_sheet.folder_id() == ""
     finally:
         get_settings.cache_clear()
+
+
+def test_only_picked_rows_go_to_sheet(client, fake_google):  # noqa: F811
+    """검역이력에서 체크한 행만 시트에(12/04 [품목사항으로 ▶] 자동 시트). 다른 신고건 행이면 만들지 않음."""
+    decls = _upload_a(client)
+    ok = client.post("/api/judge/item-sheet/bulk", json={"shipper_id": "A"}).json()["included"]
+    ok_ids = {d["declaration_id"] for d in ok}
+    d = next(x for x in decls if x["declaration_id"] in ok_ids)
+    one = d["row_ids"][0]
+    out = client.post(
+        "/api/judge/item-sheet/google",
+        params={"shipper_id": "A", "declaration_id": d["declaration_id"], "row_ids": one},
+    ).json()
+    assert out["ok"] and out["rows"] == 1, out
+    assert len(fake_google[-1][2]["json"]["values"]) == 2  # 머리글 + 고른 1행
+    bad = client.post(
+        "/api/judge/item-sheet/google",
+        params={"shipper_id": "A", "declaration_id": d["declaration_id"], "row_ids": "nope"},
+    ).json()
+    assert not bad["ok"] and "고른 행" in bad["reason"]

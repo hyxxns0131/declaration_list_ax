@@ -54,5 +54,71 @@ export const patchFactory = (code: string, registeredOn: string | null) =>
     body: JSON.stringify({ registered_on: registeredOn }),
   });
 
+/** 등록일 빈 해외제조업소 코드를 수입식품정보마루에서 채우기(google-test 전용, 12/04) */
+export const refreshFactories = () =>
+  api<{ filled: string[]; failed: string[] }>(`/registry/factories/refresh`, { method: "POST" });
+
 export const sendAlerts = (shipperId: string) =>
   api<SendOut>(`/registry/alerts/send${qs({ shipper_id: shipperId })}`, { method: "POST" });
+
+/** 드라이브 '현품 사진 및 라벨' 폴더에서 수입신고서·시험성적서 가져와 등록(google-test 전용, 12/04) */
+export interface DriveImportOut {
+  ok: boolean;
+  reason?: string;
+  found?: number;
+  new?: number;
+  products?: number;
+  records?: string[];
+  skipped?: string[];
+  doc_only?: number; // 서류검사 신고(새 실적 아님)
+  record_dirs?: string[]; // 찾은 '정밀 실적' 폴더 번호
+  sheet_records?: string[]; // 검역 이력 공유본에서 가져온 실적번호
+  sheet_msg?: string;
+  filled?: string[]; // 빈 제조업소·재질을 같은 모델 수입신고서로 채운 실적
+  need_record?: string[]; // 서류 신고만 있고 실적번호를 못 찾은 모델
+}
+export const driveImportRegistry = (shipperId: string, force = false) =>
+  api<DriveImportOut>(`/registry/drive-import?shipper_id=${encodeURIComponent(shipperId)}${force ? "&force=true" : ""}`, {
+    method: "POST",
+  });
+
+/** 모델별 수입신고서 전부 + 연결된 실적번호(규칙 확인용, google-test 전용 12/04) */
+export type DeclRow = {
+  model: string;
+  receipt_no: string;
+  receipt_date: string;
+  accepted_date: string;
+  inspection_type: string;
+  maker_code: string;
+  materials: string[];
+  record_nos: string[];
+  sheet_value?: string; // 검역 이력 공유본 V열 원래 글자(확인용)
+  other_receipts?: string[]; // 같은 모델의 다른 접수번호(최신 1줄만 보임)
+  guess?: string; // 확인 필요 모델의 규칙 추측 실적 '번호 (승인일)' — 연결 안 함, 보기만
+  guess_note?: string;
+  status: "실적" | "실적 연결됨" | "확인 필요";
+};
+export const getOverview = (shipperId: string) =>
+  api<DeclRow[]>(`/registry/overview${qs({ shipper_id: shipperId })}`);
+
+// google-test 전용(12/04): 유니패스 차수로 같이 신고된 모델 연결, 담당자 모델↔실적 확정
+export type LinkRoundsOut = {
+  ok: boolean;
+  reason: string;
+  checked: number;
+  added: Record<string, string[]>;
+  failed: string[];
+};
+export const linkRounds = (shipperId: string, force = false) =>
+  api<LinkRoundsOut>(`/registry/link-rounds${qs({ shipper_id: shipperId, ...(force ? { force: "true" } : {}) })}`, {
+    method: "POST",
+  });
+export const confirmModelRecord = (shipperId: string, model: string, recordNo: string) =>
+  api<PreciseRecord>(`/registry/overview/confirm`, {
+    method: "POST",
+    body: JSON.stringify({ shipper_id: shipperId, model, record_no: recordNo }),
+  });
+export const undoModelRecord = (shipperId: string, model: string, recordNo: string) =>
+  api<PreciseRecord>(`/registry/overview/confirm${qs({ shipper_id: shipperId, model, record_no: recordNo })}`, {
+    method: "DELETE",
+  });

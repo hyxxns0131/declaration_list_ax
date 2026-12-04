@@ -14,7 +14,9 @@ import re
 import uuid
 from pathlib import Path
 
-from app.a2_registry.products.service import latest_for_model, save_product
+from pydantic import ValidationError
+
+from app.a2_registry.products.service import latest_for_model, products_for, save_product
 from app.a2_registry.records import service as records
 from app.a2_registry.upload.models import Candidate, ImportDecl, TestReport
 from app.a3_judge.history_lookup.model_key import model_from_name, product_base
@@ -59,11 +61,21 @@ def read_file(
             raw = json.loads(path.read_text(encoding="utf-8"))
         except (ValueError, UnicodeDecodeError):
             return kind or "수입신고서", None, "none", [W_READ_FAIL]
+        if not isinstance(raw, dict):
+            return kind or "수입신고서", None, "none", [W_READ_FAIL]
         kind = raw.get("kind") or kind or ("시험성적서" if "samples" in raw else "수입신고서")
-        data = raw.get("data", raw) if isinstance(raw, dict) else {}
-        if kind == "시험성적서":
-            return kind, TestReport.model_validate(data), "json", warnings
-        return "수입신고서", ImportDecl.model_validate(data), "json", warnings
+        data = raw.get("data", raw)
+        if not isinstance(data, dict):
+            return kind, None, "none", [W_READ_FAIL]
+        try:
+            if kind == "시험성적서":
+                # 판독 때 남긴 경고(예: '재질 대신 검체 번호로 적힌 비고')는 화면에 그대로 보여 준다
+                warnings += [str(w) for w in (data.get("warnings") or []) if w]
+                return kind, TestReport.model_validate(data), "json", warnings
+            return "수입신고서", ImportDecl.model_validate(data), "json", warnings
+        except ValidationError:
+            # 한 파일 형식이 달라도 나머지 파일 등록은 계속한다(12/04)
+            return kind, None, "none", [W_READ_FAIL]
     if path.suffix.lower() != ".pdf":
         return kind or "수입신고서", None, "none", [f"지원하지 않는 파일 형식: {path.suffix}"]
     try:
@@ -148,8 +160,17 @@ def make_candidate(
                     c.warnings.append(f"이전 신고({prev.get('receipt_no')})와 {label}이(가) 다름")
     else:
         c.receipt_no = data.receipt_no
-        c.sample_parts = data.samples
-        mats = [s.material for s in data.samples if s.material]
+        c.sample_parts = dedupe_samples(data.samples)
+        # '검체(1)'은 검체 번호지 재질이 아니다 → 재질에서 빼고 비고로 옮긴다(LSY 12/04). 재질은 수입신고서 기준
+        for s in c.sample_parts:
+            if is_sample_no(s.material):
+                s.remark = s.remark or s.material.strip()
+                s.material = ""
+        mats = [s.material for s in c.sample_parts if s.material]
+        if not mats:
+            c.warnings.append(
+                "시험성적서에 재질이 없음(검체 번호만) - 같은 접수번호 수입신고서 재질로 확인 필요"
+            )
         c.materials, c.material_codes, w = _norm_mat(mats, known_materials)
         c.warnings += w
         c.approved_on = _date(data.approval_date)
@@ -171,6 +192,51 @@ def make_candidate(
     return c
 
 
+SAMPLE_NO_RE = re.compile(r"검체\s*\(?\s*\d+\s*\)?")
+
+
+def is_sample_no(material: str) -> bool:
+    """재질 칸에 '검체(1)'·'검체(2) 흰색'·'검체' 등 검체 표기가 있으면 재질이 아니다(LSY 12/04)."""
+    return "검체" in (material or "")
+
+
+def _color_base(color: str) -> str:
+    """'흰색(WHITE)' → '흰색'. 괄호 안 영문 표기만 다른 색은 같은 색으로 본다(12/04)."""
+    return re.sub(r"\(.*?\)", "", color or "").replace(" ", "")
+
+
+def dedupe_samples(samples: list) -> list:
+    """같은 검체가 두 줄(색상 있는 줄 + 빈 줄, 비고 '검체(1) / 색' · '검체(1)')로 나오면 빈 줄을 뺀다(12/04).
+    재질·부위가 같고 색이 '흰색(WHITE)'·'흰색'처럼 표기만 다르면 긴 표기 1줄만 남긴다."""
+    by_key: dict[tuple[str, str, str], object] = {}
+    for s in samples:
+        key = (s.material, s.part, _color_base(s.color))
+        if not key[2]:
+            by_key[(s.material, s.part, f"#{id(s)}")] = s
+            continue
+        old = by_key.get(key)
+        if old is None or len(s.color) > len(old.color):  # type: ignore[attr-defined]
+            by_key[key] = s
+    samples = [s for s in samples if s in by_key.values()]
+    out = []
+    for s in samples:
+        dup = (
+            not s.color
+            and not s.part
+            and any(
+                o is not s
+                and o.material == s.material
+                and (o.color or o.part)
+                and s.remark
+                and o.remark.startswith(s.remark)
+                for o in samples
+            )
+        )
+        if not dup:
+            out.append(s)
+    return out
+
+
 def save_original(shipper_id: str, data: bytes, filename: str) -> tuple[str, Path]:
     doc_id = uuid.uuid4().hex[:12]
     folder = get_settings().data_path / "registry" / shipper_id
@@ -181,14 +247,20 @@ def save_original(shipper_id: str, data: bytes, filename: str) -> tuple[str, Pat
     return doc_id, path
 
 
-def create_upload(shipper_id: str, files: list[tuple[str, bytes]], known: set[str]) -> dict:
+def create_upload(
+    shipper_id: str,
+    files: list[tuple[str, bytes]],
+    known: set[str],
+    folders: list[str] | None = None,
+) -> dict:
     cands: list[Candidate] = []
-    for filename, data in files:
+    for i, (filename, data) in enumerate(files):
         doc_id, path = save_original(shipper_id, data, filename)
         kind, parsed, parser, warns = read_file(path, filename)
-        cands.append(
-            make_candidate(shipper_id, kind, parsed, filename, doc_id, parser, warns, known)
-        )
+        c = make_candidate(shipper_id, kind, parsed, filename, doc_id, parser, warns, known)
+        c.folder = folders[i] if folders and i < len(folders) else ""
+        cands.append(c)
+    fill_missing_receipt_no(cands)
     upload_id = uuid.uuid4().hex[:12]
     body = {
         "upload_id": upload_id,
@@ -199,8 +271,42 @@ def create_upload(shipper_id: str, files: list[tuple[str, bytes]], known: set[st
     return body
 
 
-def _merge_record(rec: Record | None, c: Candidate) -> Record:
+def fill_missing_receipt_no(cands: list[Candidate]) -> None:
+    """접수번호가 빈 시험성적서: ① 파일 이름의 12자리 → ② 같은 폴더 정밀 수입신고서 번호가 1개면 그 번호.
+    채운 값은 '확인 필요'로 표시한다(12/04). 여러 개면 비워 두고 이유를 남긴다."""
+    for c in cands:
+        if c.kind != "시험성적서" or c.receipt_no:
+            continue
+        m = re.search(r"(?<!\d)(\d{12})(?!\d)", c.filename)
+        if m:
+            c.receipt_no = m.group(1)
+            c.warnings.insert(0, "접수번호: 파일 이름에서 가져옴 - 확인 필요")
+        elif c.folder:
+            decls = [
+                d for d in cands if d.kind == "수입신고서" and d.folder == c.folder and d.receipt_no
+            ]
+            nos = sorted({d.receipt_no for d in decls if d.inspection_type == "정밀"}) or sorted(
+                {d.receipt_no for d in decls}
+            )
+            if len(nos) == 1:
+                c.receipt_no = nos[0]
+                c.warnings.insert(0, "접수번호: 같은 폴더 수입신고서 번호 사용 - 확인 필요")
+            elif nos:
+                c.warnings.insert(
+                    0, f"접수번호 없음 - 같은 폴더 수입신고서 번호가 여러 개({', '.join(nos)})"
+                )
+        if not c.receipt_no and not any(w.startswith("접수번호") for w in c.warnings):
+            c.warnings.insert(0, "접수번호 없음 - 파일 이름이나 폴더에서도 찾지 못함")
+        c.status["receipt_no"] = "need_check"
+
+
+def _merge_record(
+    rec: Record | None, c: Candidate, decl_materials: list[str] | None = None
+) -> Record:
     rec = rec or Record(record_no=c.receipt_no)
+    decl_materials = decl_materials or []
+    # 예전 가져오기에서 재질로 잘못 들어간 '검체(1)'은 지운다(12/04)
+    rec.materials = [m for m in rec.materials if not is_sample_no(m)]
     ev = Evidence(
         source="IMPORT_DECL" if c.kind == "수입신고서" else "TEST_REPORT",
         ref=c.doc_id or c.receipt_no,
@@ -211,13 +317,22 @@ def _merge_record(rec: Record | None, c: Candidate) -> Record:
     rec.factory_address = rec.factory_address or c.maker_address
     if c.kind == "시험성적서":
         rec.sample_parts = [
-            SamplePart(material=s.material, part=s.part, color=s.color) for s in c.sample_parts
+            SamplePart(
+                material="" if is_sample_no(s.material) else s.material, part=s.part, color=s.color
+            )
+            for s in c.sample_parts
         ]
-        rec.materials = rec.materials or c.materials
+        # 실적 재질은 같은 접수번호 수입신고서 재질을 우선한다. 성적서 검체는 '검체(1)'처럼 부실할 때가 있다(LSY 12/04)
+        if not any(e.source == "IMPORT_DECL" for e in rec.evidence):
+            rec.materials = decl_materials or rec.materials or c.materials
         rec.approved_on = c.approved_on or rec.approved_on
         rec.applied_on = c.applied_on or rec.applied_on
     else:
-        rec.materials = sorted(set(rec.materials) | set(c.materials))
+        only_report = rec.evidence and all(e.source == "TEST_REPORT" for e in rec.evidence)
+        base_mats = (
+            [] if only_report else rec.materials
+        )  # 성적서에서만 온 재질은 수입신고서 재질로 바꾼다
+        rec.materials = sorted(set(base_mats) | set(c.materials))
         rec.approved_on = rec.approved_on or c.approved_on or None
         rec.applied_on = rec.applied_on or c.applied_on or None
     if c.model and c.model not in rec.products:
@@ -227,8 +342,16 @@ def _merge_record(rec: Record | None, c: Candidate) -> Record:
         rec.product_names.append(base)
     if all(e.ref != ev.ref for e in rec.evidence):
         rec.evidence.append(ev)
+    memos = []
+    if rec.materials and all(e.source == "TEST_REPORT" for e in rec.evidence):
+        # 수입신고서가 없어 성적서 재질을 임시로 씀(LSY 12/04 결정)
+        memos.append("재질 확인 필요(시험성적서 재질 임시 사용 - 같은 접수번호 수입신고서 없음)")
     if not rec.approved_on:
-        rec.memo = "승인일 확인 필요(유니패스 검사검역내역 조회)"
+        memos.append("승인일 확인 필요(유니패스 검사검역내역 조회)")
+    if memos:
+        rec.memo = " / ".join(memos)
+    elif rec.memo.startswith(("재질 확인 필요", "승인일 확인 필요")):
+        rec.memo = ""
     return rec
 
 
@@ -239,13 +362,18 @@ def commit_upload(upload_id: str, edits: list[dict]) -> dict:
         raise AppError("not_found", "등록 후보가 없습니다. 다시 올려 주세요.", 404)
     shipper_id = body["shipper_id"]
     by_id = {e.get("cand_id"): e for e in edits}
-    saved_products, saved_records, skipped = 0, [], []
-    for raw in body["candidates"]:
-        c = Candidate.model_validate({**raw, **by_id.get(raw["cand_id"], {})})
+    saved_products, saved_records, skipped, doc_only = 0, [], [], 0
+    cands = [
+        Candidate.model_validate({**raw, **by_id.get(raw["cand_id"], {})})
+        for raw in body["candidates"]
+    ]
+    cands.sort(key=lambda c: c.kind != "수입신고서")  # 수입신고서 먼저 → 실적 재질의 기준
+    decl_mats = {c.receipt_no: c.materials for c in cands if c.kind == "수입신고서" and c.materials}
+    for c in cands:
         if by_id.get(c.cand_id, {}).get("skip"):
             continue
         if not c.receipt_no:
-            skipped.append(f"{c.filename}: 접수번호 없음")
+            skipped.append(f"{c.filename}: " + (c.warnings[0] if c.warnings else "접수번호 없음"))
             continue
         if c.kind == "수입신고서":
             save_product(
@@ -268,9 +396,16 @@ def commit_upload(upload_id: str, edits: list[dict]) -> dict:
             )
             saved_products += 1
             if c.inspection_type != "정밀":
+                doc_only += 1  # 서류검사 신고: 이미 있는 실적을 빌려 쓴 건이라 새 실적이 아니다
                 continue
         got = store.get_record(c.receipt_no)
-        rec = _merge_record(got[0] if got else None, c)
+        mats = decl_mats.get(c.receipt_no) or [
+            m
+            for p in products_for(shipper_id)
+            if p.get("receipt_no") == c.receipt_no
+            for m in p.get("materials", [])
+        ]
+        rec = _merge_record(got[0] if got else None, c, mats)
         records.save(rec, shipper_id)
         saved_records.append(rec.record_no)
     return {
@@ -278,4 +413,5 @@ def commit_upload(upload_id: str, edits: list[dict]) -> dict:
         "products": saved_products,
         "records": saved_records,
         "skipped": skipped,
+        "doc_only": doc_only,
     }

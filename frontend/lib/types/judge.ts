@@ -40,6 +40,10 @@ export interface JudgeDetail {
   };
   record?: { candidates: RecordCandidate[]; basis_date?: string; factory?: { code: string; basis: string } };
   past_row_id?: string | null;
+  /** 📎 자료 확인: 수입신고서·라벨 재질 나란히 + 다른 점(12/04 LSY) */
+  source_review?: string[];
+  /** 제조사 미확정일 때 공장별 실적 결론(12/04 LSY) */
+  factory_cases?: string[];
 }
 
 export interface ItemSheetPreview {

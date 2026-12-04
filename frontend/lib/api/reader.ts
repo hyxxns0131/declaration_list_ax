@@ -42,7 +42,7 @@ export const scanInbox = (shipperId: string) =>
 
 /** B/L 번호를 못 읽은 선적 건에 번호 직접 입력 (HS 요청 11/27) */
 export const setShipmentBl = (shipperId: string, folderIds: string[], blNo: string) =>
-  api<{ bl_no: string; created: string[]; updated: string[] }>("/reader/shipments/bl", {
+  api<{ bl_no: string; created: string[]; updated: string[]; held?: string }>("/reader/shipments/bl", {
     method: "PUT",
     body: JSON.stringify({ shipper_id: shipperId, folder_ids: folderIds, bl_no: blNo }),
   });
@@ -56,7 +56,8 @@ export const deleteShipment = (shipperId: string, folderIds: string[]) =>
 
 /** 선적 건 다시 읽기: 올려 둔 원본을 지금 판독 규칙으로 다시 읽는다 */
 export const rereadShipment = (shipperId: string, folderIds: string[]) =>
-  api<{ bl_no: string; documents: number; created: string[]; updated: string[] }>("/reader/shipments/reread", {
+  // held: 이전 규칙 기간 행이 있어 행을 다시 만들지 않았을 때 그 안내(AGENTS 5-6)
+  api<{ bl_no: string; documents: number; created: string[]; updated: string[]; held?: string }>("/reader/shipments/reread", {
     method: "POST",
     body: JSON.stringify({ shipper_id: shipperId, folder_ids: folderIds }),
   });

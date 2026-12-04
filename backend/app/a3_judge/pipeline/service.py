@@ -12,6 +12,7 @@ from app.a3_judge.material.codes import load_aliases, load_known_names
 from app.a3_judge.pipeline.context import JudgeContext
 from app.a3_judge.pipeline.judge_batch import judge_rows as _judge_rows
 from app.a3_judge.pipeline.judge_row import judge_row_detail
+from app.a3_judge.product_link.service import load_links
 from app.a4_settings.engine.service import get_rules
 from app.core.config import get_settings
 from app.core.schema.document import ParsedDocument
@@ -31,7 +32,8 @@ def build_context(
     s = get_settings()
     latest: dict[str, dict] = {}
     for p in products_for(shipper_id):
-        m = (p.get("model") or "").upper()
+        # 모델 칸이 빈 신고서(B사 JSON)는 영문 품명으로 넣는다(12/04)
+        m = (p.get("model") or p.get("product_en") or "").upper()
         if m and (
             m not in latest
             or (p.get("receipt_date") or "") >= (latest[m].get("receipt_date") or "")
@@ -47,6 +49,7 @@ def build_context(
         known_materials=load_known_names(),
         records=valid_records(shipper_id, today),
         products=latest,
+        product_links=load_links(shipper_id),
         docs=docs,
         factory_lookup=lookup,
         today=today or date.today(),
