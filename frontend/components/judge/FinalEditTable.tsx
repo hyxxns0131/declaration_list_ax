@@ -693,13 +693,13 @@ export function FinalEditTable({
         >
           <thead>
             <tr>
-              <th style={{ ...th, ...stickyCol(0, colors.bg), zIndex: 3 }}>{F.groupCol}{diffCol ? ` · ${F.diffHead(diffCol)}` : ""}</th>
+              <th style={{ ...th, ...stickyCol(0, colors.bg), zIndex: 5 /* 옆으로 넘길 때 다른 머리글이 위로 지나가지 않게(12/04) */ }}>{F.groupCol}{diffCol ? ` · ${F.diffHead(diffCol)}` : ""}</th>
               {columns.map((c, j) => (
                 <th
                   key={c}
                   style={{
                     ...th,
-                    ...(j === 0 ? { ...stickyCol(1, colors.bg), zIndex: 3 } : {}),
+                    ...(j === 0 ? stickyCol(1, colors.bg) : {}),
                     color: COMPUTED.has(c) ? colors.muted : colors.text,
                     width: widths[c],
                     maxWidth: widths[c],
