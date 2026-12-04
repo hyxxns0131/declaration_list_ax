@@ -2,7 +2,8 @@
 
 서류접수 폴더(DRIVE_INBOX_FOLDER_ID) 맨 위에 있는 구글 시트. '실적접수번호 (승인일)' 칸(V열)에
 '{실적접수번호} (20XX.XX.XX)'로 적혀 있다(체크용). 시트 순서: 1번째 = A사, 3번째 = B사(LSY 확인 12/04).
-- 이미 있는 실적의 승인일은 덮지 않는다. 재질·제조사는 시트 값(검역이력) — 메모에 "확인 필요".
+- 검증용 파일이라 이 칸(실적번호·승인일)만 읽는다. 모델·재질·제조사 등 다른 칸은 쓰지 않는다(LSY 12/04).
+- 이미 있는 실적의 승인일은 덮지 않는다. 새로 만든 실적은 메모에 "확인 필요".
 - 읽기만 한다(드라이브 쓰기·이동 없음).
 """
 
@@ -11,9 +12,8 @@ import re
 
 from openpyxl import load_workbook
 
-from app.a3_judge.history_lookup.model_key import model_from_name, split_maker
 from app.core.schema.fields import Evidence
-from app.core.schema.history import C_MAKER, C_MATERIAL, C_NAME_KO, C_RECORD
+from app.core.schema.history import C_RECORD
 from app.core.schema.record import Record
 from app.core.storage import drive
 from app.core.storage import work_db_more as store
@@ -36,7 +36,7 @@ def _norm(s: object) -> str:
 
 
 def parse_rows(data: bytes, shipper_id: str) -> list[dict]:
-    """시트 → [{record_no, approved_on, model, materials, maker_code, maker_name}]. 번호 없는 줄은 뺀다."""
+    """시트 → [{record_no, approved_on}]. '실적접수번호 (승인일)' 칸만 읽는다. 번호 없는 줄은 뺀다."""
     idx = SHEET_INDEX.get(shipper_id)
     if idx is None:
         return []
@@ -44,64 +44,39 @@ def parse_rows(data: bytes, shipper_id: str) -> list[dict]:
     if idx >= len(wb.worksheets):
         return []
     rows = list(wb.worksheets[idx].iter_rows(values_only=True))
-    want = {c: _norm(c) for c in (C_RECORD, C_NAME_KO, C_MATERIAL, C_MAKER)}
-    head_i, cols = -1, {}
+    head_i, col = -1, 21  # 머리글을 못 찾으면 V열
     for i, r in enumerate(rows[:15]):
         names = [_norm(v) for v in r]
-        if want[C_RECORD] in names or any(n.startswith("실적접수번호") for n in names):
-            head_i = i
-            for key, w in want.items():
-                for j, n in enumerate(names):
-                    if (
-                        n == w
-                        or (key == C_MATERIAL and n.startswith("재질("))
-                        or (key == C_RECORD and n.startswith("실적접수번호"))
-                    ):
-                        cols.setdefault(key, j)
+        hit = [
+            j for j, n in enumerate(names) if n == _norm(C_RECORD) or n.startswith("실적접수번호")
+        ]
+        if hit:
+            head_i, col = i, hit[0]
             break
-    if head_i < 0:
-        cols = {C_RECORD: 21}  # 머리글을 못 찾으면 V열
-    out = []
+    out, seen = [], set()
     for r in rows[head_i + 1 :]:
-
-        def get(key: str, r: tuple = r) -> str:
-            j = cols.get(key)
-            return str(r[j]).strip() if j is not None and j < len(r) and r[j] is not None else ""
-
-        m = CELL_RE.search(get(C_RECORD))
-        if not m:
+        v = str(r[col]) if col < len(r) and r[col] is not None else ""
+        m = CELL_RE.search(v)
+        if not m or m.group(1) in seen:
             continue
-        name, code = split_maker(get(C_MAKER))
+        seen.add(m.group(1))
         out.append(
             {
                 "record_no": m.group(1),
                 "approved_on": f"{m.group(2)}-{int(m.group(3)):02d}-{int(m.group(4)):02d}",
-                "model": model_from_name(get(C_NAME_KO)).upper(),
-                "materials": [x.strip() for x in get(C_MATERIAL).split(",") if x.strip()],
-                "maker_code": code,
-                "maker_name": name,
             }
         )
     return out
 
 
 def register(shipper_id: str, items: list[dict]) -> list[str]:
-    """실적으로 등록·보충. 있는 값은 덮지 않는다. 돌려주는 값: 등록·갱신한 실적번호."""
-    by_no: dict[str, list[dict]] = {}
-    for it in items:
-        by_no.setdefault(it["record_no"], []).append(it)
+    """실적번호·승인일만 등록. 있는 승인일은 덮지 않는다. 돌려주는 값: 등록·갱신한 실적번호."""
     saved = []
-    for no, its in by_no.items():
+    for it in items:
+        no = it["record_no"]
         got = store.get_record(no)
         rec = got[0] if got else Record(record_no=no)
-        rec.approved_on = rec.approved_on or its[0]["approved_on"]
-        for it in its:
-            if it["model"] and it["model"] not in rec.products:
-                rec.products.append(it["model"])
-            rec.factory_code = rec.factory_code or it["maker_code"]
-            rec.factory_name = rec.factory_name or it["maker_name"]
-            if not rec.materials and it["materials"]:
-                rec.materials = sorted(set(it["materials"]))
+        rec.approved_on = rec.approved_on or it["approved_on"]
         if all(e.ref != REF for e in rec.evidence):
             rec.evidence.append(
                 Evidence(
@@ -111,7 +86,7 @@ def register(shipper_id: str, items: list[dict]) -> list[str]:
                 )
             )
             if not got:
-                rec.memo = "검역 이력 공유본(체크용)에서 가져옴 - 확인 필요"
+                rec.memo = "검역 이력 공유본(검증용)에서 번호·승인일만 가져옴 - 확인 필요"
         store.save_record(rec, shipper_id)
         saved.append(no)
     return saved

@@ -196,9 +196,9 @@ def test_history_sheet_records(fake):
     wb.save(buf)
     items = hs.parse_rows(buf.getvalue(), "A")
     assert items[0]["record_no"] == "202300000001" and items[0]["approved_on"] == "2023-12-12"
-    assert items[0]["maker_code"] == "CN000000001"
+    assert set(items[0]) == {"record_no", "approved_on"}  # 다른 칸은 안 읽음
     assert hs.parse_rows(buf.getvalue(), "B") == []  # 3번째 시트 없음
     hs.register("A", items)
     rec, _ = store.get_record("202300000001")
-    assert rec.approved_on == "2023-12-12" and rec.factory_code == "CN000000001"
-    assert rec.materials == ["스테인리스", "폴리프로필렌"] and rec.products
+    assert rec.approved_on == "2023-12-12"
+    assert not rec.factory_code and not rec.materials and not rec.products
