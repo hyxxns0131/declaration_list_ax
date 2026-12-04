@@ -83,5 +83,18 @@
       ]
     }
   ],
-  "meta_keys": ["shipper_id", "display_name", "mask_names", "exceptions"]
+  "meta_keys": ["shipper_id", "display_name", "mask_names", "exceptions"],
+  "_combos_comment": "화면 표시 전용 묶음(DESIGN 7장 '실적 구분 기준'). 새 설정 키가 아니며 저장 값은 keys의 기존 규칙 그대로. 키 정의·검사는 groups에 있는 그대로 쓴다. '규격'의 업무 뜻은 PM 확인 전 — 지금은 same_record_same_spec 그대로만 뜻한다(docs/notes/JUJ/record-basis-pm-questions.md)",
+  "combos": [
+    {"id": "record_basis", "label": "실적 구분 기준", "group": "intake",
+     "keys": ["same_record_same_spec", "color_check"],
+     "parts": {"same_record_same_spec": "규격", "color_check": "색상"},
+     "description": "실적을 고를 때 맞춰 보는 조건입니다. 제조사·재질은 공통 조건이라 늘 봅니다. 규격 = '같은 실적을 쓰는 행은 재질 구분도 같게'(유리제·도자기제·법랑·옹기류는 깊이·용량·용도 구분까지 같아야 함), 색상 = '시험성적서 색상과 현품 색상 비교'(색이 다르면 그 실적을 쓰지 않고 추가 정밀검사로 안내).",
+     "options": [
+       {"label": "제조사 + 재질", "values": {"same_record_same_spec": false, "color_check": false}},
+       {"label": "제조사 + 재질 + 규격", "values": {"same_record_same_spec": true, "color_check": false}},
+       {"label": "제조사 + 재질 + 색상", "values": {"same_record_same_spec": false, "color_check": true}},
+       {"label": "제조사 + 재질 + 규격 + 색상", "values": {"same_record_same_spec": true, "color_check": true}}
+     ]}
+  ]
 }
