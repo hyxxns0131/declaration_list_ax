@@ -35,6 +35,30 @@ export function groupLabels(rows: HistoryRow[], extra: string[] = []): Map<strin
   return out;
 }
 
+/** 화주 하나에 구분 칸 1개로 통일(12/04 LSY): 신고건마다 다른 칸이 아니라, 여러 행 신고건에서 값이 가장 자주 갈리는 칸 1개.
+ *  같으면 DIFF_COLS 순서. 숫자뿐인 모델(품목코드)은 다른 칸이 하나도 안 갈릴 때만. 갈리는 칸이 없으면 ''. */
+export function shipperDiffColumn(groups: HistoryRow[][], extra: string[] = []): string {
+  const cols = [...DIFF_COLS, ...extra.filter((c) => !DIFF_COLS.includes(c) && c !== "비고")];
+  const multi = groups.filter((g) => g.length > 1);
+  const all = multi.flat();
+  const numeric = all.every((r) => { const m = val(r, MODEL); return !m || /^\d+$/.test(m); });
+  const count = (c: string) => multi.filter((g) => new Set(g.map((r) => val(r, c))).size > 1).length;
+  let best = "";
+  let top = 0;
+  for (const c of cols) {
+    if (c === MODEL && numeric) continue;
+    const n = count(c);
+    if (n > top) { best = c; top = n; }
+  }
+  if (!best && numeric && count(MODEL) > 0) best = MODEL;
+  return best;
+}
+
+/** 구분 칸에 보일 값(칸 이름은 머리글에, 값만). */
+export function diffValue(r: HistoryRow, col: string): string {
+  return col ? val(r, col) || "(빈 칸)" : "";
+}
+
 /** 맨 앞 기준 칸: 행 절반 이상에 (숫자뿐이 아닌) 모델명이 있으면 모델 칸, 아니면 실적접수번호(B사).
  *  화주 설정 키(judge_primary_key, JUJ 요청 예정)가 생기면 그 값을 우선한다. */
 export function primaryColumn(rows: HistoryRow[], modelColumn: string): string {

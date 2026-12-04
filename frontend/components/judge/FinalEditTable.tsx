@@ -12,7 +12,7 @@ import type { ClipboardEvent, CSSProperties, KeyboardEvent, MouseEvent } from "r
 
 import { onHistorySync, scheduleHistorySync, watchSheetChecks } from "@/components/judge/historySync";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
-import { groupLabels } from "@/components/judge/groupDiff";
+import { diffValue, shipperDiffColumn } from "@/components/judge/groupDiff";
 import { materialColorMap } from "@/components/judge/materialColors";
 import { RowFilter, emptyFilter, passes } from "@/components/judge/RowFilter";
 import type { RowFilterState } from "@/components/judge/RowFilter";
@@ -205,7 +205,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                 </span>
                 {/* 같은 신고건 안 차이(12/04): 예 '영문 제품명: ○○' */}
                 <span
-                  title={line.diff ? `${F.diffTitle}: ${line.diff}` : undefined}
+                  title={line.diff || undefined}
                   style={{ fontSize: font.sm, color: colors.text, minWidth: 140, maxWidth: 340, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
                 >
                   {line.diff ?? ""}
@@ -290,25 +290,28 @@ export function FinalEditTable({
 
   useEffect(() => setData(rows), [rows]);
 
+  // 구분 칸(12/04 LSY): 화주 하나에 칸 1개로 통일 — 여러 행 신고건에서 값이 가장 자주 갈리는 칸(예: A사 모델, B사 영문 제품명)
+  const diffCol = useMemo(() => {
+    const byId = new Map(data.map((r) => [r.row_id, r]));
+    return shipperDiffColumn(decls.map((d) => d.row_ids.map((id) => byId.get(id)).filter((r): r is HistoryRow => !!r)), columns);
+  }, [data, decls, columns]);
   // 신고건 순서대로, 신고건 밖 행은 맨 뒤. 칸 글자는 행이 바뀔 때만 다시 만든다
   const all = useMemo(() => {
     const byId = new Map(data.map((r) => [r.row_id, r]));
     const out: { row: HistoryRow; group: string; declId: string; declRows: string[]; diff?: string }[] = [];
     const used = new Set<string>();
     decls.forEach((d, i) => {
-      // 같은 신고건 안에서 행끼리 무엇이 다른지(12/04 피드백) — 탭 4·드라이브 시트와 같은 규칙
-      const diffs = groupLabels(d.row_ids.map((id) => byId.get(id)).filter((r): r is HistoryRow => !!r), columns);
       d.row_ids.forEach((id) => {
         const r = byId.get(id);
         if (r && !used.has(id)) {
-          out.push({ row: r, group: F.group(i + 1), declId: d.declaration_id, declRows: d.row_ids, diff: diffs.get(id) });
+          out.push({ row: r, group: F.group(i + 1), declId: d.declaration_id, declRows: d.row_ids, diff: diffValue(r, diffCol) });
           used.add(id);
         }
       });
     });
-    data.filter((r) => !used.has(r.row_id)).forEach((r) => out.push({ row: r, group: F.noGroup, declId: "", declRows: [] }));
+    data.filter((r) => !used.has(r.row_id)).forEach((r) => out.push({ row: r, group: F.noGroup, declId: "", declRows: [], diff: diffValue(r, diffCol) }));
     return out;
-  }, [data, decls, columns]);
+  }, [data, decls, diffCol]);
 
   // 칸 글자 기억: 칸 목록이 바뀌면 새로(행이 칸 목록보다 먼저 와서 첫 칸만 보이던 문제, 12/01)
   const cache = useRef(new WeakMap<HistoryRow, { cols: string[]; vals: string[] }>());
@@ -690,7 +693,7 @@ export function FinalEditTable({
         >
           <thead>
             <tr>
-              <th style={{ ...th, ...stickyCol(0, colors.bg), zIndex: 3 }}>{F.groupCol}</th>
+              <th style={{ ...th, ...stickyCol(0, colors.bg), zIndex: 3 }}>{F.groupCol}{diffCol ? ` · ${F.diffHead(diffCol)}` : ""}</th>
               {columns.map((c, j) => (
                 <th
                   key={c}

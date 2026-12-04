@@ -161,6 +161,7 @@ export const JUDGE = {
 
   finalEdit: {
     diffTitle: "같은 신고건 안 차이",
+    diffHead: (col: string) => `구분(${col})`,
     noteOpen: "눌러서 비고 전체 보기",
     resizeCol: "끌어서 칸 너비 바꾸기 · 두 번 누르면 원래대로",
     noteClose: "눌러서 접기",
