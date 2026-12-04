@@ -330,3 +330,33 @@ def test_record_factory_by_address_from_shipping_decl():
     r.cells[C_MATERIAL] = Field(final_value="도자기제")  # 담당자 확정 재질
     r, detail = judge_row_detail(r, ctx)
     assert r.text(C_RECORD).startswith("202400000901"), detail.get("record")
+
+
+def test_korean_part_name_links_when_english_differs():
+    """12/04 A사: 선적서류 'INNER POT (불소수지코팅)', 탭 2 신고서는 한글 '전기밥솥부속품(내솥)'만 → 한글 괄호 이름으로 연결(확인 필요)."""
+    from app.core.schema.history import C_NAME_KO
+
+    p_pot_ko = {
+        "model": "",
+        "product_ko": "전기밥솥부속품(내솥)",
+        "product_en": "",
+        "receipt_no": "202400000777",
+        "materials": ["금속제(불소수지도장)"],
+    }
+    ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[], products={"X": p_pot_ko, "Y": P_POT})
+    row = _row("", "INNER POT (불소수지코팅)")
+    row.set_ai(C_NAME_KO, "내솥")
+    got = product_for(row, ctx)
+    assert got and got["receipt_no"] == "202400000777"
+    assert "확인 필요" in got["_match_note"]
+
+
+def test_korean_name_ambiguous_not_picked():
+    from app.core.schema.history import C_NAME_KO
+
+    a = {"model": "", "product_ko": "부속품(내솥)", "receipt_no": "1", "materials": ["가"]}
+    b = {"model": "", "product_ko": "내솥", "receipt_no": "2", "materials": ["나"]}
+    ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[], products={"A": a, "B": b})
+    row = _row("", "INNER POT")
+    row.set_ai(C_NAME_KO, "내솥")
+    assert product_for(row, ctx) is None

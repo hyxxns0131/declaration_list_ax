@@ -354,7 +354,7 @@ def product_for(row: HistoryRow, ctx: JudgeContext) -> dict | None:
         return hit
     key = name_key(row.text(C_NAME_EN))
     if len(key) < 4:
-        return None
+        return _by_name_ko(row, ctx)
 
     def keys(p: dict) -> set[str]:
         return {
@@ -397,8 +397,32 @@ def product_for(row: HistoryRow, ctx: JudgeContext) -> dict | None:
     ]
     top = max((n for n, _ in scored), default=0)
     if top < 2:
-        return None
+        return _by_name_ko(row, ctx)
     return _same_content([p for n, p in scored if n == top])
+
+
+KO_NAME_NOTE = "한글 품명(괄호 안 이름 포함)이 같은 수입신고서로 연결 — 확인 필요"
+
+
+def _ko_keys(text: str) -> set[str]:
+    """한글 품명 비교 열쇠: 전체와 괄호 안 이름(한글·영문·숫자만, 2자 이상).
+    '전기밥솥부속품(내솥)' → {'전기밥솥부속품내솥', '내솥'}. 'INNER POT (불소수지코팅)'의 괄호처럼 재질 글자도 들어갈 수 있어
+    한 후보로만 좁혀질 때만 쓴다."""
+    norm = lambda t: re.sub(r"[^0-9A-Z가-힣]", "", (t or "").upper())  # noqa: E731
+    parts = [text or "", *re.findall(r"\(([^()]+)\)", text or "")]
+    return {k for k in (norm(t) for t in parts) if len(k) >= 2}
+
+
+def _by_name_ko(row: HistoryRow, ctx: JudgeContext) -> dict | None:
+    """④ 한글 품명(12/04 A사: 선적서류는 'INNER POT', 탭 2 신고서는 '…(내솥)'처럼 한글 이름만 있음).
+    행 한글 제품명(괄호 안 포함)과 신고서 product_ko(괄호 안 포함)가 겹치고 같은 부분품 구분일 때, 후보 하나만."""
+    mine = _ko_keys(row.text(C_NAME_KO))
+    if not mine:
+        return None
+    same = [p for p in ctx.products.values() if mine & _ko_keys(str(p.get("product_ko", "")))]
+    uniq = list({str(p.get("receipt_no") or id(p)): p for p in same}.values())
+    hit = uniq[0] if len(uniq) == 1 else (_same_content(uniq) if uniq else None)
+    return {**hit, "_match_note": KO_NAME_NOTE} if hit else None
 
 
 def _paren_keys(text: str) -> set[str]:
