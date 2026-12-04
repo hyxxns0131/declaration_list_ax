@@ -24,7 +24,9 @@ class JudgeContext:
     known_materials: frozenset[str] = frozenset()
     records: list[Record] = field(default_factory=list)
     products: dict[str, dict] = field(default_factory=dict)  # 모델(대문자) → 최근 수입신고서
-    product_links: dict[str, str] = field(default_factory=dict)  # 행 모델(대문자) → 담당자가 고른 신고서 키(12/04)
+    product_links: dict[str, str] = field(
+        default_factory=dict
+    )  # 행 모델(대문자) → 담당자가 고른 신고서 키(12/04)
     docs: dict[str, ParsedDocument] = field(default_factory=dict)  # doc_id → 서류
     factory_lookup: FactoryLookup = _no_lookup
     today: date = field(default_factory=date.today)

@@ -185,6 +185,22 @@ def _maker(
                 flag="need_check",
                 memo="해외제조업소 조회 실패 → 이전 신고 코드 사용, 확인 필요",
             )
+        elif product and product.get("maker_code"):
+            # 조회 실패여도 짝이 맞은 수입신고서(탭 2)에 업소 코드가 있으면 그것(12/04)
+            row.set_ai(
+                C_MAKER,
+                join_maker(product.get("maker_name") or doc_name, product["maker_code"]),
+                [
+                    co_ev,
+                    ev(
+                        "IMPORT_DECL",
+                        product.get("receipt_no", ""),
+                        "같은 제품 수입신고서 해외제조업소",
+                    ),
+                ],
+                flag="need_check",
+                memo="해외제조업소 조회 실패 → 수입신고서 업소코드 사용, 확인 필요",
+            )
         else:
             row.set_ai(
                 C_MAKER,

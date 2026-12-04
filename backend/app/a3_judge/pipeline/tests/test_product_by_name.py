@@ -223,3 +223,21 @@ def test_paren_list_with_commas():
     }
     ctx = _ctx([multi, P_POT])
     assert product_for(_row("89850000409032", "STONEWARE (SEA SALT BOWL)"), ctx) is multi
+
+
+def test_maker_from_decl_when_lookup_fails():
+    """C/O가 있어도 공장 조회가 실패하면 짝 맞은 수입신고서 업소 코드(12/04)."""
+    from app.a3_judge.pipeline.judge_row import _maker
+    from app.core.schema.document import ParsedDocument
+    from app.core.schema.history import C_MAKER
+
+    co = ParsedDocument(
+        doc_id="co1", shipper_id="T", folder_id="f", doc_type="CO", manufacturer_name="Maker Co"
+    )
+    ctx = _ctx([P_POT])
+    ctx.docs = {"co1": co}
+    ctx.factory_lookup = lambda _n: (None, "error")
+    r = _row("89850000409030", "STAINLESS POT")
+    r.source_doc_ids = ["co1"]
+    _maker(r, None, ctx, dict(P_POT, maker_code="THAB1234", maker_name="Maker Co"))
+    assert r.text(C_MAKER) == "Maker Co (THAB1234)"
