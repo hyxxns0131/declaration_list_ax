@@ -34,7 +34,7 @@
   ① 판단 수정  ← 기능 1 선적서류 올리기 + 기능 2 수입신고서·성적서 올리기 + 기능 3 판단·수정
   ② 검역이력   ← 엑셀처럼 보기·수정(검토용)
   ③ 품목사항   ← 최종 결과물
-따로 탭: 실적 관리 ← 실적 현황 · 모델별 수입신고서 · 해외제조업소 코드
+(따로 탭: 실적 관리 ← 실적 현황 · 모델별 수입신고서 · 해외제조업소 코드 — 둘지 안 둘지 미정, 제안)
 ```
 (LSY 이해 기준이다. PM 확정 전이라 **확인 필요**)
 
@@ -44,7 +44,7 @@
 | ① 판단 수정 | `judge/FinalEditTable` `{shipperId, rows, decls, columns}`, `judge/JudgeEvidence`, `registry/RecordUpload` `{shipperId, shipperName, onClose, onDone}` + 드라이브 가져오기 버튼 | 가져오기는 `lib/api/registry.ts`의 `driveImportRegistry`를 부르면 됨(지금은 `app/registry/page.tsx` 안에 있음) |
 | ② 검역이력 | `judge/ItemSheetView({embedded: true})` (안에 `FinalEditTable`) | ①과 같은 저장 경로(`PATCH /history/{id}` final_value) |
 | ③ 품목사항 | `judge/ItemSheetPanel`, `judge/ItemSheetButton` | ①·②에서 체크 → `/judge/items/?rows=a,b` |
-| 실적 관리 | `RecordFilter`+`RecordTable`, `DeclOverview`, `FactoryCodeTable` | 값을 고치면 백엔드가 자동으로 다시 판단 |
+| (실적 관리 — 따로 탭 미정) | `RecordFilter`+`RecordTable`, `DeclOverview`, `FactoryCodeTable` | 값을 고치면 백엔드가 자동으로 다시 판단 |
 
 - 화주는 부품이 `useShipper` 공용 값을 스스로 읽는다(따로 넘기지 않음).
 - 구글 시트 반영은 `judge/historySync.scheduleHistorySync` 하나만 쓴다.
