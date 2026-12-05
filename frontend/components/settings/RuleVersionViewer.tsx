@@ -20,7 +20,6 @@ import {
 } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import {
-  fixRuleVersionEnd,
   getCurrentRuleView,
   getHeldRecord,
   getRuleVersion,
@@ -198,84 +197,19 @@ function SnapshotTables({ snap }: { snap: VersionSnapshot | null }) {
   );
 }
 
-/** 마지막 날 고치기(HS 결정 12/04): 원래 기록은 두고 수정 한 줄을 추가. 수정 이력도 보인다 */
-function FixEnd({
-  shipperId,
-  v,
-  onFixed,
-}: {
-  shipperId: string;
-  v: RuleVersionDetail;
-  onFixed: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [date, setDate] = useState(v.valid_to ?? "");
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState("");
-  const [error, setError] = useState<unknown>(null);
+/** 예전(HS 결정 12/04)에 추가된 마지막 날 수정 줄은 읽기 전용으로만 보인다. 고치기 버튼은 두지 않는다
+ *  (회의 결정 12/05: 버전 날짜는 저장 확정 시 자동 기록, 날짜 정정 버튼 제외). 기록·API·core는 그대로 */
+function FixHistory({ v }: { v: RuleVersionDetail }) {
   const fixes = v.valid_to_fixes ?? [];
-  const submit = async () => {
-    if (!date) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const out = await fixRuleVersionEnd(shipperId, v.id, date);
-      if (out.ok) {
-        setNote(TX.fixEndDone(out.valid_to ?? date));
-        setOpen(false);
-        onFixed();
-      } else setNote(out.reason ?? "");
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(false);
-    }
-  };
+  if (fixes.length === 0) return null;
   return (
-    <div style={{ marginTop: space.xs }}>
-      {fixes.length > 0 && (
-        <p style={{ margin: 0, color: colors.muted, fontSize: font.sm }}>
-          {TX.fixHistory(v.valid_to_original ?? null, fixes)}
-        </p>
-      )}
-      {!open ? (
-        <Button small onClick={() => setOpen(true)}>
-          {TX.fixEnd}
-        </Button>
-      ) : (
-        <span style={{ display: "inline-flex", gap: space.xs, alignItems: "center", flexWrap: "wrap" }}>
-          <input
-            type="date"
-            value={date}
-            required
-            onChange={(e) => setDate(e.target.value)}
-            disabled={busy}
-            style={{ padding: 2, borderColor: colors.border }}
-          />
-          <Button small variant="primary" onClick={() => void submit()} disabled={busy || !date}>
-            {TX.fixEndSave}
-          </Button>
-          <Button small onClick={() => setOpen(false)} disabled={busy}>
-            ✕
-          </Button>
-          <span style={{ color: colors.muted, fontSize: font.sm }}>{TX.fixEndHelp}</span>
-        </span>
-      )}
-      {note && <Notice>{note}</Notice>}
-      {error !== null && <ErrorLine error={error} />}
-    </div>
+    <p style={{ margin: `${space.xs}px 0 0`, color: colors.muted, fontSize: font.sm }}>
+      {TX.fixHistory(v.valid_to_original ?? null, fixes)}
+    </p>
   );
 }
 
-function PastView({
-  v,
-  shipperId,
-  onFixed,
-}: {
-  v: RuleVersionDetail;
-  shipperId: string;
-  onFixed: () => void;
-}) {
+function PastView({ v }: { v: RuleVersionDetail }) {
   return (
     <>
       <Card>
@@ -294,7 +228,7 @@ function PastView({
           {TX.period}: {TX.periodValue(v.valid_from, v.valid_to)} ·{" "}
           {TX.recordedAt}: {v.created_at}
         </p>
-        <FixEnd key={`${v.id}:${v.valid_to ?? ""}`} shipperId={shipperId} v={v} onFixed={onFixed} />
+        <FixHistory v={v} />
         <p
           style={{
             margin: `${space.xs}px 0 0`,
@@ -532,14 +466,7 @@ export function RuleVersionViewer({ shipperId }: { shipperId: string }) {
         ) : view.data.kind === "held" ? (
           <HeldView h={view.data.h} />
         ) : (
-          <PastView
-            v={view.data.v}
-            shipperId={shipperId}
-            onFixed={() => {
-              void loadList();
-              void loadView();
-            }}
-          />
+          <PastView v={view.data.v} />
         ))}
     </div>
   );

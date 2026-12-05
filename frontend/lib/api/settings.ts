@@ -31,15 +31,12 @@ export type SaveShipperResult = ShipperDetail & {
   rule_version?: RuleVersionResult;
 };
 
-/** validTo = 지금 규칙 기간의 종료 날짜(YYYY-MM-DD, 선택). 규칙이 바뀌는 저장에서만 버전 기록에 들어가고 기록 뒤에는 못 고친다 */
-export const saveShipper = (
-  id: string,
-  settings: ShipperValues,
-  validTo?: string,
-) =>
+/** 설정 저장(저장 확인 팝업에서 [확인하고 적용]을 눌렀을 때만). 규칙 버전 날짜는 서버가 저장 성공 시각으로 자동 기록한다
+ *  (회의 결정 12/05: 종료일 입력 없음) */
+export const saveShipper = (id: string, settings: ShipperValues) =>
   api<SaveShipperResult>(`/settings/shippers/${encodeURIComponent(id)}`, {
     method: "PUT",
-    body: JSON.stringify({ settings, valid_to: validTo || null }),
+    body: JSON.stringify({ settings }),
   });
 
 /** 저장 전 경고(HS 결정 12/04 (가)): 확정(확인함·승인) 안 된 행 수 — 규칙 버전 기록엔 개수만 남는다 */

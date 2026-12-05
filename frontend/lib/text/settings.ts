@@ -91,12 +91,6 @@ export const SETTINGS = {
       n ? `규칙 버전 ${n}을(를) 기록했습니다.` : "규칙 버전을 기록했습니다.",
     queued: (reason: string) => `보관함: ${reason}`,
     held: (reason: string) => `PC 보관: ${reason}`,
-    endLabel: "지금 규칙 마지막 날(필수)",
-    endHelp:
-      "규칙이 바뀌는 저장일 때 지금 규칙 기간의 마지막 날로 기록됩니다(필수, 기본 오늘). 나중에 고치면 원래 기록은 두고 수정 한 줄이 추가됩니다.",
-    endRequired: "지금 규칙의 마지막 날을 적어 주세요(규칙 버전 기록에 필요).",
-    unconfirmedAsk: (n: number, total: number) =>
-      `확정(확인함·승인) 안 된 행이 ${n}개 있습니다(전체 ${total}개).\n규칙 버전 기록에는 확정된 행만 들어가고, 나머지는 개수만 남습니다.\n그래도 저장할까요?`,
     other: (reason: string) => `규칙 버전 기록: ${reason}`,
   },
   leaveConfirm: "저장하지 않은 변경이 있습니다. 화면을 떠날까요?",
@@ -236,6 +230,33 @@ export const SETTINGS = {
       "사진을 필수로 받으려면 위 ‘받는 서류’에서 현품사진을 체크해 주세요.",
     saveHint: "변경 후 화면 위의 ‘저장’을 눌러 주세요.",
   },
+  // 저장 확인 팝업(회의 결정 12/05): 변경 내용 확인 → 확인하면 즉시 적용, 버전 날짜는 자동 기록
+  confirm: {
+    title: "변경한 규칙을 적용할까요?",
+    shipper: "선택한 화주",
+    colItem: "변경 항목",
+    colBefore: "이전",
+    colAfter: "변경 후",
+    applyNote: "확인하면 새 규칙이 즉시 적용되고, 버전 날짜는 자동 기록됩니다.",
+    cancelNote: "취소하면 변경 내용은 저장되지 않습니다.",
+    cancel: "취소",
+    ok: "확인하고 적용",
+    retry: "다시 시도",
+    saving: "적용 중…",
+    opening: "확인 중…",
+    failed: "적용하지 못했습니다. 입력한 변경은 그대로 있으니 다시 시도해 주세요.",
+    noRuleChange: "바뀐 규칙이 없습니다. 적용해도 새 규칙 버전은 만들지 않습니다.",
+    unconfirmed: (n: number, total: number) =>
+      `확정(확인함·승인) 안 된 행이 ${n}개 있습니다(전체 ${total}개). 규칙 버전 기록에는 확정된 행만 들어가고, 나머지는 개수만 남습니다.`,
+    unconfirmedUnknown: "확정 안 된 행 수를 확인하지 못했습니다. 규칙 버전 기록에는 확정된 행만 들어갑니다.",
+    exceptions: "화주 요청 예외 이유",
+    on: "켬",
+    off: "끔",
+    none: "없음",
+    noLimit: "제한 없음",
+    docOrder: "서류 순서",
+    empty: "(비어 있음)",
+  },
   dry: {
     title: (src: string) => `시험 실행 결과 · ${src}`,
     before: "바꾸기 전",
@@ -272,6 +293,7 @@ export const SETTINGS = {
     fixEndSave: "수정 줄 추가",
     fixEndHelp: "원래 기록은 지우지 않고, 고친 날짜를 한 줄 더 추가합니다(가장 최근 수정 값이 마지막 날로 보입니다).",
     fixEndDone: (d: string) => `마지막 날을 ${d}(으)로 고쳤습니다(수정 줄 추가).`,
+    // 예전(HS 결정 12/04)에 추가된 마지막 날 수정 줄 — 읽기 전용으로만 보인다(회의 결정 12/05: 고치기 버튼 없음)
     fixHistory: (orig: string | null, fixes: { valid_to: string | null; created_at: string | null }[]) =>
       `처음 기록: ${orig ?? "(미입력)"} → ` + fixes.map((f) => `${f.valid_to ?? ""} (${f.created_at ?? ""})`).join(" → "),
     changedTitle: "이 기간이 끝날 때 바뀐 설정",

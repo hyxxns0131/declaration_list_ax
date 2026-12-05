@@ -15,11 +15,11 @@ const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨"];
 
 /** catalog.combos: 기존 bool 규칙 여러 개를 한 칸(드롭다운)으로 묶어 보여 주는 표시 전용 묶음(새 설정 키 아님).
  *  예: 실적 구분 기준 = same_record_same_spec + color_check (DESIGN 7장, 12/04). 저장 값은 각 규칙 키 그대로. */
-interface RuleComboOption {
+export interface RuleComboOption {
   label: string;
   values: Record<string, boolean>;
 }
-interface RuleCombo {
+export interface RuleCombo {
   id: string;
   label: string;
   group: string;
@@ -28,7 +28,7 @@ interface RuleCombo {
   description: string;
   options: RuleComboOption[];
 }
-type CatalogWithCombos = Catalog & { combos?: RuleCombo[] };
+export type CatalogWithCombos = Catalog & { combos?: RuleCombo[] };
 
 /** 지금 값에 맞는 선택지 번호. 값이 켬/끔이 아니거나 맞는 선택지가 없으면 -1 */
 export function comboIndex(combo: RuleCombo, values: ShipperValues): number {
