@@ -352,3 +352,28 @@ def test_spec_from_file_names(monkeypatch):
     row.set_ai(C_NAME_EN, "STONEWARE(MARINE BOWL)", [])
     got = jr._spec_from_file_names(row, Ctx())  # type: ignore[arg-type]
     assert got and got[0] == "깊이 2.5cm 미만"
+
+
+def test_spec_from_report_part_and_color_together(monkeypatch):
+    """부위만으로는 둘 이상이면 색까지 같이 맞는 검체(12/05)."""
+    from app.a3_judge.pipeline import judge_row as jr
+    from app.core.schema.history import C_NAME_EN, HistoryRow
+    from app.core.schema.record import Record, SamplePart
+
+    rec = Record(
+        record_no="1",
+        sample_parts=[
+            SamplePart(material="도자기제", part="볼 *2.5cm이상", color="연두색(PALM)"),
+            SamplePart(material="도자기제", part="볼 *2.5cm미만", color="진파란색(MARINE)"),
+            SamplePart(material="도자기제", part="접시 *2.5cm 미만", color="연두색(PALM)"),
+        ],
+    )
+
+    class Ctx:
+        records = [rec]
+
+    monkeypatch.setattr(jr, "_row_record_nos", lambda row, ctx: ["1"])
+    row = HistoryRow(row_id="r1", shipper_id="B", model="1")
+    row.set_ai(C_NAME_EN, "STONEWARE (MARINE BOWL)", [])
+    got = jr._spec_from_reports(row, Ctx())  # type: ignore[arg-type]
+    assert got and got[0] == "깊이 2.5cm 미만" and "MARINE" in got[1]

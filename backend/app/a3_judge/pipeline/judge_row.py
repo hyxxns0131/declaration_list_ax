@@ -514,6 +514,10 @@ def _color_words(color: str) -> set[str]:
     return out
 
 
+def color_words_in(color: str, up: str) -> bool:
+    return any(w in up for w in _color_words(color) if len(w) > 2)
+
+
 def _part_hits(part: str, text: str) -> bool:
     up = re.sub(r"\s", "", text.upper())
     return bool(part) and (part in text or any(w in up for w in PART_WORDS.get(part, ())))
@@ -540,18 +544,23 @@ def _spec_from_reports(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str] | 
         return len({x[0] for x in xs}) == 1
 
     if not one(items):
-        by_part = [x for x in items if _part_hits(x[1], text)]
-        if by_part and one(by_part):
-            items = by_part
+        # 부위+색 둘 다 맞는 검체 → 부위만 → 색만 순서(12/05: 성적서 검체는 색·부위·깊이가 짝)
+        def color_hit(x: tuple[str, str, str, str]) -> bool:
+            return any(w in up for w in _color_words(x[2]) if len(w) > 2)
+
+        for pick in (
+            [x for x in items if _part_hits(x[1], text) and color_hit(x)],
+            [x for x in items if _part_hits(x[1], text)],
+            [x for x in items if color_hit(x)],
+        ):
+            if pick and one(pick):
+                items = pick
+                break
         else:
-            pool = by_part or items
-            by_color = [x for x in pool if any(w in up for w in _color_words(x[2]) if len(w) > 2)]
-            if not (by_color and one(by_color)):
-                return None
-            items = by_color
+            return None
     c, part, color, no = items[0]
     detail = f" 검체 '{part}'" if part else ""
-    if color and len({x[1] for x in items}) == 1 and len(items) < 2:
+    if color and color_words_in(color, up):
         detail += f" · 색 {color}"
     return c, f"{SPEC_REPORT_NOTE}: 실적 {no}{detail}"
 
