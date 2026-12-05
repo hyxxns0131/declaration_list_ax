@@ -26,7 +26,7 @@ from app.a3_judge.item_sheet.writer import write_xlsx
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.schema.declaration import Declaration
-from app.core.schema.history import C_BL, C_NAME_KO, C_RECORD, HistoryRow
+from app.core.schema.history import C_BL, C_MATERIAL, C_NAME_KO, C_RECORD, C_SPEC, HistoryRow
 from app.core.storage import local_db, work_db, work_db_more
 
 GROUP_BASES: dict[str, str] = {
@@ -103,7 +103,37 @@ def _problems(rows: list[HistoryRow], settings: object) -> list[str]:
             f"실적 자료 없음 {len(missing)}행 ({', '.join(missing[:3])}{' 외' if len(missing) > 3 else ''})"
             f" → {WHERE['record']}"
         )
+    # 재질이 유리제·도자기제·법랑·옹기류인데 재질 구분이 빈 행(12/04 LSY: 이 재질이면 필수)
+    no_spec = [f"{r.text(C_BL)} {r.model}".strip() for r in rows if spec_missing(r)]
+    if no_spec:
+        reasons.append(
+            f"재질 구분 없음 {len(no_spec)}행 ({', '.join(no_spec[:3])}{' 외' if len(no_spec) > 3 else ''})"
+            " → 유리제·도자기제·법랑·옹기류는 깊이·용량·용도 입력"
+        )
+    # 만료 실적 번호만 보이게 넣은 행(12/04): 담당자가 바꾸기 전에는 품목사항에서 뺀다
+    gone = [
+        f"{r.text(C_BL)} {r.model}".strip()
+        for r in rows
+        if (c := r.cells.get(C_RECORD)) and c.final_value is None and EXPIRED_MARK in (c.memo or "")
+    ]
+    if gone:
+        reasons.append(
+            f"만료 실적 {len(gone)}행 ({', '.join(gone[:3])}{' 외' if len(gone) > 3 else ''}) → 정밀검사 필요"
+        )
     return reasons
+
+
+EXPIRED_MARK = "이 번호로 신고 불가"
+
+
+def spec_missing(row: HistoryRow) -> bool:
+    """재질이 재질 구분 대상(유리제·도자기제·법랑·옹기류)인데 재질 구분 칸이 빔."""
+    from app.a3_judge.material.codes import material_list
+    from app.a3_judge.spec_class.classify import judge_spec
+
+    if row.text(C_SPEC).strip():
+        return False
+    return bool(judge_spec(material_list(row.text(C_MATERIAL)), "", None).families)
 
 
 def check(rules: PeriodRules, rows: list[HistoryRow], decl: Declaration | None = None) -> list[str]:
@@ -116,7 +146,6 @@ def check(rules: PeriodRules, rows: list[HistoryRow], decl: Declaration | None =
     return _problems(rows, settings)
 
 
-REVIEW_NOTICE = "검토용 — 여러 신고건이 함께 있습니다. 유니패스에는 신고건별 파일을 올리세요."
 REVIEW_HEAD = ("신고건", "신고 가능", "막힌 이유")
 
 
@@ -128,7 +157,7 @@ def review_workbook(
     wb = Workbook()
     ws = wb.active
     ws.title = "검토용_전체"
-    ws.append([REVIEW_NOTICE])
+    # 12/04 LSY: 엑셀은 안내 행 없이 바로 머리글·행(검토용이라는 건 파일 이름·시트 이름으로)
     ws.append([*REVIEW_HEAD, *(h for h, _ in HEADERS)])
     pairs = alias_pairs()
     for i, (no, _d, rows) in enumerate(items):
@@ -151,6 +180,11 @@ def review_workbook(
             ws.append([f"신고건{no:02d}", ok, why])
     if not items:
         ws.append(["내려받을 신고건이 없습니다"])
+    from app.a3_judge.item_sheet.fit import fit_xlsx
+
+    fit_xlsx(
+        ws, skip_rows=1, header_row=1
+    )  # 위아래 가운데·칸 너비 = 내용, 1행 안내는 너비 계산에서 뺌(12/04 LSY)
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()

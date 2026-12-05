@@ -14,7 +14,7 @@ import json
 import logging
 import re
 
-from app.a2_registry.drive_import import history_sheet, mfds_detail
+from app.a2_registry.drive_import import history_sheet, mfds_detail, shipping_decl
 from app.a2_registry.products.service import latest_for_model, products_for
 from app.a2_registry.records import service as records
 from app.a2_registry.upload.service import commit_upload, create_upload
@@ -86,12 +86,96 @@ def record_folder(name: str) -> tuple[str, str] | None:
     return re.sub(r"\D", "", m.group(1)), f"{int(y):04d}-{int(mo):02d}-{int(da):02d}"
 
 
+PHOTO_EXT = (".png", ".jpg", ".jpeg", ".pdf", ".xlsx", ".xls")
+
+
+def _is_photo(name: str) -> bool:
+    """현품 사진·라벨 자료(12/04 LSY: 모델 폴더에 pdf·png·엑셀로 둔다). 수입신고서·성적서는 뺀다."""
+    n = name.replace(" ", "")
+    return n.lower().endswith(PHOTO_EXT) and not any(
+        w in n for w in ("수입신고서", "시험성적서", "검사성적서", "신고필증")
+    )
+
+
+def _photo_path():
+    return get_settings().data_path / "registry_photo_models.json"
+
+
+def photo_models(shipper_id: str) -> set[str]:
+    """공개: 드라이브 '현품 사진 및 라벨'에서 사진·라벨 파일이 있던 모델 폴더 이름(대문자). 마지막 가져오기 기준."""
+    try:
+        data = json.loads(_photo_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return set()
+    return set(data.get(shipper_id, []))
+
+
+def _save_photo_models(shipper_id: str, models: set[str]) -> None:
+    try:
+        data = json.loads(_photo_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    data[shipper_id] = sorted(models)
+    _photo_path().write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+# 12/05 LSY: B사 사진·라벨 파일 이름에 깊이가 들어 있음 — 'STONEWARE+(MARINE+BOWL)+2.5미만.pdf'
+SPEC_IN_NAME = re.compile(r"[+\s_]*(\d+(?:\.\d+)?)\s*(cm|㎝)?\s*(이상|미만)", re.I)
+
+
+def spec_from_file_name(name: str) -> tuple[str, str] | None:
+    """파일 이름 → (제품 이름 부분, '깊이 2.5cm 미만'). 깊이 글자가 없으면 None. 순수 함수."""
+    stem = re.sub(r"\.[A-Za-z0-9]{2,5}$", "", name or "")
+    m = SPEC_IN_NAME.search(stem)
+    if not m:
+        return None
+    product = stem[: m.start()].replace("+", " ").strip(" _-")
+    return product, f"깊이 {m.group(1)}cm {m.group(3)}"
+
+
+def _spec_path():
+    return get_settings().data_path / "registry_photo_specs.json"
+
+
+def photo_specs(shipper_id: str) -> list[dict]:
+    """공개: 사진·라벨 파일 이름에서 읽은 재질 구분 [{name, spec, record_no}]. 마지막 가져오기 기준."""
+    try:
+        return list(json.loads(_spec_path().read_text(encoding="utf-8")).get(shipper_id, []))
+    except (OSError, ValueError):
+        return []
+
+
+def _save_photo_specs(shipper_id: str, items: list[dict]) -> None:
+    try:
+        data = json.loads(_spec_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    data[shipper_id] = items
+    _spec_path().write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+def _photo_names(path: tuple[str, ...]) -> set[str]:
+    """사진 파일 위 폴더 이름들 → 비교 키. 실적 폴더·12자리 숫자가 든 폴더는 실적번호로."""
+    out: set[str] = set()
+    for n in path:
+        rec = record_folder(n)
+        if rec:
+            out.add(rec[0])
+            continue
+        out.add(n.strip().upper())
+        out.update(re.findall(r"(?<!\d)\d{12}(?!\d)", n))
+    return out
+
+
 def _walk(
     folder_id: str,
     h: dict[str, str],
     depth: int = 0,
     parent_name: str = "",
     found: list | None = None,
+    photos: set[str] | None = None,
+    path: tuple[str, ...] = (),
+    specs: list[dict] | None = None,
 ) -> list[dict]:
     """서류 파일 목록. '정밀 실적 …' 폴더는 found에 (실적번호, 날짜, 모델 폴더 이름)으로 모은다."""
     out: list[dict] = []
@@ -102,9 +186,24 @@ def _walk(
             if rec and found is not None:
                 found.append((rec[0], rec[1], parent_name))
             if depth < MAX_DEPTH:
-                out += _walk(k["id"], h, depth + 1, name, found)
-        elif _kind(name):
-            out.append({**k, "_folder": folder_id})
+                out += _walk(k["id"], h, depth + 1, name, found, photos, (*path, name), specs)
+        elif photos is not None and path and _is_photo(name):
+            # 위 폴더 이름 모두(연도·월 폴더가 끼어도 모델 폴더가 들어가게). 실적 폴더는 실적번호만
+            # (12/04 LSY: B사는 '현품 사진 및 라벨/<실적번호 폴더>/<영문 제품명>.pdf·png·xlsx')
+            photos.update(_photo_names(path))
+            got = spec_from_file_name(name)
+            if got and specs is not None:
+                nos = [n for n in _photo_names(path) if re.fullmatch(r"\d{12}", n)]
+                specs.append({"name": got[0], "spec": got[1], "record_no": nos[0] if nos else ""})
+            continue
+        if k.get("mimeType") != drive.FOLDER_MIME and _kind(name):
+            out.append(
+                {
+                    **k,
+                    "_folder": folder_id,
+                    "_folder_name": "" if record_folder(parent_name) else parent_name,
+                }
+            )
     return out
 
 
@@ -163,6 +262,14 @@ def models_without_record(shipper_id: str) -> list[str]:
     )
 
 
+def display_label(model: str, product_en: str) -> str:
+    """모델 칸에 보일 이름(순수 함수). 숫자가 있는 모델 코드면 모델, 아니면 영문 제품명(없으면 모델)."""
+    m = (model or "").strip()
+    if m and re.search(r"\d", m):
+        return m
+    return " ".join((product_en or "").split()).upper() or m
+
+
 def declarations_overview(shipper_id: str) -> list[dict]:
     """모델별 수입신고서 전부(접수번호·날짜·검사 구분·제조사·재질)와 그 모델이 들어간 실적번호.
     규칙을 눈으로 보려는 확인용 표(LSY 12/04). 실적을 새로 만들지 않는다 → 탭 4 실적 고르기에 영향 없음."""
@@ -183,10 +290,18 @@ def declarations_overview(shipper_id: str) -> list[dict]:
             # 모델 코드 없는 신고서(내솥 등): 공유본 X열 영문 제품명이 같은 줄의 실적번호(12/04)
             key = history_sheet.name_key(str(p.get("product_en", "")))
             nos = sorted(raw.get(key, {}).get("nos", [])) if key else []
-        is_record = p.get("inspection_type") == "정밀" and p.get("receipt_no") in nos
+        # 정밀검사 신고서이고 그 접수번호로 실적이 등록돼 있으면 그 자체가 실적(12/04 B사: 모델명이 없어
+        # 모델로는 실적과 못 이어져 '추측'으로만 보이던 문제 — 실적번호 폴더 = 그 신고서 접수번호)
+        own = p.get("receipt_no")
+        if p.get("inspection_type") == "정밀" and own and own in {r.record_no for r in recs}:
+            nos = sorted({*nos, own})
+        is_record = p.get("inspection_type") == "정밀" and own in nos
         out.append(
             {
                 "model": model or f"(모델 없음) {p.get('product_en', '')}".strip(),
+                # 화면에 보일 이름(12/04 LSY): 숫자가 든 모델 코드면 그대로, 아니면 영문 제품명 전체
+                # (B사 'STONEWARE (WHITE SET)'이 괄호 안 'WHITE SET'만 보이던 문제, '(모델 없음)' 글자도 빼고)
+                "label": display_label(model, str(p.get("product_en", ""))),
                 "receipt_no": p.get("receipt_no", ""),
                 "receipt_date": p.get("receipt_date", ""),
                 "accepted_date": p.get("accepted_date", ""),
@@ -316,16 +431,22 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
     if not docs:
         return {"ok": False, "reason": f"화주 폴더에 '{DOCS_DIRS[0]}' 폴더가 없습니다"}
     record_dirs: list[tuple[str, str, str]] = []
-    files = _walk(docs["id"], h, found=record_dirs)
+    photos: set[str] = set()
+    specs: list[dict] = []
+    files = _walk(docs["id"], h, found=record_dirs, photos=photos, specs=specs)
+    _save_photo_models(shipper_id, photos)
+    _save_photo_specs(shipper_id, specs)
     seen = {} if force else _load_seen()
     todo = [f for f in files if seen.get(f["id"]) != f.get("modifiedTime", "1")]
     got: list[tuple[str, bytes]] = []
     folders: list[str] = []
+    names: list[str] = []
     for f in todo:
         d = drive.download_doc(f)
         if d:
             got.append(d)
             folders.append(str(f.get("_folder", "")))
+            names.append(str(f.get("_folder_name", "")))
     out = {
         "ok": True,
         "reason": "",
@@ -343,7 +464,7 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
         out["records"] = _records_in_order(shipper_id, record_dirs, root, h, out)
         out["need_record"] = models_without_record(shipper_id)
         return out
-    body = create_upload(shipper_id, got, known, folders)
+    body = create_upload(shipper_id, got, known, folders, names)
     res = commit_upload(body["upload_id"], [])
     seen = _load_seen()
     for f in todo:
@@ -362,3 +483,12 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
     )
     out["need_record"] = models_without_record(shipper_id)
     return out
+
+
+def import_item_codes(shipper_id: str, force: bool = False) -> dict:
+    """선적서류 폴더의 수입신고서 → 품목코드 표(12/04). 오래 걸려(폴더 전체·OCR) 가져오기와 분리, 따로 버튼(12/04)."""
+    try:
+        return shipping_decl.import_item_codes(shipper_id, force)
+    except Exception as e:  # noqa: BLE001 - 드라이브·OCR 오류는 이유만 돌려준다
+        log.warning("shipping decl failed: %s", type(e).__name__)
+        return {"ok": False, "reason": f"선적서류 수입신고서 읽기 실패({type(e).__name__})"}

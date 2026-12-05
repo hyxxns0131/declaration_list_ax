@@ -45,8 +45,12 @@ export const previewAlertMail = (shipperId: string) =>
   api<MailPreview>(`/registry/alerts/preview${qs({ shipper_id: shipperId })}`);
 
 // 해외제조업소 코드 갱신 (A2-5)
-export const getFactories = (withinDays?: number) =>
-  api<FactoryCode[]>(`/registry/factories${qs({ within_days: withinDays })}`);
+export const getFactories = (withinDays?: number, shipperId?: string) =>
+  api<FactoryCode[]>(`/registry/factories${qs({ within_days: withinDays, shipper_id: shipperId })}`);
+
+export type MissingFactory = { name: string; rows: number; models: string[] };
+export const getMissingFactories = (shipperId: string) =>
+  api<MissingFactory[]>(`/registry/factories/missing${qs({ shipper_id: shipperId })}`);
 
 export const patchFactory = (code: string, registeredOn: string | null) =>
   api<FactoryCode>(`/registry/factories/${encodeURIComponent(code)}`, {
@@ -54,9 +58,23 @@ export const patchFactory = (code: string, registeredOn: string | null) =>
     body: JSON.stringify({ registered_on: registeredOn }),
   });
 
-/** 등록일 빈 해외제조업소 코드를 수입식품정보마루에서 채우기(google-test 전용, 12/04) */
+/** 만료일 빈 해외제조업소 코드를 수입식품정보마루에서 채우기(12/04). fixed = 숫자 하나 더 읽힌 코드 → 사이트 코드 */
 export const refreshFactories = () =>
-  api<{ filled: string[]; failed: string[] }>(`/registry/factories/refresh`, { method: "POST" });
+  api<{ filled: string[]; failed: string[]; fixed?: { code: string; site_code: string }[]; by_name?: { code: string; site_code: string }[] }>(`/registry/factories/refresh`, {
+    method: "POST",
+  });
+
+/** 담당자 만료일(직접 입력 또는 업소명 검색 결과에서 고름, 12/04). null = 모름 */
+export const patchFactoryExpires = (code: string, expiresOn: string | null, name = "") =>
+  api<FactoryCode>(`/registry/factories/${encodeURIComponent(code)}/expires`, {
+    method: "PATCH",
+    body: JSON.stringify({ expires_on: expiresOn, name }),
+  });
+
+export type SiteFactory = { code: string; name: string; country: string; address: string; expires_on: string };
+/** 업소명으로 수입식품정보마루 찾기(코드를 잘못 가져온 경우, 12/04) */
+export const searchFactorySite = (name: string) =>
+  api<SiteFactory[]>(`/registry/factories/search${qs({ name })}`);
 
 export const sendAlerts = (shipperId: string) =>
   api<SendOut>(`/registry/alerts/send${qs({ shipper_id: shipperId })}`, { method: "POST" });
@@ -82,9 +100,18 @@ export const driveImportRegistry = (shipperId: string, force = false) =>
     method: "POST",
   });
 
+export type ItemCodesOut = { ok: boolean; reason?: string; files?: number; read?: number; codes?: number; factories?: number };
+/** 선적서류 폴더의 '수입신고서' PDF → 품목코드 표(오래 걸려 따로, 12/04) */
+export const driveItemCodes = (shipperId: string, force = false) =>
+  api<ItemCodesOut>(`/registry/drive-item-codes?shipper_id=${encodeURIComponent(shipperId)}${force ? "&force=true" : ""}`, {
+    method: "POST",
+  });
+
 /** 모델별 수입신고서 전부 + 연결된 실적번호(규칙 확인용, google-test 전용 12/04) */
 export type DeclRow = {
   model: string;
+  /** 화면에 보일 이름: 모델 코드 또는 영문 제품명 전체(12/04) */
+  label?: string;
   receipt_no: string;
   receipt_date: string;
   accepted_date: string;

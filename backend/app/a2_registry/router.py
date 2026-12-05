@@ -49,6 +49,17 @@ async def upload_docs(shipper_id: str = Form(...), files: list[UploadFile] = Fil
     return body
 
 
+@router.post("/drive-item-codes")
+def drive_item_codes(shipper_id: str, force: bool = False) -> dict:
+    """선적서류 폴더 '수입신고서' PDF → 품목코드·업소번호 표(오래 걸려 따로, 12/04) → 다시 판단."""
+    from app.a2_registry.drive_import.service import import_item_codes
+
+    out = import_item_codes(shipper_id, force)
+    if out.get("ok") and out.get("read"):
+        out["rejudged"] = rows_service.rejudge(shipper_id)
+    return out
+
+
 @router.post("/drive-import")
 def drive_import(shipper_id: str, force: bool = False) -> dict:
     """드라이브 '현품 사진 및 라벨' 폴더의 수입신고서 JSON·시험성적서 → 등록 → 다시 판단(google-test 전용, 12/04)."""
@@ -68,14 +79,12 @@ def commit(upload_id: str, body: CommitIn) -> dict:
     out["rejudged"] = fill_service.fill(out["shipper_id"])["judged"]
     up = store.get_upload(upload_id) or {}
     out["drive"] = drive.status()
-    if out["drive"]["ok"]:
-        for c in up.get("candidates", []):
-            folder = store_folder(out["shipper_id"], c)
-            path = next(
-                iter(sorted((records_dir(out["shipper_id"])).glob(f"{c['doc_id']}_*"))), None
-            )
-            if path:
-                drive.upload(path, c["filename"], folder)
+    # A2-4: 직접 올린 서류는 드라이브(연습용 쓰기 폴더)의 서류 접수/{화주}기업/현품 사진 및 라벨/{모델·실적번호}/에도 저장
+    from app.a2_registry.drive_sync.service import save_upload
+
+    out["drive_saved"] = save_upload(
+        out["shipper_id"], up.get("candidates", []), records_dir(out["shipper_id"])
+    )
     return out
 
 
@@ -129,14 +138,20 @@ def confirm_model_record(body: ConfirmIn) -> Record:
     """담당자가 고른 실적번호를 그 모델에 확정(google-test 전용 12/04). 다음부터 이 모델은 '실적 연결됨'."""
     from app.a2_registry.drive_import.manual_link import confirm
 
-    return confirm(body.shipper_id, body.model, body.record_no, body.note)
+    rec = confirm(body.shipper_id, body.model, body.record_no, body.note)
+    fill_service.fill(
+        body.shipper_id
+    )  # 확정한 실적으로 검역이력 다시 판단(12/05, 실적 수정과 같게)
+    return rec
 
 
 @router.delete("/overview/confirm")
 def undo_model_record(shipper_id: str, model: str, record_no: str) -> Record:
     from app.a2_registry.drive_import.manual_link import undo
 
-    return undo(shipper_id, model, record_no)
+    rec = undo(shipper_id, model, record_no)
+    fill_service.fill(shipper_id)  # 취소도 다시 판단(12/05)
+    return rec
 
 
 @router.get("/records/{record_no}")
@@ -179,6 +194,8 @@ def get_alerts(shipper_id: str | None = None, within_days: int | None = None) ->
     ok, why = gmail.configured()
     return {
         "items": [a.model_dump() for a in items],
+        # 이미 만료(12/04): 화면에만, 메일 없음
+        "expired": [a.model_dump() for a in alerts.expired(shipper_id)],
         "summary": alerts.summary(items),
         "mail": {"ok": ok, "reason": why},
         "today": date.today().isoformat(),

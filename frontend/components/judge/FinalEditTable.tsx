@@ -8,10 +8,11 @@
 //   (칸을 옮길 때 바뀐 줄만 다시 그린다 — 400행에서 방향키가 느리던 것, 12/01). 담당: LSY
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ClipboardEvent, KeyboardEvent, MouseEvent } from "react";
+import type { ClipboardEvent, CSSProperties, KeyboardEvent, MouseEvent } from "react";
 
-import { onHistorySync, scheduleHistorySync } from "@/components/judge/historySync";
+import { onHistorySync, scheduleHistorySync, watchSheetChecks } from "@/components/judge/historySync";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
+import { diffValue, shipperDiffColumn } from "@/components/judge/groupDiff";
 import { materialColorMap } from "@/components/judge/materialColors";
 import { RowFilter, emptyFilter, passes } from "@/components/judge/RowFilter";
 import type { RowFilterState } from "@/components/judge/RowFilter";
@@ -46,7 +47,22 @@ const th = {
 // 왼쪽 고정 칸: 신고건·B/L (가로로 넘겨도 어느 행인지 보이게)
 const STICKY_LEFT = [0]; // 신고건 칸만 고정(B/L은 고정 안 함), 너비는 내용에 딱 맞게(12/03)
 const stickyCol = (c: number, bg: string) =>
-  c < STICKY_LEFT.length ? ({ position: "sticky", left: STICKY_LEFT[c], background: bg, zIndex: 1, ...(c === STICKY_LEFT.length - 1 ? { boxShadow: `inset -2px 0 0 ${colors.border}` } : {}) } as const) : {};
+  c < STICKY_LEFT.length ? ({ position: "sticky", left: STICKY_LEFT[c], background: bg, zIndex: 3, boxSizing: "border-box" } as const) : {};
+// 신고건 칸 고정 너비 + 그 옆 구분 칸(따로 한 칸, 12/04 LSY): 둘 다 왼쪽 고정, 구분 오른쪽에 진한 선으로 B/L과 나눔
+const GROUP_W = 150;
+const DIFF_W = 170;
+const diffCell = (bg: string) =>
+  ({
+    position: "sticky",
+    left: GROUP_W,
+    zIndex: 3, // 뒤 칸이 비쳐 지나가지 않게 + 너비를 선 포함으로 맞춤(separate 표, 12/05 LSY)
+    boxSizing: "border-box",
+    background: bg,
+    width: DIFF_W,
+    minWidth: DIFF_W,
+    maxWidth: DIFF_W,
+    borderRight: `2px solid ${colors.border}`, // 얇고 연하게(12/05 LSY)
+  }) as const;
 const tdBase = {
   padding: "4px 8px",
   borderBottom: `1px solid ${colors.border}`,
@@ -60,7 +76,10 @@ const tdBase = {
 } as const;
 
 type Pos = { r: number; c: number };
-type Line = { row: HistoryRow; group: string; newGroup: boolean; vals: string[]; declId: string; declRows: string[]; matColor?: string };
+
+const NOTE_COL = "비고"; // 마우스 올림 글자만 ⚠️마다 줄바꿈(칸은 한 줄)
+const WIDTH_KEY = "lsy.finalEdit.colWidths";
+type Line = { row: HistoryRow; group: string; newGroup: boolean; vals: string[]; declId: string; declRows: string[]; matColor?: string; diff?: string };
 
 function toValue(column: string, text: string): CellValue {
   const t = text.trim();
@@ -96,6 +115,14 @@ type RowProps = {
   onPick: (line: Line) => void;
 };
 
+function diffTdOf(line: Line, lock: boolean) {
+  return (
+    <td key="diff" title={line.diff || undefined} style={{ ...tdBase, ...diffCell(lock ? colors.bgSubtle : colors.bg), color: colors.text }}>
+      {line.diff ?? ""}
+    </td>
+  );
+}
+
 const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, picked, pickable, onPick }: RowProps) {
   const lock = locked(line.row);
   // 확인할 칸 이름 — 가로로 넘기기 전에도 보이게 맨 앞(신고건 칸)에 ⚠ 표시(피드백 11월 '첫 열에 느낌표', 12/03)
@@ -120,7 +147,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
     />
   );
   return (
-    <tr style={{ borderTop: line.newGroup && r > 0 ? `3px solid ${colors.border}` : undefined, background: lock ? colors.bgSubtle : undefined }}>
+    <tr style={{ background: lock ? colors.bgSubtle : undefined }}>
       {line.vals.map((v, c) => {
         const field = c > 0 ? line.row.cells[columns[c - 1]] : undefined;
         const manual = field?.final_value != null;
@@ -139,13 +166,21 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
               onDown(r, c, e.shiftKey);
             }}
             onDoubleClick={() => onStart(r, c)}
-            title={c === 0 ? undefined : [v, manual ? F.manual : "", check && field?.memo ? field.memo : ""].filter(Boolean).join(" · ")}
+            // 검역이력은 엑셀처럼 한 줄(12/04 LSY). 마우스를 올리면 전체 — 비고는 ⚠️마다 줄을 나눠 보임
+            title={c === 0 ? undefined : [columns[c - 1] === NOTE_COL ? String(v ?? "").replace(/\s*(?=⚠)/g, "\n").trim() : v, manual ? F.manual : "", check && field?.memo ? field.memo : ""].filter(Boolean).join(" · ")}
             style={{
               ...tdBase,
+              // 신고건 경계 굵은 선: tr 대신 칸에 그림(선이 칸과 같이 움직이게, 12/05 LSY)
+              borderTop: line.newGroup && r > 0 ? `3px solid ${colors.border}` : undefined,
+              // 칸 너비: 머리글에서 끌어 바꾼 값(표의 CSS 변수 --w{c}, 12/04 LSY). 없으면 기본(최대 260)
+              ...(c === 0
+                ? { width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W }
+                : { width: `var(--w${c}, auto)`, maxWidth: `var(--w${c}, 260px)` }),
               ...stickyCol(c, check ? colors.needCheckSoft : lock ? colors.bgSubtle : colors.bg),
               cursor: canEdit ? "cell" : "default",
-              color: c === 0 || !canEdit ? colors.muted : colors.text,
-              fontWeight: c === 0 && line.newGroup ? 700 : 400,
+              // 문제 칸(12/04): 빨간 굵은 글자로만 표시(LSY: 색·표시 중 하나만). 빈 칸은 '확인 필요'
+              color: check ? colors.mismatch : c === 0 ? colors.muted : colors.text, // 고칠 수 없는 칸도 진하게(12/04)
+              fontWeight: check || (c === 0 && line.newGroup) ? 700 : 400,
               background: check
                 ? colors.needCheckSoft
                 : c < STICKY_LEFT.length
@@ -155,7 +190,11 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                   : columns[c - 1] === MATERIAL_COL
                     ? line.matColor // 원본 시트처럼 같은 재질 = 같은 색(12/01)
                     : undefined,
-              boxShadow: sel ? `inset 0 0 0 2px ${colors.primary}` : manual ? `inset 3px 0 0 ${colors.edited}` : "none",
+              boxShadow: sel
+                ? `inset 0 0 0 2px ${colors.primary}`
+                : manual
+                    ? `inset 3px 0 0 ${colors.edited}`
+                    : "none",
             }}
           >
             {editC === c ? (
@@ -191,12 +230,14 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                   ) : null}
                 </span>
               </span>
+            ) : check ? (
+              <span>{String(v ?? "").trim() ? v : F.checkEmpty}</span>
             ) : (
               v
             )}
           </td>
         );
-      })}
+      }).flatMap((td, c) => (c === 0 ? [td, diffTdOf(line, lock)] : [td]))}
     </tr>
   );
 });
@@ -223,26 +264,73 @@ export function FinalEditTable({
   const [sync, setSync] = useState<{ state: "idle" | "waiting" | "busy"; out: HistorySheetOut | null }>({ state: "idle", out: null });
   const tableRef = useRef<HTMLTableElement | null>(null);
   const keyMove = useRef(false);
+  // 칸 너비(12/04 LSY): 칸 이름 → px. 이 PC 브라우저에만 기억(없어도 기본 너비로 그림)
+  const [widths, setWidths] = useState<Record<string, number>>({});
+  useEffect(() => {
+    try {
+      setWidths(JSON.parse(localStorage.getItem(WIDTH_KEY) ?? "{}") as Record<string, number>);
+    } catch {
+      /* 기억한 너비가 없으면 기본 */
+    }
+  }, []);
+  const setWidth = useCallback((col: string, w: number | undefined) => {
+    setWidths((old) => {
+      const next = { ...old };
+      if (w === undefined) delete next[col];
+      else next[col] = w;
+      try {
+        localStorage.setItem(WIDTH_KEY, JSON.stringify(next));
+      } catch {
+        /* 저장 못 해도 화면은 그대로 */
+      }
+      return next;
+    });
+  }, []);
+  const startResize = (e: MouseEvent<HTMLElement>, col: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const th0 = (e.currentTarget.parentElement as HTMLElement | null)?.offsetWidth ?? 120;
+    const x0 = e.clientX;
+    const move = (ev: globalThis.MouseEvent) => setWidth(col, Math.max(40, Math.round(th0 + ev.clientX - x0)));
+    const up = () => {
+      window.removeEventListener("mousemove", move);
+      window.removeEventListener("mouseup", up);
+    };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+  };
+  const colVars = useMemo(() => {
+    const out: Record<string, string> = {};
+    columns.forEach((c, j) => {
+      if (widths[c]) out[`--w${j + 1}`] = `${widths[c]}px`;
+    });
+    return out;
+  }, [columns, widths]);
 
   useEffect(() => setData(rows), [rows]);
 
+  // 구분 칸(12/04 LSY): 화주 하나에 칸 1개로 통일 — 여러 행 신고건에서 값이 가장 자주 갈리는 칸(예: A사 모델, B사 영문 제품명)
+  const diffCol = useMemo(() => {
+    const byId = new Map(data.map((r) => [r.row_id, r]));
+    return shipperDiffColumn(decls.map((d) => d.row_ids.map((id) => byId.get(id)).filter((r): r is HistoryRow => !!r)), columns);
+  }, [data, decls, columns]);
   // 신고건 순서대로, 신고건 밖 행은 맨 뒤. 칸 글자는 행이 바뀔 때만 다시 만든다
   const all = useMemo(() => {
     const byId = new Map(data.map((r) => [r.row_id, r]));
-    const out: { row: HistoryRow; group: string; declId: string; declRows: string[] }[] = [];
+    const out: { row: HistoryRow; group: string; declId: string; declRows: string[]; diff?: string }[] = [];
     const used = new Set<string>();
-    decls.forEach((d, i) =>
+    decls.forEach((d, i) => {
       d.row_ids.forEach((id) => {
         const r = byId.get(id);
         if (r && !used.has(id)) {
-          out.push({ row: r, group: F.group(i + 1), declId: d.declaration_id, declRows: d.row_ids });
+          out.push({ row: r, group: F.group(i + 1), declId: d.declaration_id, declRows: d.row_ids, diff: diffValue(r, diffCol) });
           used.add(id);
         }
-      }),
-    );
-    data.filter((r) => !used.has(r.row_id)).forEach((r) => out.push({ row: r, group: F.noGroup, declId: "", declRows: [] }));
+      });
+    });
+    data.filter((r) => !used.has(r.row_id)).forEach((r) => out.push({ row: r, group: F.noGroup, declId: "", declRows: [], diff: diffValue(r, diffCol) }));
     return out;
-  }, [data, decls]);
+  }, [data, decls, diffCol]);
 
   // 칸 글자 기억: 칸 목록이 바뀌면 새로(행이 칸 목록보다 먼저 와서 첫 칸만 보이던 문제, 12/01)
   const cache = useRef(new WeakMap<HistoryRow, { cols: string[]; vals: string[] }>());
@@ -319,6 +407,17 @@ export function FinalEditTable({
     () =>
       onHistorySync((sid, s) => {
         if (sid === shipperId) setSync((old) => ({ state: s.state, out: s.out ?? (s.state === "idle" ? null : old.out) }));
+      }),
+    [shipperId],
+  );
+
+  // 시트 체크박스(A1)로 품목사항을 만들었으면 알려 준다(12/04 LSY). 체크가 풀린 시트를 다시 반영하도록 예약도 한다.
+  const [sheetMade, setSheetMade] = useState("");
+  useEffect(
+    () =>
+      watchSheetChecks(shipperId, (out) => {
+        setSheetMade(F.sheetMade(out.made ?? 0, (out.failed ?? []).join(" / ")));
+        scheduleHistorySync(shipperId);
       }),
     [shipperId],
   );
@@ -583,6 +682,11 @@ export function FinalEditTable({
           </a>
         )}
       </div>
+      {sheetMade && (
+        <div style={{ fontSize: font.sm, color: colors.muted }} aria-live="polite">
+          {sheetMade}
+        </div>
+      )}
       {error !== null && <ErrorLine error={error} />}
       <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
         <Button small variant="primary" disabled={!picked.ids.length} onClick={goItems}>
@@ -598,17 +702,45 @@ export function FinalEditTable({
       <RowFilter value={filter} onChange={setFilter} columns={columns} shown={nRows} total={all.length} unit="행" />
       {nRows === 0 && <div style={{ fontSize: font.sm, color: colors.muted }}>{JUDGE.rowFilter.none}</div>}
       <div style={{ overflow: "auto", maxHeight: "70vh" }}>
-        <table ref={tableRef} onKeyDown={onKeyDown} onMouseOver={onOver} onPaste={(e) => void onPaste(e)} style={{ borderCollapse: "collapse", minWidth: "100%" }} aria-label={F.label}>
+        <table
+          ref={tableRef}
+          onKeyDown={onKeyDown}
+          onMouseOver={onOver}
+          onPaste={(e) => void onPaste(e)}
+          // separate: collapse면 고정 칸·너비 끌기 때 세로선이 제자리에 남음 → 칸마다 선을 그려 같이 움직이게(12/05 LSY)
+          style={{ borderCollapse: "separate", borderSpacing: 0, minWidth: "100%", ...colVars } as CSSProperties}
+          aria-label={F.label}
+        >
           <thead>
             <tr>
-              <th style={{ ...th, ...stickyCol(0, colors.bg), zIndex: 3 }}>{F.groupCol}</th>
+              <th style={{ ...th, ...stickyCol(0, colors.bg), width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W, zIndex: 5 /* 옆으로 넘길 때 다른 머리글이 위로 지나가지 않게(12/04) */ }}>{F.groupCol}</th>
+              <th title={diffCol ? F.diffHead(diffCol) : F.diffTitle} style={{ ...th, ...diffCell(colors.bg), zIndex: 5, overflow: "hidden", textOverflow: "ellipsis" }}>
+                {F.diffCol}
+                {diffCol && <span style={{ color: colors.muted, fontWeight: 400 }}> {diffCol.split(" (")[0].split("(")[0]}</span>}
+              </th>
               {columns.map((c, j) => (
                 <th
                   key={c}
-                  style={{ ...th, ...(j === 0 ? { ...stickyCol(1, colors.bg), zIndex: 3 } : {}), color: COMPUTED.has(c) ? colors.muted : colors.text }}
+                  style={{
+                    ...th,
+                    ...(j === 0 ? stickyCol(1, colors.bg) : {}),
+                    color: COMPUTED.has(c) ? colors.muted : colors.text,
+                    width: widths[c],
+                    maxWidth: widths[c],
+                    ...(widths[c] ? { overflow: "hidden", textOverflow: "ellipsis" } : {}),
+                  }}
                   title={c}
                 >
                   {c.split(" (")[0]}
+                  {/* 엑셀처럼 머리글 오른쪽 끝을 끌어 칸 너비 바꾸기, 두 번 누르면 원래대로(12/04 LSY) */}
+                  <span
+                    role="separator"
+                    aria-orientation="vertical"
+                    title={F.resizeCol}
+                    onMouseDown={(e) => startResize(e, c)}
+                    onDoubleClick={() => setWidth(c, undefined)}
+                    style={{ position: "absolute", top: 0, right: 0, width: 7, height: "100%", cursor: "col-resize", zIndex: 4 }}
+                  />
                 </th>
               ))}
             </tr>

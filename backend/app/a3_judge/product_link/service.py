@@ -51,7 +51,10 @@ def product_choices(shipper_id: str) -> list[dict]:
     best: dict[str, dict] = {}
     for p in products_for(shipper_id):
         k = product_key(p)
-        if k and (k not in best or str(p.get("receipt_date") or "") >= str(best[k].get("receipt_date") or "")):
+        if k and (
+            k not in best
+            or str(p.get("receipt_date") or "") >= str(best[k].get("receipt_date") or "")
+        ):
             best[k] = p
     out = [
         {

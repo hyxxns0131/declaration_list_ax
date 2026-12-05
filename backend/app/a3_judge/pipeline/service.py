@@ -3,8 +3,11 @@
 판단 함수(judge_row 등)는 JudgeContext만 받는 순수 함수이고, 여기서 자료를 준비한다.
 """
 
+import re
 from datetime import date
 
+from app.a2_registry.drive_import.service import photo_models, photo_specs
+from app.a2_registry.drive_import.shipping_decl import item_codes
 from app.a2_registry.products.service import products_for
 from app.a2_registry.records.service import valid_records
 from app.a3_judge.factory.candidates import lookup
@@ -39,6 +42,12 @@ def build_context(
             or (p.get("receipt_date") or "") >= (latest[m].get("receipt_date") or "")
         ):
             latest[m] = p
+    # A사: 드라이브 모델 폴더 이름으로도 찾게(12/04 — JSON 모델 칸이 폴더 이름과 다른 신고서). 숫자뿐인 이름(B사
+    # 실적번호 폴더)·이미 있는 모델은 건너뜀
+    for p in products_for(shipper_id):
+        f = str(p.get("folder_name") or "").strip().upper()
+        if f and not re.fullmatch(r"[\d\s()-]+", f) and f not in latest:
+            latest[f] = {**p, "_match_note": f"드라이브 모델 폴더 '{f}'의 수입신고서"}
     doc_ids = sorted({i for r in targets for i in r.source_doc_ids})
     docs = {d.doc_id: d for d in work_db.documents_by_ids(doc_ids)}
     docs.update({d.doc_id: d for d in extra_docs or []})
@@ -50,6 +59,9 @@ def build_context(
         records=valid_records(shipper_id, today),
         products=latest,
         product_links=load_links(shipper_id),
+        item_codes=item_codes(shipper_id),
+        photo_models=photo_models(shipper_id),
+        photo_specs=photo_specs(shipper_id),
         docs=docs,
         factory_lookup=lookup,
         today=today or date.today(),

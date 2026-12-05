@@ -26,10 +26,16 @@ def test_snapshot_has_history_and_item_sheet_in_order(monkeypatch):
     b.cells["B/L Number"].final_value = "BL2-고침"
     snap = build_snapshot("A", [a, b, c], [_decl("D1", ["a"]), _decl("D2", ["c", "b"])], "t")
     assert snap["shipper"] == "A사" and snap["counts"] == {"rows": 3, "declarations": 2}
-    assert snap["history"]["columns"] == list(COLUMNS)
+    assert snap["history"]["columns"] == [
+        *COLUMNS,
+        "구분(같은 신고건 안 차이)",
+    ]  # B/L 맨 앞, 구분 열은 맨 끝(12/04)
     hist = snap["history"]["rows"]
-    assert hist[0][0] == "BL1" and hist[1] == []  # 신고건 사이 빈 행
-    assert hist[2][0] == "BL3" and hist[3][0] == "BL2-고침"  # 신고건 순서, 확정 값 우선
+    assert (hist[0][0], hist[0][-1]) == ("BL1", "") and hist[1] == []  # 신고건 사이 빈 행
+    assert (hist[2][0], hist[2][-1]) == ("BL3", "B/L Number: BL3") and (
+        hist[3][0],
+        hist[3][-1],
+    ) == ("BL2-고침", "B/L Number: BL2-고침")  # 신고건 순서, 확정 값 우선
     items = snap["item_sheet"]
     assert items["columns"] == list(FORM_HEADERS)
     assert [d["no"] for d in items["declarations"]] == [1, 2]

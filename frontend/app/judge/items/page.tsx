@@ -53,18 +53,16 @@ export default function JudgeItemsPage() {
 
   return (
     <div style={{ display: "grid", gap: space.md }}>
-      <PageHeader
-        title={I.title}
-        sub={I.sub}
-        actions={
-          ids && ids.length > 0 && shipperId ? (
-            <ItemSheetButton shipperId={shipperId} selectedRowIds={ids} onCreated={noop} lazy />
-          ) : undefined
-        }
-      />
-      <Link href="/judge/item-sheet/" style={{ fontSize: font.sm }}>
-        {I.back}
-      </Link>
+      <PageHeader title={I.title} sub={I.sub} />
+      {/* 만들기 버튼을 화면 오른쪽 끝이 아니라 제목 바로 아래 왼쪽에(가깝게, 12/05 LSY) */}
+      <div style={{ display: "flex", alignItems: "center", gap: space.md, flexWrap: "wrap" }}>
+        {ids && ids.length > 0 && shipperId && (
+          <ItemSheetButton shipperId={shipperId} selectedRowIds={ids} onCreated={noop} lazy />
+        )}
+        <Link href="/judge/item-sheet/" style={{ fontSize: font.sm }}>
+          {I.back}
+        </Link>
+      </div>
       {sheet && (
         <p style={{ margin: 0, fontSize: font.sm, color: colors.muted }}>
           {sheet.text}{" "}

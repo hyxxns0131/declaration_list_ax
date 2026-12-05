@@ -4,7 +4,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AppliedRules } from "@/components/judge/AppliedRules";
-import { DeclarationRowsTable } from "@/components/judge/DeclarationRowsTable";
+import { DeclarationRowsTable, MODEL_COLUMN } from "@/components/judge/DeclarationRowsTable";
+import { primaryColumn } from "@/components/judge/groupDiff";
 import { RowFilter, emptyFilter, needsCheck, passes } from "@/components/judge/RowFilter";
 import type { RowFilterState } from "@/components/judge/RowFilter";
 import { scheduleHistorySync } from "@/components/judge/historySync";
@@ -13,18 +14,15 @@ import { JUDGE_COLUMNS, JudgeEvidence } from "@/components/judge/JudgeEvidence";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, PageHeader } from "@/components/ui/Card";
-import { ShipperSelect } from "@/components/ui/ShipperSelect";
 import { EmptyState, ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
-import { shippers as getShippers } from "@/lib/api/core";
 import { getColumns, getHistory } from "@/lib/api/history";
 import { getDeclarations, rejudgeShipper } from "@/lib/api/judge";
 import { fmtDate, shown } from "@/lib/format";
 import { T } from "@/lib/text/common";
 import { JUDGE } from "@/lib/text/judge";
-import type { Shipper } from "@/lib/types/core";
 import type { Declaration, HistoryRow } from "@/lib/types/history";
-import { SHIPPER_KEY, rememberShipper } from "@/lib/hooks/useShipper";
+import { useShipper } from "@/lib/hooks/useShipper";
 
 const P = JUDGE.page;
 
@@ -40,8 +38,8 @@ function attention(row: HistoryRow): string {
 const td = { padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.md, verticalAlign: "top" } as const;
 
 export default function JudgePage() {
-  const [shippers, setShippers] = useState<Shipper[]>([]);
-  const [shipperId, setShipperId] = useState("");
+  // 화주는 사이드바 '화주' 목록에서만 바꾼다(12/04 통일). 바꾸면 이 화면도 바로 따라감
+  const { shipperId, error: shipperError } = useShipper();
   const [decls, setDecls] = useState<Declaration[] | null>(null);
   const [rows, setRows] = useState<HistoryRow[]>([]);
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -66,14 +64,8 @@ export default function JudgePage() {
   }, [shipperId]);
 
   useEffect(() => {
-    getShippers()
-      .then((list) => {
-        setShippers(list);
-        const saved = window.localStorage.getItem(SHIPPER_KEY);
-        setShipperId(list.find((s) => s.shipper_id === saved)?.shipper_id ?? list[0]?.shipper_id ?? "");
-      })
-      .catch(setError);
-  }, []);
+    if (shipperError) setError(shipperError);
+  }, [shipperError]);
 
   const load = useCallback(async () => {
     if (!shipperId) return;
@@ -95,7 +87,6 @@ export default function JudgePage() {
     setOpen(new Set());
     opened.current = false;
     if (!shipperId) return;
-    rememberShipper(shipperId);
     // 버튼 줄이기(12/01): [다시 판단]·[신고건 다시 계산]을 없애고 탭을 열 때 자동으로(확정 값·승인 행·수동 신고건은 그대로)
     setBusy(true);
     rejudgeShipper(shipperId, true)
@@ -110,6 +101,8 @@ export default function JudgePage() {
   }, [shipperId, load]);
 
   const byId = useMemo(() => new Map(rows.map((r) => [r.row_id, r])), [rows]);
+  // 맨 앞 기준 칸은 화면 전체 행으로 한 번만 정한다(신고건마다 칸 순서가 같게, 12/04)
+  const keyCol = useMemo(() => primaryColumn(rows, MODEL_COLUMN), [rows]);
   // 신고건 요약표도 엑셀처럼(칸 고르기·이동·Ctrl+C 복사). 펼친 행 표는 따로 동작(12/01)
   const keyText = (d: Declaration) => [d.key.vessel_key, d.key.factory_code, d.key.material, d.key.color, ...d.record_nos].join(" ");
   const all = (decls ?? []).map((d, i) => ({ d, n: i + 1 }));
@@ -158,7 +151,6 @@ export default function JudgePage() {
         sub={P.sub}
         actions={
           <>
-            <ShipperSelect shippers={shippers} value={shipperId} onChange={setShipperId} />
             {busy && <span style={{ fontSize: font.sm, color: colors.muted }}>{P.autoJudging}</span>}
           </>
         }
@@ -203,7 +195,16 @@ export default function JudgePage() {
                         </span>
                       )}
                     </td>
-                    <td colSpan={6} style={{ padding: space.xs }}>
+                    <td colSpan={6} style={{ padding: space.xs, fontSize: font.sm }}>
+                      <span style={{ marginRight: space.sm }}>
+                        {P.groupWhy(d.key.vessel_key.replace(/^모선명:/, ""), d.key.factory_code, d.key.material, d.key.color ?? "")}
+                      </span>
+                      <span style={{ color: colors.muted, marginRight: space.sm }}>
+                        {(() => {
+                          const names = productNames(d.row_ids.map((id) => byId.get(id)).filter((r): r is HistoryRow => !!r));
+                          return names.length ? P.groupProducts(names.slice(0, 3), names.length - 3) : null;
+                        })()}
+                      </span>
                       {d.warnings.map((w) => (
                         <Badge key={w} tone="mismatch" title={w}>
                           ⚠ {w.replace(/^\?\s*/, "")}
@@ -213,7 +214,7 @@ export default function JudgePage() {
                   </tr>
                   {isOpen && (
                     <tr>
-                      <td colSpan={7} style={{ padding: `${space.xs}px ${space.lg}px ${space.md}px` }}>
+                      <td colSpan={7} style={{ padding: `${space.xs}px 0 ${space.md}px` }}>
                         <DeclarationRowsTable
                           rows={d.row_ids.map((id) => byId.get(id)).filter((r): r is HistoryRow => !!r)}
                           activeId={null}
@@ -221,6 +222,7 @@ export default function JudgePage() {
                           attention={attention}
                           decl={{ factoryCode: d.key.factory_code, material: d.key.material, recordNos: d.record_nos }}
                           columns={cols}
+                          keyColumn={keyCol}
                         />
                         {d.row_ids.some((id) => !byId.get(id)) && (
                           <div style={{ color: colors.muted, fontSize: font.sm }}>{P.rowMissing}</div>
@@ -254,4 +256,17 @@ export default function JudgePage() {
       )}
     </div>
   );
+}
+
+
+/** 신고건 안 제품 이름(겹치지 않게): 영문 제품명 → 한글 제품명 → 모델. 숫자뿐인 품목코드는 이름이 없을 때만(12/04) */
+function productNames(rows: HistoryRow[]): string[] {
+  const out: string[] = [];
+  for (const r of rows) {
+    const en = String(shown(r.cells["영문 제품명"]) ?? "").trim();
+    const ko = String(shown(r.cells["한글 제품명(모델넘버)"]) ?? "").trim();
+    const name = [en, ko, r.model].find((v) => v && !/^\d+$/.test(v)) ?? r.model;
+    if (name && !out.includes(name)) out.push(name);
+  }
+  return out;
 }

@@ -1,0 +1,120 @@
+"""재질 구분표를 법령자료(공전 원문)에서 읽기. 담당: LSY [신규] (12/04 LSY: 하드코딩하지 말고 법령에서)
+
+출처: Supabase law_documents(PM이 올린 법령자료, 공개 표 — core/storage/public_db 읽기만) 중 '공전 원문'.
+본문의 「Ⅴ. 재질별 규격 › 7. 유리제, 도자기제, 법랑 및 옹기류」 구분 표(가. 유리제 / 나. 도자기제·옹기류 / 다. 법랑)를
+조건 표(tables.py 형식: {재질: [{label, depth_min_cm, depth_max_cm, volume_min_ml, volume_max_ml, heat, flat}]})로 바꾼다.
+고시가 개정돼 법령자료가 바뀌면 그대로 따라간다. 화주 설정 spec_class_table이 있으면 그것이 먼저다.
+표 글자는 '|'로 칸이 나뉘고(합친 칸은 아래 행에서 생략됨), 수치 칸(mg/L·㎍/㎠ 이하)이 나오면 한 행이 끝난다.
+"""
+
+import re
+
+from app.a3_judge.spec_class.family import FAMILIES
+
+SOURCE = "공전 원문(법령자료) 재질별 규격 구분 표"
+_SECTION = re.compile(r"([가-하])\.\s*(유리제|도자기제\s*[·ㆍ.,]\s*옹기류|법랑)\s*\|")
+_DEPTH = re.compile(r"깊이가?\s*([\d.]+)\s*(cm|mm)\s*(이상|미만)")
+_VOL = re.compile(r"([\d.]+)\s*(mL|ml|L|ℓ)\s*(이상|미만|이하|초과)")
+_VALUE = re.compile(r"(mg|㎍|μg|µg)\s*/|^[\d.]+$")  # 수치 칸(단위 있음, 또는 숫자만)
+_HEADER = {"구분", "납", "카드뮴", "비소", "안티몬"}
+
+
+def _ml(num: str, unit: str) -> float:
+    v = float(num)
+    return v * 1000 if unit in ("L", "ℓ") else v
+
+
+def _families(head: str) -> list[str]:
+    return [f for f in FAMILIES if f in head]
+
+
+def _rows(cells: list[str]) -> list[dict]:
+    """한 재질 표의 칸들 → 조건 행 목록. 상태: 깊이 → 가열조리용 → 용량 순서로 위 칸이 바뀌면 아래 조건을 지운다."""
+    out: list[dict] = []
+    depth: dict = {}
+    heat: dict = {}
+    vol: dict = {}
+    labels: dict[str, str] = {}
+    flat_alt = False
+    in_values = False
+    for c in cells:
+        cc = c.replace(" ", "")
+        if not cc or cc in _HEADER:
+            continue
+        if _VALUE.search(c):
+            if not in_values and (depth or heat or vol or flat_alt):
+                label = " · ".join(v for k, v in labels.items() if v)
+                base = {**depth, **heat, **vol, "label": label}
+                new = (
+                    [{"flat": True, "label": label}] if flat_alt else []
+                )  # 채울 수 없거나 얕음 → 평판 행 먼저
+                for r in [*new, base]:
+                    if r not in out:
+                        out.append(r)
+            in_values = True
+            continue
+        in_values = False
+        changed = False
+        if m := _DEPTH.search(c):
+            v = float(m.group(1)) / (10 if m.group(2) == "mm" else 1)
+            depth = {"depth_min_cm": v} if m.group(3) == "이상" else {"depth_max_cm": v}
+            flat_alt = "채울수없" in cc
+            heat, vol = {}, {}
+            labels = {"depth": c.strip(), "heat": "", "vol": ""}
+            changed = True
+        if "가열조리용" in cc:
+            heat = {"heat": "이외" not in cc}
+            vol = {}
+            labels["heat"], labels["vol"] = c.strip() if not changed else "", ""
+            changed = True
+        if "용량" in cc:
+            vol = {}
+            for num, unit, op in _VOL.findall(c):
+                key = "volume_min_ml" if op in ("이상", "초과") else "volume_max_ml"
+                vol[key] = _ml(num, unit)
+            if not changed:
+                labels["vol"] = c.strip()
+    return out
+
+
+def parse_law_table(text: str) -> dict:
+    """공전 본문 글자 → {재질: [조건 행]}(순수 함수). 못 찾으면 {}."""
+    found: dict[str, list[dict]] = {}
+    marks = list(_SECTION.finditer(text or ""))
+    for i, m in enumerate(marks):
+        fams = _families(m.group(2))
+        if not fams or any(f in found for f in fams):
+            continue  # 같은 표가 본문에 또 나오면 처음 것만
+        end = marks[i + 1].start() if i + 1 < len(marks) else min(len(text), m.end() + 3000)
+        chunk = text[m.end() : end]
+        nxt = re.search(r"\|\s*\d+\.\s", chunk)  # 다음 재질 번호(8. 전분제 등)에서 끊음
+        cells = [c.strip() for c in (chunk[: nxt.start()] if nxt else chunk).split("|")]
+        rows = _rows(cells)
+        if rows:
+            for f in fams:
+                found[f] = rows
+    return found
+
+
+_CACHE: dict[str, dict] = {}
+
+
+def law_spec_table() -> dict:
+    """법령자료에서 읽은 구분표(한 번 읽으면 기억). 못 읽으면 {} → 지금처럼 입력값만 정리."""
+    if "t" in _CACHE:
+        return _CACHE["t"]
+    table: dict = {}
+    try:
+        from app.core.storage.public_db import select_public
+
+        docs = select_public("law_documents", {"select": "doc_no,title,body"}, limit=50)
+        for d in sorted(docs, key=lambda d: str(d.get("doc_no") or "")):
+            if "공전" in str(d.get("title") or ""):
+                table = parse_law_table(str(d.get("body") or ""))
+                if table:
+                    table["_source"] = f"{SOURCE} — {d.get('doc_no')} {d.get('title')}"  # type: ignore[assignment]
+                    break
+    except Exception:  # noqa: BLE001 — 법령자료를 못 읽어도 판단은 계속(입력값만 정리)
+        table = {}
+    _CACHE["t"] = table
+    return table

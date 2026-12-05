@@ -175,6 +175,17 @@ def create_item_sheet(
         params={"valueInputOption": "RAW"},
         json={"range": "A1", "majorDimension": "ROWS", "values": values},
     )
+    try:  # 위아래 가운데·칸 너비 = 내용(12/04 LSY). 보기용이라 실패해도 만든 것으로 둔다
+        from app.a3_judge.item_sheet.fit import sheet_requests
+
+        meta = _call(
+            "GET", f"{SHEETS_API}/{sid}", h, params={"fields": "sheets.properties.sheetId"}
+        )
+        gid = meta["sheets"][0]["properties"]["sheetId"]
+        reqs = sheet_requests(gid, values, header_row=0)
+        _call("POST", f"{SHEETS_API}/{sid}:batchUpdate", h, json={"requests": reqs})
+    except Exception:  # noqa: BLE001
+        pass
     try:
         mark_stale(shipper_id, h)
     except AppError:
