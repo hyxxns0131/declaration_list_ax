@@ -462,8 +462,9 @@ def _maker_inner(
 
 
 SPEC_COND_RE = re.compile(
-    r"(\d+(?:\.\d+)?)\s*(cm|㎝|mm|㎜|ml|mL|㎖|L|ℓ|리터)\s*(이상|미만|이하|초과)", re.IGNORECASE
+    r"(\d+(?:\.\d+)?)\s*(cm|㎝|mm|㎜|ml|mL|㎖|L|ℓ|리터)?\s*(이상|미만|이하|초과)", re.IGNORECASE
 )
+# 단위 없이 '(2.5 이상)'만 적힌 성적서 비고(12/05 B사)는 깊이 cm로 본다(성적서 관행: 깊이 2.5cm 기준) — 확인 필요
 SPEC_REPORT_NOTE = "시험성적서 검체 구분 — 확인 필요"
 
 
@@ -471,6 +472,7 @@ def spec_conditions(text: str) -> list[str]:
     """성적서 검체 글자('볼 *2.5cm이상: 도자기제') → ['깊이 2.5cm 이상']. 길이 단위는 깊이, 부피 단위는 용량."""
     out: list[str] = []
     for num, unit, cmp in SPEC_COND_RE.findall(text or ""):
+        unit = unit or "cm"
         u = unit.lower()
         kind = "깊이" if u in ("cm", "㎝", "mm", "㎜") else "용량"
         unit_txt = {
@@ -503,7 +505,13 @@ def _report_spec_candidates(row: HistoryRow, ctx: JudgeContext) -> list[str]:
 
 
 # 검체 부위 이름 ↔ 서류 영문명 낱말(12/05: 성적서는 '볼·접시', 서류 영문명은 'BOWL·PLATE')
-PART_WORDS = {"볼": ("BOWL",), "접시": ("PLATE", "DISH"), "컵": ("CUP", "MUG"), "뚜껑": ("LID",)}
+PART_WORDS = {
+    "볼": ("BOWL",),
+    "접시": ("PLATE", "DISH"),
+    "컵": ("CUP", "MUG"),
+    "뚜껑": ("LID",),
+    "숟가락": ("SPOON",),
+}
 
 
 def _color_words(color: str) -> set[str]:
