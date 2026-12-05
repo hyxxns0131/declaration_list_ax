@@ -1,6 +1,7 @@
 "use client";
 // ⑤ 규칙 버전 보기 (AGENTS 5-6, 12/03). 지금 보기 / 과거 버전 보기를 나눈다. 담당: JUJ
-// - 과거 기록은 읽기 전용: 설정 저장·행 수정 없음. 예외 하나 — 마지막 날 고치기는 원래 기록을 두고 수정 한 줄을 추가한다(HS 결정 12/04).
+// - 과거 기록은 읽기 전용: 설정 저장·행 수정 없음. 날짜 정정 버튼 없음(회의 결정 12/05).
+// - 버전 이름 = 검역이력 엑셀 파일 이름(회의 결정 12/05): 백엔드가 준 label·filename을 그대로 쓴다.
 // - core 한계: '기록 0건'과 '조회 실패'를 구분하지 못한다 → 빈 목록을 '기록 없음'으로 단정하지 않고 서버 안내를 그대로 보인다.
 import {
   useCallback,
@@ -22,8 +23,10 @@ import { colors, font, space } from "@/components/ui/tokens";
 import {
   getCurrentRuleView,
   getHeldRecord,
+  downloadVersionHistory,
   getRuleVersion,
   listRuleVersions,
+  type VersionRef,
   type CurrentRuleView,
   type HeldRecordDetail,
   type RuleChange,
@@ -34,7 +37,7 @@ import {
 import { SETTINGS } from "@/lib/text/settings";
 
 const TX = SETTINGS.versions;
-type Pick = "current" | number | `held:${string}`; // 숫자 = Supabase 버전 id, held:<key> = 이 PC 보관 기록
+type Pick = VersionRef; // "current" · 숫자 = Supabase 버전 id · held:<key> = 이 PC 보관 기록
 type Shown =
   | { kind: "current"; c: CurrentRuleView }
   | { kind: "past"; v: RuleVersionDetail }
@@ -161,7 +164,7 @@ function RulesList({
   );
 }
 
-function SnapshotTables({ snap }: { snap: VersionSnapshot | null }) {
+function SnapshotTables({ snap, note }: { snap: VersionSnapshot | null; note?: string }) {
   if (!snap) return <Notice tone="warn">{TX.snapshotMissing}</Notice>;
   const history = snap.history ?? { columns: [], rows: [] };
   const items = snap.item_sheet ?? { columns: [], declarations: [] };
@@ -174,6 +177,11 @@ function SnapshotTables({ snap }: { snap: VersionSnapshot | null }) {
         </p>
       )}
       <Card title={TX.historyTitle(rowCount)}>
+        {note && (
+          <p data-testid="snapshot-note" style={{ margin: `0 0 ${space.sm}px`, color: colors.needCheck, fontSize: font.sm }}>
+            {note}
+          </p>
+        )}
         <Grid columns={history.columns} rows={history.rows} />
       </Card>
       <Card title={TX.itemTitle} style={{ marginTop: space.md }}>
@@ -209,7 +217,56 @@ function FixHistory({ v }: { v: RuleVersionDetail }) {
   );
 }
 
-function PastView({ v }: { v: RuleVersionDetail }) {
+/** 검역이력 엑셀 내려받기. 화면에 보이는 버전 이름과 같은 파일 이름(filename)을 쓴다 */
+function HistoryDownload({
+  shipperId,
+  target,
+  filename,
+  past,
+}: {
+  shipperId: string;
+  target: VersionRef;
+  filename: string;
+  past: boolean;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const run = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await downloadVersionHistory(shipperId, target, filename);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div style={{ marginTop: space.sm }}>
+      <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
+        <Button small onClick={() => void run()} disabled={busy} aria-busy={busy}>
+          {busy ? TX.downloading : TX.download}
+        </Button>
+        <span style={{ color: colors.muted, fontSize: font.sm }} data-testid="history-filename">
+          {TX.downloadName(filename)}
+        </span>
+      </div>
+      <p style={{ margin: `${space.xs}px 0 0`, color: colors.muted, fontSize: font.sm }}>
+        {past ? TX.downloadPast : TX.downloadCurrent}
+      </p>
+      {error !== null && (
+        <div style={{ marginTop: space.xs }}>
+          <span style={{ color: colors.mismatch, fontSize: font.sm }}>{TX.downloadFailed}</span>
+          <ErrorLine error={error} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PastView({ v, shipperId }: { v: RuleVersionDetail; shipperId: string }) {
   return (
     <>
       <Card>
@@ -222,8 +279,9 @@ function PastView({ v }: { v: RuleVersionDetail }) {
           }}
         >
           <Badge tone="neutral">{TX.pastBadge}</Badge>
-          <strong>{v.name}</strong>
+          <strong data-testid="version-label">{v.label}</strong>
         </div>
+        <HistoryDownload shipperId={shipperId} target={v.id} filename={v.filename} past />
         <p style={{ margin: `${space.sm}px 0 0` }}>
           {TX.period}: {TX.periodValue(v.valid_from, v.valid_to)} ·{" "}
           {TX.recordedAt}: {v.created_at}
@@ -245,13 +303,13 @@ function PastView({ v }: { v: RuleVersionDetail }) {
         <RulesList title={TX.rulesTitle} rules={v.rules ?? {}} />
       </Card>
       <div style={{ marginTop: space.md }}>
-        <SnapshotTables snap={v.snapshot ?? null} />
+        <SnapshotTables snap={v.snapshot ?? null} note={v.snapshot_note} />
       </div>
     </>
   );
 }
 
-function HeldView({ h }: { h: HeldRecordDetail }) {
+function HeldView({ h, shipperId }: { h: HeldRecordDetail; shipperId: string }) {
   return (
     <>
       <Card>
@@ -264,7 +322,7 @@ function HeldView({ h }: { h: HeldRecordDetail }) {
           }}
         >
           <Badge tone="needInput">{TX.heldBadge}</Badge>
-          {h.pseudonym && <strong>{h.pseudonym}</strong>}
+          <strong data-testid="version-label">{h.label}</strong>
           {h.reasons.map((r) => (
             <Badge key={r} tone="neutral">
               {TX.heldReasons[r] ?? r}
@@ -284,6 +342,7 @@ function HeldView({ h }: { h: HeldRecordDetail }) {
         >
           {TX.heldNote}
         </p>
+        <HistoryDownload shipperId={shipperId} target={`held:${h.key}`} filename={h.filename} past />
         <h4 style={{ margin: `${space.md}px 0 ${space.xs}px` }}>
           {TX.changedTitle}
         </h4>
@@ -291,13 +350,13 @@ function HeldView({ h }: { h: HeldRecordDetail }) {
         <RulesList title={TX.rulesTitle} rules={h.rules ?? {}} />
       </Card>
       <div style={{ marginTop: space.md }}>
-        <SnapshotTables snap={h.snapshot ?? null} />
+        <SnapshotTables snap={h.snapshot ?? null} note={h.snapshot_note} />
       </div>
     </>
   );
 }
 
-function CurrentView({ c }: { c: CurrentRuleView }) {
+function CurrentView({ c, shipperId }: { c: CurrentRuleView; shipperId: string }) {
   return (
     <>
       <Card>
@@ -310,15 +369,17 @@ function CurrentView({ c }: { c: CurrentRuleView }) {
           }}
         >
           <Badge tone="info">{TX.currentBadge}</Badge>
+          <strong data-testid="version-label">{c.label}</strong>
           <span>{TX.currentSince(c.rules_since)}</span>
         </div>
+        <HistoryDownload shipperId={shipperId} target="current" filename={c.filename} past={false} />
         <RulesList title={TX.rulesTitleCurrent} rules={c.rules} />
       </Card>
       <div style={{ marginTop: space.md }}>
         {c.status !== "ok" && c.message && (
           <Notice tone="warn">{c.message}</Notice>
         )}
-        <SnapshotTables snap={c.snapshot} />
+        <SnapshotTables snap={c.snapshot} note={c.snapshot_note} />
       </div>
     </>
   );
@@ -395,7 +456,7 @@ export function RuleVersionViewer({ shipperId }: { shipperId: string }) {
       )}
       {list.state === "done" && list.data.status !== "ok" && (
         // 빈 목록·로그인 없음·신규 화주: 서버 안내 그대로(기록 없음으로 단정하지 않음)
-        <Notice tone="warn">{list.data.message || TX.listLimit}</Notice>
+        <Notice tone={list.data.status === "empty" ? "info" : "warn"}>{list.data.message || TX.listLimit}</Notice>
       )}
 
       <div
@@ -431,14 +492,14 @@ export function RuleVersionViewer({ shipperId }: { shipperId: string }) {
             <option value="current">{TX.current}</option>
             {versions.map((v) => (
               <option key={v.id} value={String(v.id)}>
-                {TX.versionOption(v.version_no, v.name)}
+                {TX.versionOption(v.label)}
               </option>
             ))}
             {heldList.length > 0 && (
               <optgroup label={TX.heldGroup}>
                 {heldList.map((h) => (
                   <option key={h.key} value={`held:${h.key}`}>
-                    {TX.heldOption(h.start_unknown, h.started_at, h.held_at)}
+                    {TX.heldOption(h.label, h.held_at)}
                   </option>
                 ))}
               </optgroup>
@@ -462,11 +523,11 @@ export function RuleVersionViewer({ shipperId }: { shipperId: string }) {
         ))}
       {view.state === "done" &&
         (view.data.kind === "current" ? (
-          <CurrentView c={view.data.c} />
+          <CurrentView c={view.data.c} shipperId={shipperId} />
         ) : view.data.kind === "held" ? (
-          <HeldView h={view.data.h} />
+          <HeldView h={view.data.h} shipperId={shipperId} />
         ) : (
-          <PastView v={view.data.v} />
+          <PastView v={view.data.v} shipperId={shipperId} />
         ))}
     </div>
   );

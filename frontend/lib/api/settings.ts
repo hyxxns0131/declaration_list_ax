@@ -1,5 +1,5 @@
 // 화주 설정 API (A4). 담당: JUJ
-import { api } from "@/lib/api/client";
+import { api, apiBlob, saveBlob } from "@/lib/api/client";
 import type { Shipper } from "@/lib/types/core";
 import type {
   Catalog,
@@ -25,6 +25,7 @@ export interface RuleVersionResult {
   version_no?: number | null;
   changed_keys?: string[];
   held_key?: string;
+  label?: string | null; // 버전 이름 = 검역이력 엑셀 파일 이름(12/05)
 }
 
 export type SaveShipperResult = ShipperDetail & {
@@ -148,24 +149,30 @@ export interface RuleVersionItem {
   id: number;
   version_no: number;
   name: string;
-  valid_from: string;
+  valid_from: string | null; // 시작일 미상이면 null(core start_unknown)
   valid_to: string | null; // 마지막 날: 수정 줄이 있으면 가장 최근 수정 값(HS 결정 12/04)
   valid_to_original?: string | null;
   valid_to_fixes?: { valid_to: string | null; created_at: string | null }[];
   changed: RuleChange[];
   created_at: string;
+  label: string; // 버전 이름 = 검역이력 엑셀 파일 이름(회의 결정 12/05, 백엔드 versions/naming.py)
+  filename: string; // label + .xlsx
+  number: number | null; // 이름에 쓰는 번호 = core version_no(PC 보관 기록과 무관, 12/05)
 }
 
 export interface RuleVersionDetail extends RuleVersionItem {
   rules: Record<string, unknown>;
   snapshot: VersionSnapshot;
+  snapshot_note: string; // 결과물 범위: 확인함·승인 행만 기록 / 미확정 N행 제외(또는 확인 불가)
 }
 
 /** ok · empty_or_unreachable(기록이 없거나 조회 실패 — core가 구분 못 함) · unavailable(로그인·설정 없음) ·
  * unsupported_shipper(신규 화주, PM 확인 중) · not_loaded(버전을 못 읽음 — 없거나 조회 실패) · snapshot_failed */
 export type RuleVersionViewStatus =
   | "ok"
-  | "empty_or_unreachable"
+  | "empty" // 조회는 됐고 기록 0건(12/05)
+  | "unreachable" // 연결·로그인·Supabase 문제로 못 읽음 — 기록 없음이 아님(12/05)
+  | "empty_or_unreachable" // 예전 응답 값
   | "unavailable"
   | "unsupported_shipper"
   | "not_loaded"
@@ -181,11 +188,15 @@ export interface HeldRecordItem {
   valid_to: string | null;
   changed: RuleChange[];
   held_at: string;
+  label: string;
+  filename: string;
+  number: number | null;
 }
 
 export interface HeldRecordDetail extends HeldRecordItem {
   rules: Record<string, unknown>;
   snapshot: VersionSnapshot;
+  snapshot_note: string;
 }
 
 export interface RuleVersionList {
@@ -214,6 +225,9 @@ export interface CurrentRuleView {
   rules_since: string | null;
   rules: Record<string, unknown>;
   snapshot: VersionSnapshot | null;
+  label: string; // '<가명>_규칙_현재_<시작일>-진행중'
+  filename: string;
+  snapshot_note: string; // 지금 행 전체(확정 안 된 행 포함)
 }
 
 const versionsBase = (id: string) =>
@@ -227,6 +241,24 @@ export const getCurrentRuleView = (id: string) =>
 
 export const getHeldRecord = (id: string, key: string) =>
   api<HeldRecordOne>(`${versionsBase(id)}/held/${encodeURIComponent(key)}`);
+
+/** 검역이력 엑셀 내려받기(회의 결정 12/05). 파일 이름 = 화면의 버전 이름 + .xlsx.
+ *  과거 버전·보관 기록은 그 기록에 보관된 결과물로, 'current'는 지금 행으로 만든다. */
+export type VersionRef = "current" | number | `held:${string}`;
+
+export async function downloadVersionHistory(
+  id: string,
+  ref: VersionRef,
+  filename: string,
+): Promise<void> {
+  const part =
+    ref === "current"
+      ? "current"
+      : typeof ref === "string"
+        ? `held/${encodeURIComponent(ref.slice("held:".length))}`
+        : encodeURIComponent(String(ref));
+  saveBlob(await apiBlob(`${versionsBase(id)}/${part}/history.xlsx`), filename);
+}
 
 export const getRuleVersion = (id: string, versionId: number) =>
   api<RuleVersionOne>(

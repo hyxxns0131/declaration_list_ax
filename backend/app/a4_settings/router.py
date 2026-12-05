@@ -14,13 +14,15 @@ GET  /settings/shippers/{id}/rule-versions/current  현재 보기: 지금 규칙
 GET  /settings/shippers/{id}/rule-versions/held/{key}  이 PC에 보관한 기록(시작일 미상·신규 화주, 읽기 전용) — 12/03
 GET  /settings/shippers/{id}/rule-versions/{vid}    과거 버전 하나(기간·바뀐 설정·규칙·결과물, 읽기 전용) — 12/03
 GET  /settings/shippers/{id}/unconfirmed       저장 전 경고: 확정(확인함·승인) 안 된 행 수 — 버전 기록엔 개수만 (HS 결정 12/04)
+GET  /settings/shippers/{id}/rule-versions/{vid|current|held/{key}}/history.xlsx  검역이력 엑셀(파일 이름 = 버전 이름, 12/05)
 POST /settings/shippers/{id}/rule-versions/{vid}/valid-to  마지막 날 수정 줄 추가(지우기·고치기 없음, HS 결정 12/04)
 GET  /settings/shippers/{id}/drive-folder 드라이브 접수 폴더 자동 연결·안의 항목(가명·가린 이름만, ID 없음, 조회만) — 12/02
 """
 
 from datetime import date
+from urllib.parse import quote
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, ConfigDict
 from pydantic import Field as PField
 
@@ -130,6 +132,38 @@ def rule_versions_current(shipper_id: str) -> dict:
 def rule_versions_held(shipper_id: str, key: str) -> dict:
     service.get_shipper(shipper_id)
     return versions.held_view(shipper_id, key)
+
+
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _xlsx(filename: str, data: bytes) -> Response:
+    """파일 이름 = 화면의 버전 이름 + .xlsx(회의 결정 12/05)."""
+    return Response(
+        data,
+        media_type=XLSX_TYPE,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
+
+
+# 검역이력 엑셀: 과거 버전은 그 기록에 보관된 결과물로만 만든다(지금 행을 다시 읽지 않음). {version_id}보다 먼저 둔다
+@router.get("/shippers/{shipper_id}/rule-versions/current/history.xlsx")
+def rule_versions_current_xlsx(shipper_id: str) -> Response:
+    service.get_shipper(shipper_id)
+    since = (overrides.entry(shipper_id) or {}).get("rules_since")
+    return _xlsx(*versions.current_xlsx(shipper_id, get_rules(shipper_id), since))
+
+
+@router.get("/shippers/{shipper_id}/rule-versions/held/{key}/history.xlsx")
+def rule_versions_held_xlsx(shipper_id: str, key: str) -> Response:
+    service.get_shipper(shipper_id)
+    return _xlsx(*versions.held_xlsx(shipper_id, key))
+
+
+@router.get("/shippers/{shipper_id}/rule-versions/{version_id}/history.xlsx")
+def rule_versions_one_xlsx(shipper_id: str, version_id: int, request: Request) -> Response:
+    service.get_shipper(shipper_id)
+    return _xlsx(*versions.version_xlsx(shipper_id, version_id, _token(request)))
 
 
 @router.get("/shippers/{shipper_id}/unconfirmed")

@@ -199,11 +199,11 @@ export function ShipperManager({
         !rv || rv.status === "unchanged"
           ? ""
           : rv.status === "saved"
-            ? SETTINGS.ruleVersion.saved(rv.version_no)
+            ? SETTINGS.ruleVersion.saved(rv.label)
             : rv.status === "queued"
               ? SETTINGS.ruleVersion.queued(rv.message)
               : rv.status === "held"
-                ? SETTINGS.ruleVersion.held(rv.message)
+                ? SETTINGS.ruleVersion.held(rv.message, rv.label)
                 : SETTINGS.ruleVersion.other(rv.message);
       setMsg([SETTINGS.saved(Boolean(rv && rv.status !== "unchanged")), versionNote].filter(Boolean).join(" "));
       await loadList(confirm.shipperId);

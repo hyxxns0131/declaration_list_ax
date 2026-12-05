@@ -22,7 +22,7 @@ import re
 from datetime import date
 
 from app.a4_settings.shippers import overrides
-from app.a4_settings.versions import held, ledger
+from app.a4_settings.versions import held, ledger, naming
 from app.core.schema.shipper import ShipperSettings
 from app.core.storage import rule_versions
 
@@ -152,11 +152,13 @@ def record_change(
         log.warning("rule version snapshot failed: %s", shipper_id)
         return _status(SNAPSHOT_FAILED, changed_keys=keys)
 
+    # PC 보관은 core 형식이 없는 새 화주만(12/05). 기본 화주의 시작일 미상은 core가 받는다
+    # (마이그레이션 20261204000000_rule_versions_v2: start_unknown, valid_from 비움) → core가 정한 번호가 그대로 이름에 쓰인다.
     reasons = []
     if not _CORE_SHIPPER.match(shipper_id):
         reasons.append(held.NEW_SHIPPER)
-    if not previous_rules_since:
-        reasons.append(held.START_UNKNOWN)
+        if not previous_rules_since:
+            reasons.append(held.START_UNKNOWN)
     if reasons:
         try:
             alias = before.display_name if _ALIAS_NAME.match(before.display_name or "") else None
@@ -181,9 +183,13 @@ def record_change(
             )
         why = "·".join(HELD_REASON_TEXT[r] for r in reasons)
         msg = f"{why}이라 Supabase 기록 형식이 아직 없어 이 PC에 보관했습니다(규칙·결과물 보관됨). {SAVED_NOTE}"
-        return _status(HELD, msg, changed_keys=keys, held_key=item["key"])
+        label = _held_named(shipper_id, _held_item(item))[
+            "label"
+        ]  # 버전 보기·엑셀 이름과 같다(12/05)
+        return _status(HELD, msg, changed_keys=keys, held_key=item["key"], label=label)
 
-    valid_from = previous_rules_since[:10]  # type: ignore[index]  # core 표는 date: 날짜만(시각은 rules_since에)
+    # core 표는 date: 날짜만(시각은 rules_since에). 시작일 미상이면 None → core가 start_unknown으로 올린다(임의 날짜 없음)
+    valid_from = previous_rules_since[:10] if previous_rules_since else None
     res = rule_versions.save_version(
         shipper_id,
         name=rule_versions.default_name(shipper_id, valid_from, valid_to or None),
@@ -196,7 +202,14 @@ def record_change(
     )
     reason = str(res.get("reason", ""))
     if res.get("ok"):
-        return _status(SAVED, "", version_no=res.get("version_no"), changed_keys=keys)
+        no = res.get("version_no")
+        label = None
+        if isinstance(no, int):  # 버전 보기·엑셀 이름과 같은 이름(core 번호만, 12/05)
+            label = _version_named(
+                shipper_id,
+                {"version_no": no, "valid_from": valid_from, "valid_to": valid_to or None},
+            )["label"]
+        return _status(SAVED, "", version_no=no, changed_keys=keys, label=label)
     if res.get("queued"):
         return _status(QUEUED, f"{reason} {SAVED_NOTE}".strip(), changed_keys=keys)
     return _status(FAILED, f"{reason} {SAVED_NOTE}".strip(), changed_keys=keys)
@@ -209,7 +222,9 @@ def record_change(
 #   로그인 정보·Supabase 설정이 없는 것처럼 이쪽에서 알 수 있는 경우만 'unavailable'로 따로 알린다.
 OK = "ok"
 UNAVAILABLE = "unavailable"
-EMPTY_OR_UNREACHABLE = "empty_or_unreachable"
+EMPTY_OR_UNREACHABLE = "empty_or_unreachable"  # 예전 응답 값(지금 목록은 아래 둘로 나눈다, 12/05)
+EMPTY = "empty"  # 조회는 됐고 기록이 0건(core list_versions_checked ok + 빈 목록)
+UNREACHABLE = "unreachable"  # 연결·로그인 만료·Supabase 오류로 목록을 못 읽음
 NOT_LOADED = "not_loaded"
 
 VIEW_MESSAGES = {
@@ -218,6 +233,8 @@ VIEW_MESSAGES = {
     "no_token": "Supabase 로그인 정보가 없어 규칙 버전 기록을 읽을 수 없습니다. 다시 로그인해 주세요.",
     EMPTY_OR_UNREACHABLE: "불러온 규칙 버전 기록이 없습니다. 아직 기록이 없거나, 연결·로그인 문제로 "
     "조회에 실패했을 수 있습니다(지금은 둘을 구분할 수 없습니다).",
+    EMPTY: "아직 기록된 규칙 버전이 없습니다(Supabase 조회는 정상).",
+    UNREACHABLE: "규칙 버전 기록을 읽지 못했습니다(연결·로그인·Supabase 문제). 기록이 없다는 뜻이 아닙니다.",
     NOT_LOADED: "이 버전 기록을 불러오지 못했습니다. 없는 기록이거나 연결·로그인 문제로 조회에 실패했을 수 "
     "있습니다(지금은 둘을 구분할 수 없습니다).",
 }
@@ -254,6 +271,43 @@ def _unavailable(shipper_id: str, user_token: str | None) -> dict | None:
     return None
 
 
+# ── 버전 이름 = 검역이력 엑셀 이름(회의 결정 12/05, naming.py) ──
+def _pseudo(shipper_id: str, fallback: str | None = None) -> str:
+    """표시 가명: 기본 화주는 core pseudonym(A사), 새 화주는 보관 기록·설정의 가명(C사). 실명은 쓰지 않는다."""
+    if _CORE_SHIPPER.match(shipper_id):
+        return rule_versions.pseudonym(shipper_id)
+    if fallback and _ALIAS_NAME.match(fallback):
+        return fallback
+    return f"{shipper_id}사"
+
+
+def _named(item: dict, label: str) -> dict:
+    return {**item, "label": label, "filename": naming.filename(label)}
+
+
+def _version_named(shipper_id: str, item: dict) -> dict:
+    """Supabase 기록 이름: core version_no만 쓴다(PC 보관 기록 수와 무관 → 다른 PC·재조회·전송 뒤에도 같은 이름).
+    마지막 날은 처음 기록한 값(valid_to_original)을 쓴다 → 예전 정정 줄이 있어도 파일 이름이 바뀌지 않는다."""
+    no = item.get("version_no")
+    number = no if isinstance(no, int) else None
+    end = item["valid_to_original"] if "valid_to_original" in item else item.get("valid_to")
+    label = naming.version_label(_pseudo(shipper_id), number, item.get("valid_from"), end)
+    return {**_named(item, label), "number": number}
+
+
+def _held_named(shipper_id: str, item: dict) -> dict:
+    """PC 보관 기록 이름: 고정 식별자(보관 key)를 쓴다 → Supabase 번호와 섞이지 않고, 기록이 늘어도 이름이 그대로."""
+    pseudo = _pseudo(shipper_id, item.get("pseudonym"))
+    label = naming.held_label(
+        pseudo, str(item.get("key") or ""), item.get("started_at"), item.get("valid_to")
+    )
+    return {**_named(item, label), "number": None}
+
+
+def current_label(shipper_id: str, display_name: str | None, rules_since: str | None) -> str:
+    return naming.version_label(_pseudo(shipper_id, display_name), None, rules_since, None)
+
+
 def _held_item(x: dict) -> dict:
     return {
         "key": x.get("key"),
@@ -273,19 +327,26 @@ def list_view(shipper_id: str, user_token: str | None) -> dict:
     base = {
         "versions": [],
         "pending_count": rule_versions.pending_count(),
-        "held": [_held_item(x) for x in held.for_shipper(shipper_id)],
+        "held": [_held_named(shipper_id, _held_item(x)) for x in held.for_shipper(shipper_id)],
     }
     blocked = _unavailable(shipper_id, user_token)
     if blocked:
         return {**base, **blocked}
-    rows = rule_versions.list_versions(shipper_id, user_token)
-    if not rows:
+    got = rule_versions.list_versions_checked(
+        shipper_id, user_token
+    )  # 0건과 조회 실패를 나눠 준다(core)
+    if not got.get("ok"):
+        why = str(got.get("reason") or "")
         return {
             **base,
-            "status": EMPTY_OR_UNREACHABLE,
-            "message": VIEW_MESSAGES[EMPTY_OR_UNREACHABLE],
+            "status": UNREACHABLE,
+            "message": f"{VIEW_MESSAGES[UNREACHABLE]} {why}".strip(),
         }
-    versions = [{k: r.get(k) for k in _LIST_KEYS} for r in rows]
+    rows = got.get("rows") or []
+    if not rows:
+        return {**base, "status": EMPTY, "message": VIEW_MESSAGES[EMPTY]}
+    # PC 보관 기록과 Supabase 기록을 같은 기록이라고 확인할 식별자가 없다(보관 key는 Supabase에 없음) → 합치지 않고 따로 보인다
+    versions = [_version_named(shipper_id, {k: r.get(k) for k in _LIST_KEYS}) for r in rows]
     return {**base, "status": OK, "message": "", "versions": versions}
 
 
@@ -298,7 +359,9 @@ def version_view(shipper_id: str, version_id: int, user_token: str | None) -> di
     if not row or row.get("shipper") != rule_versions.pseudonym(shipper_id):
         return {"status": NOT_LOADED, "message": VIEW_MESSAGES[NOT_LOADED], "version": None}
     keep = (*_LIST_KEYS, "rules", "snapshot")
-    return {"status": OK, "message": "", "version": {k: row.get(k) for k in keep}}
+    one = _version_named(shipper_id, {k: row.get(k) for k in keep})
+    one["snapshot_note"] = naming.snapshot_note(one.get("snapshot"), past=True)
+    return {"status": OK, "message": "", "version": one}
 
 
 def held_view(shipper_id: str, key: str) -> dict:
@@ -314,9 +377,10 @@ def held_view(shipper_id: str, key: str) -> dict:
         "status": OK,
         "message": "",
         "version": {
-            **_held_item(x),
+            **_held_named(shipper_id, _held_item(x)),
             "rules": x.get("rules", {}),
             "snapshot": x.get("snapshot", {}),
+            "snapshot_note": naming.snapshot_note(x.get("snapshot"), past=True),
         },
     }
 
@@ -333,10 +397,47 @@ def current_view(shipper_id: str, rules: ShipperSettings, rules_since: str | Non
             SNAPSHOT_FAILED,
             "지금 결과물을 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요.",
         )
+    label = current_label(shipper_id, rules.display_name, rules_since)
     return {
+        **_named({}, label),
         "status": status,
         "message": message,
         "rules_since": rules_since,  # 지금 규칙이 적용되기 시작한 시각(버전 기록 전부터면 None)
         "rules": rules_of(rules),
         "snapshot": snap,
+        "snapshot_note": naming.snapshot_note(snap, past=False),
     }
+
+
+# ── 검역이력 엑셀 내려받기(회의 결정 12/05): 파일 이름 = 화면 버전 이름 + .xlsx ──
+# 과거 버전은 그 기록에 보관된 결과물(snapshot.history)로만 만든다 — 지금 행을 다시 읽지 않는다.
+NO_HISTORY = "no_history"
+NO_HISTORY_MESSAGE = "이 기록에는 검역이력 결과물이 없어 엑셀을 만들 수 없습니다."
+
+
+def _xlsx_of(view: dict) -> tuple[str, bytes]:
+    from app.core.errors import AppError
+
+    one = view.get("version") if "version" in view else view
+    if view.get("status") != OK or not one:
+        raise AppError(
+            view.get("status") or NOT_LOADED, view.get("message") or VIEW_MESSAGES[NOT_LOADED], 404
+        )
+    data = naming.history_xlsx(one.get("snapshot"), one.get("snapshot_note", ""))
+    if data is None:
+        raise AppError(NO_HISTORY, NO_HISTORY_MESSAGE, 404)
+    return one["filename"], data
+
+
+def version_xlsx(shipper_id: str, version_id: int, user_token: str | None) -> tuple[str, bytes]:
+    return _xlsx_of(version_view(shipper_id, version_id, user_token))
+
+
+def held_xlsx(shipper_id: str, key: str) -> tuple[str, bytes]:
+    return _xlsx_of(held_view(shipper_id, key))
+
+
+def current_xlsx(
+    shipper_id: str, rules: ShipperSettings, rules_since: str | None
+) -> tuple[str, bytes]:
+    return _xlsx_of(current_view(shipper_id, rules, rules_since))

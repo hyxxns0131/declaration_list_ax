@@ -87,10 +87,12 @@ export const SETTINGS = {
   unsaved: "저장하지 않은 변경이 있습니다",
   // 저장 뒤 규칙 버전 기록 안내(AGENTS 5-6). 실패·보관 이유 문구는 서버 message를 그대로 붙인다(화주명·키 없음)
   ruleVersion: {
-    saved: (n: number | null | undefined) =>
-      n ? `규칙 버전 ${n}을(를) 기록했습니다.` : "규칙 버전을 기록했습니다.",
+    // label = 버전 보기·검역이력 엑셀 파일 이름과 같은 버전 이름(회의 결정 12/05)
+    saved: (label: string | null | undefined) =>
+      label ? `규칙 버전 '${label}'을(를) 기록했습니다.` : "규칙 버전을 기록했습니다.",
     queued: (reason: string) => `보관함: ${reason}`,
-    held: (reason: string) => `PC 보관: ${reason}`,
+    held: (reason: string, label?: string | null) =>
+      label ? `PC 보관('${label}'): ${reason}` : `PC 보관: ${reason}`,
     other: (reason: string) => `규칙 버전 기록: ${reason}`,
   },
   leaveConfirm: "저장하지 않은 변경이 있습니다. 화면을 떠날까요?",
@@ -280,10 +282,18 @@ export const SETTINGS = {
     current: "지금 보기 (적용 중인 규칙)",
     pastBadge: "과거 기록 · 읽기 전용",
     currentBadge: "지금",
-    versionOption: (no: number, name: string) => `버전 ${no} · ${name}`,
+    // 버전 이름 = 검역이력 엑셀 파일 이름(회의 결정 12/05). 이름은 백엔드 versions/naming.py 한 곳에서 만든다
+    versionOption: (label: string) => label,
+    download: "검역이력 엑셀 내려받기",
+    downloading: "내려받는 중…",
+    downloadName: (f: string) => `파일 이름: ${f}`,
+    downloadPast: "이 기록에 보관된 검역이력 결과물로 만듭니다(지금 행이 아님).",
+    downloadCurrent: "지금 검역이력 행으로 만듭니다.",
+    downloadFailed: "검역이력 엑셀을 내려받지 못했습니다.",
     period: "기간",
-    periodValue: (from: string, to: string | null) =>
-      `${from} ~ ${to ?? "(마지막 날 미입력)"}`,
+    // 시작일 미상 기록(core start_unknown, 12/05부터 기본 화주도 Supabase에 올라감)은 valid_from이 비어 있다
+    periodValue: (from: string | null, to: string | null) =>
+      `${from ?? "시작일 미상"} ~ ${to ?? "(마지막 날 미입력)"}`,
     currentSince: (since: string | null) =>
       since
         ? `${since}부터 적용 중(설정 저장 시각)`
@@ -318,12 +328,8 @@ export const SETTINGS = {
     retry: "다시 불러오기",
     pickShipper: "화주를 먼저 고르세요.",
     heldGroup: "이 PC에 보관(Supabase 형식 대기)",
-    heldOption: (
-      startUnknown: boolean,
-      startedAt: string | null,
-      heldAt: string,
-    ) =>
-      `${startUnknown ? "시작일 미상" : (startedAt ?? "").slice(0, 10)} ~ · 보관 ${heldAt.slice(0, 16).replace("T", " ")}`,
+    heldOption: (label: string, heldAt: string) =>
+      `${label} · 보관 ${heldAt.slice(0, 16).replace("T", " ")}`,
     heldBadge: "이 PC에 보관 · 읽기 전용",
     heldReasons: {
       start_unknown: "시작일 미상",

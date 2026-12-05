@@ -20,7 +20,7 @@ from app.a4_settings.versions import held
 from app.a4_settings.versions import service as versions
 from app.core.config import get_settings
 from app.core.schema.history import C_BL, C_CARGO, C_MAKER, C_MATERIAL, C_NAME_KO, HistoryRow
-from app.core.storage import work_db, work_db_more
+from app.core.storage import rule_versions, work_db, work_db_more
 
 
 @pytest.fixture()
@@ -135,7 +135,8 @@ def test_settings_save_keeps_existing_rows_and_declarations(rules, monkeypatch):
     assert r.status_code == 200, r.text
     body = r.json()
     assert body["applies_to"] == "new_rows" and "rebuilt" not in body
-    assert body["rule_version"]["status"] == versions.HELD  # 시작일 미상 기록은 PC에 보관
+    # 시작일 미상도 core로 간다(12/05). 자동 테스트는 로그인을 꺼서 토큰이 없으므로 core 보관함(PC)에 남는다
+    assert body["rule_version"]["status"] == versions.QUEUED
     assert get_rules("A", rules).max_rows_per_declaration == 1  # 새 규칙은 저장됨
     assert _dump_rows() == rows_before  # 값·판단·신고건 번호·final_value 그대로
     assert _dump_decls() == decls_before
@@ -144,10 +145,13 @@ def test_settings_save_keeps_existing_rows_and_declarations(rules, monkeypatch):
 
 def test_past_records_not_changed_by_later_changes(rules):
     _change(rules, {"color_check": not get_rules("A", rules).model_dump()["color_check"]})
-    first = held.read_all()[0]
-    _change(rules, {"max_rows_per_declaration": 3})  # 두 번째 변경 → core 보관함(토큰 없음)
+    first = rule_versions._read_pending()[
+        0
+    ]  # 토큰 없음 → core 보관함(시작일 미상, 12/05부터 core로)
+    assert first["start_unknown"] is True and held.read_all() == []
+    _change(rules, {"max_rows_per_declaration": 3})
     _change(rules, {"max_rows_per_declaration": 4})
-    assert held.read_all()[0] == first  # 앞선 기록(규칙·결과물)은 그대로
+    assert rule_versions._read_pending()[0] == first  # 앞선 기록(규칙·결과물)은 그대로
 
 
 # --- 새 규칙 기간의 행에는 새 규칙 ---
