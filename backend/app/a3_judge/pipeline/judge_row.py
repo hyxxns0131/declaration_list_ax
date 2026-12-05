@@ -543,6 +543,25 @@ def _spec_from_same_record(row: HistoryRow, ctx: JudgeContext) -> None:
     row.set_note(TAG_SPEC, None)
 
 
+PAST_SPEC_NOTE = "같은 모델 이력의 재질 구분(재질이 같을 때만)"
+
+
+def _spec_from_past(row: HistoryRow, past: HistoryRow | None) -> None:
+    """같은 모델 이력 = 재질 구분 ①(12/05 LSY: 재질처럼 이력에서 끌어오기). 칸이 비었고 이력 행의
+    재질이 지금 재질과 같을 때만(재질이 바뀌면 구분도 바뀔 수 있음)."""
+    cell = row.cells.get(C_SPEC)
+    if not past or (cell and cell.value):
+        return
+    sp = past.text(C_SPEC).strip()
+    if not sp or sorted(material_list(past.text(C_MATERIAL))) != sorted(
+        material_list(row.text(C_MATERIAL))
+    ):
+        return
+    note = f"{PAST_SPEC_NOTE}: 이력 {past.text(C_BL)}"
+    row.set_ai(C_SPEC, sp, [Evidence(source="HISTORY", ref=past.row_id, note=note)])
+    row.set_note(TAG_SPEC, None)
+
+
 def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
     """재질 구분(RULES 11-5). 칸이 비면 자동 값 또는 '칸 입력 필요', 담당자가 적었으면 바꾸지 않고 모자란 입력만 비고에."""
     mats = material_list(row.text(C_MATERIAL))
@@ -1223,6 +1242,7 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
         m.flag, m.memo = "need_check", "모델 코드 없음: 영문명으로 찾은 이력 — 확인 필요"
     row.set_ai(C_MATERIAL, m.value, m.evidence, flag=m.flag, memo=m.memo)
 
+    _spec_from_past(row, past)  # ① 같은 모델 이력(재질이 같을 때)
     _spec(row, ctx)
     maker_detail = _maker(row, past, ctx, product)
     record_detail = _record(row, past, ctx, maker_detail.get("address", ""))

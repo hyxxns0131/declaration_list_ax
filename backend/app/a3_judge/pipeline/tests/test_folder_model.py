@@ -277,3 +277,21 @@ def test_spec_required_for_glass_only():
     steel.set_ai(C_MATERIAL, "금속제(스테인레스)")
     _spec(steel)
     assert not spec_missing(steel)
+
+
+def test_spec_from_past_same_material():
+    """12/05: 같은 모델 이력에 재질 구분이 있고 재질이 같으면 그 값(이력 근거)."""
+    from app.a3_judge.pipeline.judge_row import _spec_from_past
+    from app.core.schema.history import C_MATERIAL, C_SPEC, HistoryRow
+
+    past = HistoryRow(row_id="p1", shipper_id="B", model="M1")
+    past.set_ai(C_MATERIAL, "도자기제", [])
+    past.set_ai(C_SPEC, "깊이 2.5cm 이상 · 용량 1.1L 미만", [])
+    row = HistoryRow(row_id="r1", shipper_id="B", model="M1")
+    row.set_ai(C_MATERIAL, "도자기제", [])
+    _spec_from_past(row, past)
+    assert row.text(C_SPEC) == "깊이 2.5cm 이상 · 용량 1.1L 미만"
+    other = HistoryRow(row_id="r2", shipper_id="B", model="M1")
+    other.set_ai(C_MATERIAL, "유리제", [])
+    _spec_from_past(other, past)
+    assert other.text(C_SPEC) == ""
