@@ -31,7 +31,6 @@ export const emptyRecordFilter = (): RecordFilterState => ({
 
 const makerOf = (r: PreciseRecord) =>
   (r.factory_name || r.factory_code || "").trim();
-const NO_VALUE = "(비어 있음)";
 
 /** 고르기 목록(가나다 순): 실적에 있는 제조사·재질(재질 하나씩)·모델 */
 export function recordOptions(records: PreciseRecord[]): {
