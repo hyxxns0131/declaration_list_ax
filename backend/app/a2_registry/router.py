@@ -139,7 +139,9 @@ def confirm_model_record(body: ConfirmIn) -> Record:
     from app.a2_registry.drive_import.manual_link import confirm
 
     rec = confirm(body.shipper_id, body.model, body.record_no, body.note)
-    fill_service.fill(body.shipper_id)  # 확정한 실적으로 검역이력 다시 판단(12/05, 실적 수정과 같게)
+    fill_service.fill(
+        body.shipper_id
+    )  # 확정한 실적으로 검역이력 다시 판단(12/05, 실적 수정과 같게)
     return rec
 
 

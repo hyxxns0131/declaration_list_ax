@@ -556,6 +556,33 @@ def _spec_from_reports(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str] | 
     return c, f"{SPEC_REPORT_NOTE}: 실적 {no}{detail}"
 
 
+FILE_SPEC_NOTE = "드라이브 사진·라벨 파일 이름의 깊이(예: '…(MARINE+BOWL)+2.5미만') — 확인 필요"
+
+
+def _spec_from_file_names(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str] | None:
+    """사진·라벨 파일 이름 = 제품 영문명 + 깊이(12/05 B사). 이름(영문·숫자만 비교)이 행 영문명과 같거나
+    한쪽이 다른 쪽을 포함(8자 이상)하고, 파일 위 실적번호가 있으면 행 실적과 같은 것. 구분이 하나로 모일 때만."""
+    from app.a3_judge.material.unmodeled import name_key
+
+    en = name_key(row.text(C_NAME_EN))
+    if len(en) < 4 or not ctx.photo_specs:
+        return None
+    nos = set(_row_record_nos(row, ctx))
+    hits: dict[str, str] = {}
+    for it in ctx.photo_specs:
+        k = name_key(str(it.get("name") or ""))
+        if not k or not (k == en or (min(len(k), len(en)) >= 8 and (k in en or en in k))):
+            continue
+        rno = str(it.get("record_no") or "")
+        if rno and nos and rno not in nos:
+            continue
+        hits.setdefault(str(it.get("spec")), rno)
+    if len(hits) != 1:
+        return None
+    ((sp, rno),) = hits.items()
+    return sp, FILE_SPEC_NOTE + (f": 실적 {rno} 폴더" if rno else "")
+
+
 SAME_RECORD_SPEC_NOTE = "같은 실적을 쓴 이력 행의 재질 구분을 따름(same_record_same_spec, 2026-11-13 담당자 요청) — 확인 필요"
 
 
@@ -626,6 +653,8 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
         row.set_note(TAG_SPEC, None)
         return
     got = _spec_from_reports(row, ctx) if ctx and not (cell and cell.value) else None
+    if not got and ctx and not (cell and cell.value):
+        got = _spec_from_file_names(row, ctx)
     if got:
         row.set_ai(
             C_SPEC,

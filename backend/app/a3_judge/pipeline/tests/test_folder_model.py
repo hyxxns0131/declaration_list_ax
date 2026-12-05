@@ -327,3 +327,28 @@ def test_spec_from_report_by_part_and_color(monkeypatch):
     unknown = HistoryRow(row_id="r3", shipper_id="B", model="3")
     unknown.set_ai(C_NAME_EN, "WHITE SET", [])
     assert jr._spec_from_reports(unknown, Ctx()) is None  # type: ignore[arg-type]
+
+
+def test_spec_from_file_names(monkeypatch):
+    """12/05: 'STONEWARE+(MARINE+BOWL)+2.5미만.pdf' 같은 사진 파일 이름의 깊이로 재질 구분."""
+    from app.a2_registry.drive_import.service import spec_from_file_name
+    from app.a3_judge.pipeline import judge_row as jr
+    from app.core.schema.history import C_NAME_EN, HistoryRow
+
+    assert spec_from_file_name("STONEWARE+(MARINE+BOWL)+2.5미만.pdf") == (
+        "STONEWARE (MARINE BOWL)",
+        "깊이 2.5cm 미만",
+    )
+    assert spec_from_file_name("STONEWARE (PALM BOWL).png") is None
+
+    class Ctx:
+        photo_specs = [
+            {"name": "STONEWARE (MARINE BOWL)", "spec": "깊이 2.5cm 미만", "record_no": "1"},
+            {"name": "STONEWARE (PALM BOWL)", "spec": "깊이 2.5cm 이상", "record_no": "1"},
+        ]
+
+    monkeypatch.setattr(jr, "_row_record_nos", lambda row, ctx: ["1"])
+    row = HistoryRow(row_id="r1", shipper_id="B", model="1")
+    row.set_ai(C_NAME_EN, "STONEWARE(MARINE BOWL)", [])
+    got = jr._spec_from_file_names(row, Ctx())  # type: ignore[arg-type]
+    assert got and got[0] == "깊이 2.5cm 미만"

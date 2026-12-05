@@ -28,6 +28,7 @@ class JudgeContext:
     item_codes: dict[str, dict] = field(default_factory=dict)
     # 드라이브 '현품 사진 및 라벨'에 사진·라벨 파일이 있는 모델 폴더 이름(대문자, 12/04)
     photo_models: set[str] = field(default_factory=set)
+    photo_specs: list[dict] = field(default_factory=list)  # 사진·라벨 파일 이름의 재질 구분(12/05)
     product_links: dict[str, str] = field(
         default_factory=dict
     )  # 행 모델(대문자) → 담당자가 고른 신고서 키(12/04)
