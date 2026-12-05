@@ -61,7 +61,7 @@ const diffCell = (bg: string) =>
     width: DIFF_W,
     minWidth: DIFF_W,
     maxWidth: DIFF_W,
-    borderRight: `3px solid ${colors.muted}`,
+    borderRight: `2px solid ${colors.border}`, // 얇고 연하게(12/05 LSY)
   }) as const;
 const tdBase = {
   padding: "4px 8px",
