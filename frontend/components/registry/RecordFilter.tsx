@@ -1,5 +1,5 @@
 "use client";
-// 탭 2 실적 거르기 줄(12/05 LSY 정리): [상태▼] [제조사▼] [재질▼] [모델▼] + 개수.
+// 탭 2 실적 거르기 줄(12/05 LSY 정리): [상태▼] [제조사▼] [재질▼] [모델▼] [찾기 글자] + 개수.
 // 글자 조건 AND·날짜 기간은 뺐다(한 줄에 다 안 들어가고 기존 실적 시트 필터처럼 고르기만 남김).
 // 화면에서만 거른다(서버 다시 부르지 않음). 담당: LSY
 import { colors, font, space } from "@/components/ui/tokens";
@@ -12,6 +12,8 @@ export type RecordFilterState = {
   maker: string;
   material: string;
   model: string;
+  /** 찾을 글자 1칸(모든 칸에서: 실적번호·제조업소·모델·품명·재질·메모) */
+  q: string;
 };
 
 const STATUS: [RecStatus, string][] = [
@@ -27,7 +29,21 @@ export const emptyRecordFilter = (): RecordFilterState => ({
   maker: "",
   material: "",
   model: "",
+  q: "",
 });
+
+const squash = (t: string) => t.toLowerCase().replace(/\s/g, "");
+const allText = (r: PreciseRecord) =>
+  [
+    r.record_no,
+    r.factory_code,
+    r.factory_name,
+    r.factory_address,
+    ...r.products,
+    ...r.product_names,
+    ...r.materials,
+    r.memo,
+  ].join(" ");
 
 const makerOf = (r: PreciseRecord) =>
   (r.factory_name || r.factory_code || "").trim();
@@ -58,7 +74,7 @@ export function passesRecord(r: PreciseRecord, f: RecordFilterState): boolean {
   if (f.material && !r.materials.some((m) => m.trim() === f.material))
     return false;
   if (f.model && !r.products.some((m) => m.trim() === f.model)) return false;
-  return true;
+  return !f.q.trim() || squash(allText(r)).includes(squash(f.q));
 }
 
 const box = {
@@ -129,6 +145,15 @@ export function RecordFilter({
             ))}
           </select>
         ))}
+      <input
+        type="search"
+        placeholder="찾을 글자(모든 칸)"
+        aria-label="찾을 글자"
+        title="실적번호·제조업소·모델·품명·재질·메모에서 찾기"
+        value={value.q}
+        onChange={(e) => set({ q: e.target.value })}
+        style={{ ...box, width: 150 }}
+      />
       <span style={{ fontSize: font.sm, color: colors.muted }}>
         {shown} / {total}건
       </span>
