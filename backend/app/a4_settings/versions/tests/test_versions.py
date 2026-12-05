@@ -104,9 +104,9 @@ def _save(rules_dir, data, sid="A", token: str | None = TOKEN, valid_to: str | N
 
 
 def _prime(rules_dir, sid="A") -> str:
-    """버전 기록 전부터 쓰던 규칙을 한 번 바꿔 둔다(시작일 미상 → PC에 보관). 새 규칙의 적용 시각."""
-    rec = _save(rules_dir, _flip(rules_dir, "merge_spare_parts", sid), sid)
-    assert rec["status"] == versions.HELD
+    """버전 기록 전부터 쓰던 규칙을 한 번 바꿔 새 규칙의 적용 시각(rules_since)을 만들어 둔다.
+    12/05부터 기본 화주의 시작일 미상 기록은 core로 가므로, 가짜 표 상태를 건드리지 않게 설정 저장만 한다."""
+    shippers.save_shipper_tracked(sid, _flip(rules_dir, "merge_spare_parts", sid), rules_dir)
     return overrides.entry(sid)["rules_since"]
 
 
@@ -246,26 +246,31 @@ def test_check_valid_to():
     assert versions.check_valid_to("2020-01-01", None) is None  # 시작일 미상이면 순서 검사 없음
 
 
-# --- core가 못 받는 기록: 건너뛰지 않고 PC에 보관 ---
-def test_first_version_start_unknown_is_held_not_skipped(rules, supa):
+# --- 시작일 미상: 기본 화주는 core로(12/05, start_unknown), 새 화주만 PC에 보관 ---
+def test_first_version_start_unknown_goes_to_core(rules, supa):
     work_db.save_rows([_row("r1", final_bl="BLTEST001-FIX")])
     old_rules = versions.rules_of(get_rules("A", rules))
     change = _flip(rules)
     rec = _save(rules, change, valid_to="2026-12-02")  # 버전 기록 전부터 쓰던 규칙 → 시작일 미상
-    assert rec["status"] == versions.HELD and "시작일 미상" in rec["message"]
-    assert supa["calls"] == 0 and rule_versions.pending_count() == 0  # 임의 날짜로 올리지 않음
-    assert get_rules("A", rules).model_dump()["color_check"] == change["color_check"]  # 저장은 됨
-    (h,) = held.for_shipper("A")
-    assert h["key"] == rec["held_key"]
-    assert h["start_unknown"] is True and h["started_at"] is None
-    assert h["reasons"] == [held.START_UNKNOWN] and h["valid_to"] == "2026-12-02"
-    assert h["rules"] == old_rules and h["changed"][0]["key"] == "color_check"
-    flat = json.dumps(h["snapshot"], ensure_ascii=False)
+    assert rec["status"] == versions.SAVED and rec["version_no"] == 1
+    assert held.for_shipper("A") == [] and rule_versions.pending_count() == 0  # PC 보관 없음
+    (p,) = supa["posted"]
+    assert (
+        p["start_unknown"] is True and p["valid_from"] is None and p["started_at"] is None
+    )  # 임의 날짜 없음
+    assert p["valid_to"] == "2026-12-02" and p["rules"] == old_rules
+    flat = json.dumps(p["snapshot"], ensure_ascii=False)
     assert "BLTEST001-FIX" in flat and FAKE_REAL_NAME not in flat  # 마지막 결과물, 화주명 가림
-    # 이 저장으로 새 규칙의 시작 시각이 생겼으므로 다음 변경은 core로 간다
+    assert rec["label"] == "A사_규칙_v1_시작일미상-20261202"
+    assert get_rules("A", rules).model_dump()["color_check"] == change["color_check"]  # 저장은 됨
     since = overrides.entry("A")["rules_since"]
     assert datetime.fromisoformat(since).tzinfo is not None
-    assert _save(rules, _flip(rules))["status"] == versions.SAVED
+    second = _save(rules, _flip(rules))
+    assert second["status"] == versions.SAVED and second["version_no"] == 2
+    assert (
+        supa["posted"][1]["valid_from"] == since[:10]
+        and supa["posted"][1]["start_unknown"] is False
+    )
 
 
 def test_new_shipper_is_held_with_internal_id_and_no_name(rules, supa):
@@ -318,7 +323,9 @@ def test_api_put_reports_rule_version_and_keeps_final_value(rules, supa, monkeyp
     assert supa["calls"] == 0
 
 
-def test_api_put_rejects_bad_valid_to_before_saving(rules, supa, monkeypatch):
+def test_api_put_ignores_client_valid_to_and_records_auto_date(rules, supa, monkeypatch):
+    """회의 결정 12/05: 종료일은 담당자가 적지 않는다. 예전 화면이 엉뚱한 valid_to를 보내도 막지 않고 무시하고,
+    이전 버전 종료일 = 새 규칙 시작 시각(저장 성공 시각)의 날짜로 자동 기록(예전 동작: 2000-01-01이면 422)."""
     from fastapi.testclient import TestClient
 
     from app.main import app
@@ -328,10 +335,22 @@ def test_api_put_rejects_bad_valid_to_before_saving(rules, supa, monkeypatch):
     since = _prime(rules)
     real = shippers.save_shipper_tracked
     monkeypatch.setattr(shippers, "save_shipper_tracked", lambda sid, data: real(sid, data, rules))
-    before = get_rules("A", rules).model_dump()["color_check"]
+    seen = []
+    real_record = versions.record_change
+
+    def spy(sid, before, after, prev_since, token, valid_to=None):
+        seen.append((prev_since, valid_to))
+        return real_record(sid, before, after, prev_since, token, valid_to)
+
+    monkeypatch.setattr(versions, "record_change", spy)
+    change = _flip(rules)
     r = TestClient(app).put(
-        "/api/settings/shippers/A", json={"settings": _flip(rules), "valid_to": "2000-01-01"}
+        "/api/settings/shippers/A", json={"settings": change, "valid_to": "2000-01-01"}
     )
-    assert r.status_code == 422 and since[:10] in r.json()["error"]["message"]
-    assert get_rules("A", rules).model_dump()["color_check"] == before  # 설정도 저장 안 함(고치게)
-    assert supa["calls"] == 0
+    assert r.status_code == 200
+    assert get_rules("A", rules).model_dump()["color_check"] == change["color_check"]
+    new_since = overrides.entry("A")["rules_since"]
+    assert new_since > since
+    assert seen == [
+        (since, new_since[:10])
+    ]  # 이전 기간 시작 = 예전 시작 시각, 종료일 = 새 시작 시각의 날짜

@@ -103,7 +103,18 @@ def test_ledger_written_even_if_snapshot_fails(rules, monkeypatch):
 
 def test_held_record_used_when_ledger_missing(rules):
     before = _dump(get_rules("A"))
-    _change(rules, {"max_rows_per_declaration": 2})  # 시작일 미상 → 보관 기록(held)에도 있음
+    _change(rules, {"max_rows_per_declaration": 2})
+    # 12/05 전에 PC에 보관된 시작일 미상 기록(지금은 core로 감)을 흉내 → 장부가 없을 때 이 기록을 쓴다
+    held.add(
+        "A",
+        pseudonym="A사",
+        reasons=[held.START_UNKNOWN],
+        started_at=None,
+        valid_to=None,
+        changed=[],
+        rules=before,
+        snapshot={},
+    )
     ledger._path().unlink()  # 장부가 생기기 전에 바꾼 PC를 흉내
     r = engine.rules_at("A", None)
     assert r.status == ra.PAST and r.source == "held" and _dump(r.rules) == before
@@ -124,7 +135,7 @@ def test_new_shipper_past_period(rules):
 def test_initial_period_not_found_is_not_substituted(rules):
     _change(rules, {"max_rows_per_declaration": 2})
     ledger._path().unlink()
-    held._path().unlink()
+    held._path().unlink(missing_ok=True)  # 12/05부터 기본 화주는 보관하지 않음
     r = engine.rules_at("A", None)
     assert not r.ok and r.status == ra.NOT_FOUND and r.rules is None
 

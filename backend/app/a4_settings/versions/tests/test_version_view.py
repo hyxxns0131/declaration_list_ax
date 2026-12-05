@@ -114,14 +114,17 @@ def test_list_view_ok(rules, supa):
     assert "rules" not in v
 
 
-def test_empty_list_is_not_reported_as_no_records(rules, supa):
+def test_empty_list_and_lookup_failure_are_separated(rules, supa):
     supa["rows"] = []
     empty = versions.list_view("A", TOKEN)
     supa["fail"] = True
     offline = versions.list_view("A", TOKEN)
-    # core 한계: 0건과 조회 실패가 같은 빈 값 → 둘 다 '없거나 실패했을 수 있음'
-    assert empty["status"] == offline["status"] == versions.EMPTY_OR_UNREACHABLE
-    assert "구분할 수 없습니다" in empty["message"]
+    # core list_versions_checked: 조회 성공 + 0건 / 조회 실패를 나눠 준다(12/05)
+    assert empty["status"] == versions.EMPTY and "조회는 정상" in empty["message"]
+    assert (
+        offline["status"] == versions.UNREACHABLE
+        and "기록이 없다는 뜻이 아닙니다" in offline["message"]
+    )
 
 
 def test_unavailable_without_token_or_settings(rules, supa, monkeypatch):
