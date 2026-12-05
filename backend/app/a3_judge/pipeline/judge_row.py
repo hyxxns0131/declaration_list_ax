@@ -592,6 +592,40 @@ def _spec_from_file_names(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str]
     return sp, FILE_SPEC_NOTE + (f": 실적 {rno} 폴더" if rno else "")
 
 
+REPORT_COLOR_NOTE = "실적 시험성적서 검체 색(색상 칸이 비어 있을 때만) — 확인 필요"
+
+
+def _color_from_report(row: HistoryRow, ctx: JudgeContext) -> None:
+    """B사 색상 칸(재질 다음)이 비었으면 실적 성적서 검체 색으로(12/05 LSY: 실무는 성적서에서 색을 가져옴).
+    검체 색이 하나면 그 색, 여럿이면 행 제품명에 든 색만(하나로 모일 때). 서류 색은 덮지 않는다."""
+    if COLOR_COLUMN not in row.cells and not ctx.rule("group_by_color", False):
+        return
+    cell = row.cells.get(COLOR_COLUMN)
+    if cell and cell.value:
+        return
+    colors: dict[str, str] = {}  # 색 기본 이름 → 표기(긴 것)
+    no_hit = ""
+    for no in _row_record_nos(row, ctx):
+        rec = next((r for r in ctx.records if r.record_no == no), None)
+        for sp in rec.sample_parts if rec else []:
+            c = (sp.color or "").strip()
+            if c:
+                base = re.sub(r"\(.*?\)|\s", "", c)
+                if len(c) > len(colors.get(base, "")):
+                    colors[base] = c
+                no_hit = no
+    if not colors:
+        return
+    if len(colors) > 1:
+        up = re.sub(r"\s", "", (row.text(C_NAME_KO) + row.text(C_NAME_EN)).upper())
+        colors = {b: c for b, c in colors.items() if color_words_in(c, up) or b in up}
+        if len(colors) != 1:
+            return
+    ((_, color),) = colors.items()
+    note = f"{REPORT_COLOR_NOTE}: 실적 {no_hit}"
+    row.set_ai(COLOR_COLUMN, color, [ev("TEST_REPORT", no_hit, note)], flag="need_check", memo=note)
+
+
 SAME_RECORD_SPEC_NOTE = "같은 실적을 쓴 이력 행의 재질 구분을 따름(same_record_same_spec, 2026-11-13 담당자 요청) — 확인 필요"
 
 
@@ -1332,6 +1366,7 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
     _spec(row, ctx)
     maker_detail = _maker(row, past, ctx, product)
     record_detail = _record(row, past, ctx, maker_detail.get("address", ""))
+    _color_from_report(row, ctx)  # 실적을 고른 뒤: 색상 칸이 비면 성적서 검체 색(B사)
     _spec_from_same_record(row, ctx)  # 실적을 고른 뒤: 같은 실적 = 같은 재질 구분(A기업 특이사항)
     _rule_check(row, ctx, maker_detail.get("address", ""))
     _label_check(row, ctx)

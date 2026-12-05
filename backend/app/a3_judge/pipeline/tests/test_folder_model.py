@@ -377,3 +377,39 @@ def test_spec_from_report_part_and_color_together(monkeypatch):
     row.set_ai(C_NAME_EN, "STONEWARE (MARINE BOWL)", [])
     got = jr._spec_from_reports(row, Ctx())  # type: ignore[arg-type]
     assert got and got[0] == "깊이 2.5cm 미만" and "MARINE" in got[1]
+
+
+def test_color_from_report(monkeypatch):
+    """12/05: 색상 칸이 비면 성적서 검체 색(하나면 그것, 여럿이면 제품명에 든 색). 서류 색은 그대로."""
+    from app.a3_judge.pipeline import judge_row as jr
+    from app.core.schema.history import C_NAME_EN, COLOR_COLUMN, HistoryRow
+    from app.core.schema.record import Record, SamplePart
+
+    rec = Record(
+        record_no="1",
+        sample_parts=[
+            SamplePart(part="볼", color="흰색(WHITE)"),
+            SamplePart(part="볼", color="흰색"),
+            SamplePart(part="볼", color="주황색(FLAME)"),
+        ],
+    )
+
+    class Ctx:
+        records = [rec]
+
+        def rule(self, key, default=None):
+            return True if key == "group_by_color" else default
+
+    monkeypatch.setattr(jr, "_row_record_nos", lambda row, ctx: ["1"])
+    row = HistoryRow(row_id="r1", shipper_id="B", model="1")
+    row.set_ai(C_NAME_EN, "STONEWARE (FLAME) BOWL", [])
+    jr._color_from_report(row, Ctx())  # type: ignore[arg-type]
+    assert row.text(COLOR_COLUMN) == "주황색(FLAME)"
+    unknown = HistoryRow(row_id="r2", shipper_id="B", model="2")
+    unknown.set_ai(C_NAME_EN, "STONEWARE BOWL", [])
+    jr._color_from_report(unknown, Ctx())  # type: ignore[arg-type]
+    assert unknown.text(COLOR_COLUMN) == ""
+    doc = HistoryRow(row_id="r3", shipper_id="B", model="3")
+    doc.set_ai(COLOR_COLUMN, "파랑", [])
+    jr._color_from_report(doc, Ctx())  # type: ignore[arg-type]
+    assert doc.text(COLOR_COLUMN) == "파랑"
