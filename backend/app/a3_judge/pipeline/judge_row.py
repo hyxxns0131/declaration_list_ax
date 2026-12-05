@@ -502,27 +502,58 @@ def _report_spec_candidates(row: HistoryRow, ctx: JudgeContext) -> list[str]:
     return out
 
 
+# 검체 부위 이름 ↔ 서류 영문명 낱말(12/05: 성적서는 '볼·접시', 서류 영문명은 'BOWL·PLATE')
+PART_WORDS = {"볼": ("BOWL",), "접시": ("PLATE", "DISH"), "컵": ("CUP", "MUG"), "뚜껑": ("LID",)}
+
+
+def _color_words(color: str) -> set[str]:
+    """'연보라색(BLUE BELL PUPPLE)' → {'연보라색', 'BLUEBELLPUPPLE', 'BLUE', 'BELL', 'PUPPLE'}(2자 이상)."""
+    out = {w for w in re.split(r"[()\s,/]+", (color or "").upper()) if len(w) > 1}
+    inner = re.findall(r"\(([^)]*)\)", (color or "").upper())
+    out |= {re.sub(r"\s", "", i) for i in inner if i.strip()}
+    return out
+
+
+def _part_hits(part: str, text: str) -> bool:
+    up = re.sub(r"\s", "", text.upper())
+    return bool(part) and (part in text or any(w in up for w in PART_WORDS.get(part, ())))
+
+
 def _spec_from_reports(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str] | None:
     """이 행 실적(행 칸·이력·탭 2 실적 모델 목록)의 성적서 검체에서 재질 구분 찾기(12/04).
-    검체가 여러 구분이면 검체 부위 이름(볼·접시 등)이 한글 제품명에 든 것만. 하나로 안 좁혀지면 None."""
-    ko = row.text(C_NAME_KO) + " " + row.text(C_NAME_EN)
-    found: dict[str, tuple[str, str]] = {}  # 구분 → (부위, 실적번호)
+    검체가 여러 구분이면 ① 검체 부위(볼·접시 / BOWL·PLATE)가 제품명에 든 것 ② 그래도 여럿이면 검체 색이
+    행 색상·제품명에 든 것(12/05 B사 성적서: 부위·색마다 검체). 하나로 안 좁혀지면 None(후보는 비고에)."""
+    text = " ".join(row.text(c) for c in (C_NAME_KO, C_NAME_EN, COLOR_COLUMN))
+    up = re.sub(r"\s", "", text.upper())
+    items: list[tuple[str, str, str, str]] = []  # (구분, 부위, 색, 실적번호)
     for no in _row_record_nos(row, ctx):
         rec = next((r for r in ctx.records if r.record_no == no), None)
         for sp in rec.sample_parts if rec else []:
-            text = f"{sp.part} {sp.material}"
             part = re.split(r"[*:\d]", sp.part or "")[0].strip()
-            for c in spec_conditions(text) or spec_conditions(rec.spec_class):
-                found.setdefault(c, (part, no))
-    if not found:
+            conds = spec_conditions(f"{sp.part} {sp.material}") or spec_conditions(rec.spec_class)
+            for c in conds:
+                items.append((c, part, sp.color or "", no))
+    if not items:
         return None
-    if len(found) > 1:
-        hit = {c: v for c, v in found.items() if v[0] and v[0] in ko}
-        if len(hit) != 1:
-            return None
-        found = hit
-    ((c, (part, no)),) = found.items()
-    return c, f"{SPEC_REPORT_NOTE}: 실적 {no}" + (f" 검체 '{part}'" if part else "")
+
+    def one(xs: list[tuple[str, str, str, str]]) -> bool:
+        return len({x[0] for x in xs}) == 1
+
+    if not one(items):
+        by_part = [x for x in items if _part_hits(x[1], text)]
+        if by_part and one(by_part):
+            items = by_part
+        else:
+            pool = by_part or items
+            by_color = [x for x in pool if any(w in up for w in _color_words(x[2]) if len(w) > 2)]
+            if not (by_color and one(by_color)):
+                return None
+            items = by_color
+    c, part, color, no = items[0]
+    detail = f" 검체 '{part}'" if part else ""
+    if color and len({x[1] for x in items}) == 1 and len(items) < 2:
+        detail += f" · 색 {color}"
+    return c, f"{SPEC_REPORT_NOTE}: 실적 {no}{detail}"
 
 
 SAME_RECORD_SPEC_NOTE = "같은 실적을 쓴 이력 행의 재질 구분을 따름(same_record_same_spec, 2026-11-13 담당자 요청) — 확인 필요"

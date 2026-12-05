@@ -295,3 +295,35 @@ def test_spec_from_past_same_material():
     other.set_ai(C_MATERIAL, "유리제", [])
     _spec_from_past(other, past)
     assert other.text(C_SPEC) == ""
+
+
+def test_spec_from_report_by_part_and_color(monkeypatch):
+    """12/05 B사 성적서 모양: 부위(볼/접시)·색마다 검체. 제품명 BOWL → 볼 깊이 2.5cm 이상."""
+    from app.a3_judge.pipeline import judge_row as jr
+    from app.core.schema.history import C_NAME_EN, HistoryRow
+    from app.core.schema.record import Record, SamplePart
+
+    rec = Record(
+        record_no="202500000001",
+        sample_parts=[
+            SamplePart(material="도자기제", part="볼 *2.5cm이상", color="연보라색(BLUE BELL)"),
+            SamplePart(material="도자기제", part="접시 *2.5cm 미만", color="연갈색(NUTMEG)"),
+            SamplePart(material="도자기제", part="볼 *2.5cm 이상", color="연갈색(NUTMEG)"),
+        ],
+    )
+
+    class Ctx:
+        records = [rec]
+
+    monkeypatch.setattr(jr, "_row_record_nos", lambda row, ctx: ["202500000001"])
+    bowl = HistoryRow(row_id="r1", shipper_id="B", model="1")
+    bowl.set_ai(C_NAME_EN, "NUTMEG BOWL 15CM", [])
+    got = jr._spec_from_reports(bowl, Ctx())  # type: ignore[arg-type]
+    assert got and got[0] == "깊이 2.5cm 이상"
+    plate = HistoryRow(row_id="r2", shipper_id="B", model="2")
+    plate.set_ai(C_NAME_EN, "NUTMEG PLATE", [])
+    got = jr._spec_from_reports(plate, Ctx())  # type: ignore[arg-type]
+    assert got and got[0] == "깊이 2.5cm 미만"
+    unknown = HistoryRow(row_id="r3", shipper_id="B", model="3")
+    unknown.set_ai(C_NAME_EN, "WHITE SET", [])
+    assert jr._spec_from_reports(unknown, Ctx()) is None  # type: ignore[arg-type]
