@@ -210,7 +210,7 @@ export function ItemSheetPanel({
                   {data.headers.slice(0, SHOW).map((h, c) => (
                     <th
                       key={h}
-                      style={{ padding: "4px 8px", textAlign: "left", background: colors.bgSubtle, whiteSpace: "nowrap", color: EDIT_COL[c] ? colors.text : colors.muted }}
+                      style={{ padding: "4px 8px", textAlign: "left", background: colors.bgSubtle, borderRight: `1px solid ${colors.border}`, whiteSpace: "nowrap", color: EDIT_COL[c] ? colors.text : colors.muted }}
                       title={EDIT_COL[c] ? P.editable : P.computed}
                     >
                       {h}
@@ -240,6 +240,7 @@ export function ItemSheetPanel({
                           style={{
                             padding: "4px 8px",
                             borderBottom: `1px solid ${colors.border}`,
+                            borderRight: `1px solid ${colors.border}`, // 연한 세로선(엑셀 격자, 12/05 LSY)
                             whiteSpace: "nowrap",
                             outline: "none",
                             cursor: "cell",
