@@ -22,7 +22,7 @@ import re
 from datetime import date
 
 from app.a4_settings.shippers import overrides
-from app.a4_settings.versions import held, ledger
+from app.a4_settings.versions import held, held_fixes, ledger
 from app.core.schema.shipper import ShipperSettings
 from app.core.storage import rule_versions
 
@@ -112,6 +112,25 @@ def fix_end(shipper_id: str, version_id: int, valid_to: str, user_token: str | N
     if blocked:
         return {"ok": False, "reason": blocked["message"]}
     return rule_versions.fix_valid_to(shipper_id, version_id, valid_to, user_token)
+
+
+def fix_held_end(shipper_id: str, key: str, valid_to: str) -> dict:
+    """PC 보관 기록의 마지막 날 고치기(HS 결정 12/04와 같은 방식, JUJ): 보관 원본은 그대로, 수정 한 줄을 PC에 덧붙인다.
+    응답 모양은 fix_end(core fix_valid_to)와 같다 + local=True(이 PC에만, Supabase 연결 대기 — 저장 완료가 아님).
+    시작일을 아는 기록은 시작일 이후만 받는다(시작일 미상이면 형식만)."""
+    x = held.get(shipper_id, key)
+    if not x:
+        return {"ok": False, "reason": "이 PC에 그 보관 기록이 없습니다."}
+    if not valid_to:
+        return {"ok": False, "reason": "마지막 날을 적어 주세요."}
+    bad = check_valid_to(valid_to, x.get("started_at"))
+    if bad:
+        return {"ok": False, "reason": bad}
+    current = held_fixes.with_fixes(shipper_id, _held_item(x)).get("valid_to")
+    if current == valid_to:
+        return {"ok": True, "valid_to": valid_to, "unchanged": True, "local": True}
+    held_fixes.add(shipper_id, key, valid_to)
+    return {"ok": True, "valid_to": valid_to, "local": True}
 
 
 def _status(status: str, message: str | None = None, **extra: object) -> dict:
@@ -273,7 +292,9 @@ def list_view(shipper_id: str, user_token: str | None) -> dict:
     base = {
         "versions": [],
         "pending_count": rule_versions.pending_count(),
-        "held": [_held_item(x) for x in held.for_shipper(shipper_id)],
+        "held": [
+            held_fixes.with_fixes(shipper_id, _held_item(x)) for x in held.for_shipper(shipper_id)
+        ],
     }
     blocked = _unavailable(shipper_id, user_token)
     if blocked:
@@ -313,11 +334,10 @@ def held_view(shipper_id: str, key: str) -> dict:
     return {
         "status": OK,
         "message": "",
-        "version": {
-            **_held_item(x),
-            "rules": x.get("rules", {}),
-            "snapshot": x.get("snapshot", {}),
-        },
+        "version": held_fixes.with_fixes(
+            shipper_id,
+            {**_held_item(x), "rules": x.get("rules", {}), "snapshot": x.get("snapshot", {})},
+        ),
     }
 
 

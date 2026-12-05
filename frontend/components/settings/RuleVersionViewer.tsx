@@ -20,12 +20,14 @@ import {
 } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import {
+  fixHeldRecordEnd,
   fixRuleVersionEnd,
   getCurrentRuleView,
   getHeldRecord,
   getRuleVersion,
   listRuleVersions,
   type CurrentRuleView,
+  type EndFix,
   type HeldRecordDetail,
   type RuleChange,
   type RuleVersionDetail,
@@ -198,6 +200,130 @@ function SnapshotTables({ snap }: { snap: VersionSnapshot | null }) {
   );
 }
 
+/** 마지막 날 수정 이력 한 줄씩, 최신 먼저(JUJ 12/04): "12/4 수정: 종료일 12/10 → 12/12".
+ *  수정 전 값 = 바로 앞 수정 값(첫 수정은 처음 기록). local = 이 PC에만(Supabase 연결 대기) */
+function FixLines({
+  original,
+  fixes,
+}: {
+  original: string | null;
+  fixes: EndFix[];
+}) {
+  if (!fixes.length) return null;
+  const lines = fixes.map((f, i) => ({
+    key: `${i}:${f.created_at ?? ""}`,
+    text: TX.fixLine(
+      f.created_at,
+      i === 0 ? original : (fixes[i - 1]?.valid_to ?? null),
+      f.valid_to,
+    ),
+    local: Boolean(f.local),
+  }));
+  return (
+    <div style={{ margin: `${space.xs}px 0` }}>
+      <span style={{ color: colors.muted, fontSize: font.sm }}>
+        {TX.fixOriginal(original)}
+      </span>
+      <ul
+        aria-label={TX.fixLinesTitle}
+        style={{ margin: `${space.xs}px 0`, paddingLeft: space.lg }}
+      >
+        {lines.reverse().map((l) => (
+          <li key={l.key} style={{ fontSize: font.sm }}>
+            {l.text}
+            {l.local && (
+              <span style={{ color: colors.muted }}> · {TX.fixLocal}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** PC 보관 기록 마지막 날 고치기(JUJ 12/04): 보관 원본은 그대로, 이 PC에 수정 줄 추가.
+ *  저장 완료가 아니라 'Supabase 연결 대기'로 알린다. 모양은 KHS FixEnd와 같게 */
+function HeldFixEnd({
+  shipperId,
+  h,
+  onFixed,
+}: {
+  shipperId: string;
+  h: HeldRecordDetail;
+  onFixed: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [date, setDate] = useState(h.valid_to ?? "");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<unknown>(null);
+  const submit = async () => {
+    if (!date) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const out = await fixHeldRecordEnd(shipperId, h.key, date);
+      if (out.ok) {
+        setNote(TX.fixEndDoneLocal(out.valid_to ?? date));
+        setOpen(false);
+        onFixed();
+      } else setNote(out.reason ?? "");
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div style={{ marginTop: space.xs }}>
+      <FixLines
+        original={h.valid_to_original ?? null}
+        fixes={h.valid_to_fixes ?? []}
+      />
+      {!open ? (
+        <Button small onClick={() => setOpen(true)}>
+          {TX.fixEnd}
+        </Button>
+      ) : (
+        <span
+          style={{
+            display: "inline-flex",
+            gap: space.xs,
+            alignItems: "center",
+            flexWrap: "wrap",
+          }}
+        >
+          <input
+            type="date"
+            value={date}
+            required
+            aria-label={TX.fixEnd}
+            onChange={(e) => setDate(e.target.value)}
+            disabled={busy}
+            style={{ padding: 2, borderColor: colors.border }}
+          />
+          <Button
+            small
+            variant="primary"
+            onClick={() => void submit()}
+            disabled={busy || !date}
+          >
+            {TX.fixEndSave}
+          </Button>
+          <Button small onClick={() => setOpen(false)} disabled={busy}>
+            ✕
+          </Button>
+          <span style={{ color: colors.muted, fontSize: font.sm }}>
+            {TX.fixHeldHelp}
+          </span>
+        </span>
+      )}
+      {note && <Notice>{note}</Notice>}
+      {error !== null && <ErrorLine error={error} />}
+    </div>
+  );
+}
+
 /** 마지막 날 고치기(HS 결정 12/04): 원래 기록은 두고 수정 한 줄을 추가. 수정 이력도 보인다 */
 function FixEnd({
   shipperId,
@@ -233,11 +359,7 @@ function FixEnd({
   };
   return (
     <div style={{ marginTop: space.xs }}>
-      {fixes.length > 0 && (
-        <p style={{ margin: 0, color: colors.muted, fontSize: font.sm }}>
-          {TX.fixHistory(v.valid_to_original ?? null, fixes)}
-        </p>
-      )}
+      <FixLines original={v.valid_to_original ?? null} fixes={fixes} />
       {!open ? (
         <Button small onClick={() => setOpen(true)}>
           {TX.fixEnd}
@@ -317,7 +439,15 @@ function PastView({
   );
 }
 
-function HeldView({ h }: { h: HeldRecordDetail }) {
+function HeldView({
+  h,
+  shipperId,
+  onFixed,
+}: {
+  h: HeldRecordDetail;
+  shipperId: string;
+  onFixed: () => void;
+}) {
   return (
     <>
       <Card>
@@ -341,6 +471,12 @@ function HeldView({ h }: { h: HeldRecordDetail }) {
           {TX.period}: {TX.periodFull(h.started_at, h.valid_to)} ·{" "}
           {TX.recordedAt}: {h.held_at}
         </p>
+        <HeldFixEnd
+          key={`${h.key}:${h.valid_to ?? ""}`}
+          shipperId={shipperId}
+          h={h}
+          onFixed={onFixed}
+        />
         <p
           style={{
             margin: `${space.xs}px 0 0`,
@@ -530,7 +666,14 @@ export function RuleVersionViewer({ shipperId }: { shipperId: string }) {
         (view.data.kind === "current" ? (
           <CurrentView c={view.data.c} />
         ) : view.data.kind === "held" ? (
-          <HeldView h={view.data.h} />
+          <HeldView
+            h={view.data.h}
+            shipperId={shipperId}
+            onFixed={() => {
+              void loadList();
+              void loadView();
+            }}
+          />
         ) : (
           <PastView
             v={view.data.v}

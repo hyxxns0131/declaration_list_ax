@@ -1,4 +1,10 @@
 // 탭 1. 기업 설정 문구 (DESIGN 7장). 규칙 이름·설명은 백엔드 rules/catalog.json에서 읽는다. 담당: JUJ
+/** "2026-12-04..." → "12/4" (마지막 날 수정 이력 한 줄용) */
+function md(isoDate: string): string {
+  const [, m, d] = isoDate.slice(0, 10).split("-");
+  return m && d ? `${Number(m)}/${Number(d)}` : isoDate;
+}
+
 export const SETTINGS = {
   // 기업 설정 첫 화면: 작업할 화주 고르기·추가·삭제 (HS 요청 11/25)
   pick: {
@@ -283,6 +289,20 @@ export const SETTINGS = {
     fixEndDone: (d: string) => `마지막 날을 ${d}(으)로 고쳤습니다(수정 줄 추가).`,
     fixHistory: (orig: string | null, fixes: { valid_to: string | null; created_at: string | null }[]) =>
       `처음 기록: ${orig ?? "(미입력)"} → ` + fixes.map((f) => `${f.valid_to ?? ""} (${f.created_at ?? ""})`).join(" → "),
+    // 마지막 날 수정 이력 한 줄씩(JUJ 12/04): "12/4 수정: 종료일 12/10 → 12/12"
+    fixLine: (
+      createdAt: string | null,
+      before: string | null,
+      after: string | null,
+    ) =>
+      `${createdAt ? md(createdAt) : "?"} 수정: 종료일 ${before ? md(before) : "미입력"} → ${after ? md(after) : "미입력"}`,
+    fixLinesTitle: "마지막 날 수정 이력",
+    fixOriginal: (v: string | null) => `처음 기록: ${v ?? "(미입력)"}`,
+    fixLocal: "이 PC에만 · Supabase 연결 대기",
+    fixEndDoneLocal: (d: string) =>
+      `마지막 날을 ${d}(으)로 고쳤습니다. 이 PC에만 기록됐고 Supabase에는 아직 올라가지 않았습니다(연결 대기).`,
+    fixHeldHelp:
+      "이 PC에 보관한 기록입니다. 보관 원본은 그대로 두고 수정 줄을 이 PC에 덧붙입니다(Supabase에는 보관 기록을 올릴 때 함께 올라갑니다).",
     changedTitle: "이 기간이 끝날 때 바뀐 설정",
     changedNone: "바뀐 설정이 없습니다.",
     changeKey: "설정",
