@@ -67,7 +67,9 @@ def test_creates_sheet_in_folder_with_rows(client, fake_google):  # noqa: F811
     assert folder_made["name"] == "A" and folder_made["parents"] == ["FOLDER-TEST"]
     assert folder_made["mimeType"] == google_sheet.FOLDER_MIME
     assert sheet_made["mimeType"] == google_sheet.SHEET_MIME and sheet_made["parents"] == ["SHEET1"]
-    m2, u2, k2 = fake_google[-1]
+    m2, u2, k2 = next(
+        c for c in reversed(fake_google) if c[0] == "PUT"
+    )  # 값 쓰기(뒤에 모양 요청이 붙음, 12/04)
     assert m2 == "PUT" and "SHEET1" in u2 and k2["params"]["valueInputOption"] == "RAW"
     assert len(k2["json"]["values"]) == n_rows + 1  # 머리글 + 그 신고건 행
 
@@ -114,7 +116,8 @@ def test_only_picked_rows_go_to_sheet(client, fake_google):  # noqa: F811
         params={"shipper_id": "A", "declaration_id": d["declaration_id"], "row_ids": one},
     ).json()
     assert out["ok"] and out["rows"] == 1, out
-    assert len(fake_google[-1][2]["json"]["values"]) == 2  # 머리글 + 고른 1행
+    put = next(c for c in reversed(fake_google) if c[0] == "PUT")
+    assert len(put[2]["json"]["values"]) == 2  # 머리글 + 고른 1행
     bad = client.post(
         "/api/judge/item-sheet/google",
         params={"shipper_id": "A", "declaration_id": d["declaration_id"], "row_ids": "nope"},

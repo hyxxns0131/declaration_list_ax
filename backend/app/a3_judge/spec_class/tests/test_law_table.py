@@ -1,0 +1,32 @@
+"""공전 원문 글자 → 재질 구분 조건 표(12/04 LSY). 실제 법령자료 글자 모양('|' 칸, 합친 칸 생략)으로."""
+
+from app.a3_judge.spec_class.law_table import parse_law_table
+from app.a3_judge.spec_class.parse import parse_spec
+from app.a3_judge.spec_class.tables import lookup
+
+TEXT = (
+    "Ⅴ. 재질별 규격 > 7. 유리제, 도자기제, 법랑 및 옹기류 가. 유리제 | 구 분 | 납 | 카드뮴 | "
+    "| 액체를 채웠을 때 깊이가 2.5 cm 이상인 경우 | 가열조리용 | 0.5 mg/L 이하 | 0.05 mg/L 이하 | "
+    "| 가열 조리용 이외 | 용량 600 mL 미만 | 1.5 mg/L 이하 | 0.5 mg/L 이하 | "
+    "| 용량 600 mL 이상 3 L 미만 | 0.75 mg/L 이하 | 0.25 mg/L 이하 | "
+    "| 용량 3 L 이상 | 0.5 mg/L 이하 | 0.25 mg/L 이하 | "
+    "| 액체를 채울 수 없거나 액체를 채웠을 때 깊이가 2.5 cm 미만인 경우 | 8 ㎍/㎠ 이하 | 0.7 ㎍/㎠ 이하 | "
+    "나. 도자기제·옹기류 | 구 분 | 납 | 카드뮴 | 비소 | "
+    "| 액체를 채웠을 때 깊이가 2.5 cm 이상인 경우 | 가열조리용 | 0.5 mg/L 이하 | 0.05 mg/L 이하 | 0.2 mg/L 이하 | "
+    "| 8. 전분제 | 끝"
+)
+
+
+def test_glass_rows_from_law_text():
+    t = parse_law_table(TEXT)
+    assert len(t["유리제"]) == 6 and set(t) == {"유리제", "도자기제", "옹기류"}
+    label, memo = lookup("유리제", parse_spec("깊이 3cm, 용량 1.2L, 가열조리용 이외"), t)
+    assert label and "600 mL 이상 3 L 미만" in label
+    label, _ = lookup("유리제", parse_spec("깊이 3cm, 가열조리용"), t)
+    assert label and label.endswith("가열조리용")
+    label, _ = lookup("유리제", parse_spec("평판(액체 못 채움)"), t)
+    assert label and "채울 수 없거나" in label
+
+
+def test_no_table_in_text():
+    assert parse_law_table("관계없는 글") == {}

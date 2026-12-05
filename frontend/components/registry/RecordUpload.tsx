@@ -73,7 +73,10 @@ export function RecordUpload({
     setError(null);
     try {
       const out = await commitRegistry(data.upload_id, Object.values(edits));
-      setDone(R.done(out.products, out.records.length, out.rejudged));
+      // A2-4: 드라이브 저장 결과(백엔드 drive_saved, 타입 파일은 KHS 영역이라 여기서만 좁혀 읽음)
+      const ds = (out as typeof out & { drive_saved?: { saved: number; failed: number; reason: string } }).drive_saved;
+      const extra = ds ? R.driveSaved(ds.saved, ds.failed, ds.reason) : "";
+      setDone([R.done(out.products, out.records.length, out.rejudged), extra].filter(Boolean).join(" · "));
       onDone();
     } catch (e) {
       setError(e);

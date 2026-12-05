@@ -86,3 +86,4 @@ class Candidate(BaseModel):
     warnings: list[str] = PField(default_factory=list)
     parser: Literal["json", "llm", "none"] = "json"
     folder: str = ""  # 드라이브 폴더 id(같은 폴더 수입신고서로 빈 접수번호 채우기, 12/04)
+    folder_name: str = ""  # 드라이브 폴더 이름(A사: 모델명 폴더 → 탭 4 모델 연결, 12/04)

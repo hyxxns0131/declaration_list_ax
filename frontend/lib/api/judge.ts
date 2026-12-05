@@ -194,6 +194,11 @@ export type HistorySheetOut = {
 export const syncHistorySheet = (shipperId: string) =>
   api<HistorySheetOut>(`/judge/history-sheet/sync${qs({ shipper_id: shipperId })}`, { method: "POST" });
 
+/** 시트 체크박스(A1) 확인: 눌렸으면 체크한 행으로 품목사항 시트를 만들고 체크를 푼다(12/04 LSY). */
+export type HistoryChecksOut = { ok: boolean; reason?: string; trigger?: boolean; made?: number; failed?: string[] };
+export const checkHistorySheet = (shipperId: string) =>
+  api<HistoryChecksOut>(`/judge/history-sheet/checks${qs({ shipper_id: shipperId })}`, { method: "POST" });
+
 /** 신고용 ZIP을 받을 때: 들어간 신고건마다 구글 시트(같은 신고건은 덮어씀, 12/01). */
 export type GoogleBulkOut = { ok: boolean; made: number; failed: { declaration_id: string; reason: string }[] };
 export const createItemGoogleSheets = (shipperId: string, declarationIds: string[]) =>

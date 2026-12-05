@@ -16,6 +16,12 @@ export const JUDGE = {
     part: "부분품",
     noRecord: "실적 없음",
     flaggedRows: (n: number) => `확인할 행 ${n}개`,
+    // 회의 피드백 12/04: 신고건 줄만 보고 '무엇이 들어 있고 왜 나뉘었는지' 알게
+    groupWhy: (vessel: string, factory: string, material: string, color: string) =>
+      [`모선 ${vessel || "미정"}`, `제조업소 ${factory || "미정"}`, `재질 ${material || "미정"}`, color && `색상 ${color}`]
+        .filter(Boolean)
+        .join(" · "),
+    groupProducts: (names: string[], more: number) => `제품: ${names.join(", ")}${more > 0 ? ` 외 ${more}개` : ""}`,
     openDetail: "재질·제조업소·실적 근거 보기",
     editCell: "근거",
     sameAsDecl: "신고건 묶음 값과 같음(흐리게). 다를 때만 진하게 보입니다",
@@ -154,6 +160,14 @@ export const JUDGE = {
   },
 
   finalEdit: {
+    diffTitle: "같은 신고건 안 차이",
+    diffHead: (col: string) => `구분(${col})`,
+    diffCol: "구분",
+    noteOpen: "눌러서 비고 전체 보기",
+    resizeCol: "끌어서 칸 너비 바꾸기 · 두 번 누르면 원래대로",
+    noteClose: "눌러서 접기",
+    noteMore: (n: number) => `+${n}개 더 보기`,
+    checkEmpty: "확인 필요", // 문제 칸이 비었을 때(12/04)
     title: "최종 확인",
     sub: "검역이력 행 전체입니다. 고친 값은 담당자 확정 값으로 저장되고, 몇 초 뒤 결과물 드라이브의 검역이력 시트에 자동 반영됩니다.",
     label: "검역이력 최종 수정 표",
@@ -173,6 +187,8 @@ export const JUDGE = {
     notYet: "드라이브 시트: 값을 고치면 자동으로 반영합니다",
     waiting: "드라이브 시트: 잠시 뒤 반영합니다…",
     syncing: "드라이브 시트: 반영 중…",
+    sheetMade: (n: number, failed: string) =>
+      `드라이브 시트 체크로 품목사항 ${n}건 만듦${failed ? ` · 못 만듦: ${failed}` : ""}`,
     synced: (title: string, at: string) => `드라이브 시트 반영됨 · ${title} · ${at}`,
     syncFail: (reason: string) => `드라이브 시트에 반영하지 못함 — 값은 이 PC에 저장됨 (${reason})`,
     open: "시트 열기",

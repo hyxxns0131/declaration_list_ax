@@ -89,21 +89,51 @@ def parse_list(html: str, code: str) -> dict[str, str]:
     return {}
 
 
-def lookup(code: str, timeout: float = 15) -> dict[str, str]:
+def _get(code: str = "", name: str = "", timeout: float = 15, limit: int = 10) -> str:
     params = {
-        "page": "1", "limit": "10", "active2": "active", "totalCnt2": "",
+        "page": "1", "limit": str(limit), "active2": "active", "totalCnt2": "",
         "srchBsshCode": code.strip(), "srchEstCd": "", "srchBsshTy": "ovsmnfst",
-        "srchBsshSttus": "ALL", "srchNtnCd": "", "srchBsshNm": "", "srchBsshAddr": "",
+        "srchBsshSttus": "ALL", "srchNtnCd": "", "srchBsshNm": name.strip(), "srchBsshAddr": "",
         "srchFoodSeCd": "",
     }  # fmt: skip
+    r = httpx.get(
+        LIST_URL,
+        params=params,
+        headers={"User-Agent": USER_AGENT, "Referer": REFERER},
+        timeout=timeout,
+    )
+    r.raise_for_status()
+    return r.text
+
+
+def lookup(code: str, timeout: float = 15) -> dict[str, str]:
     try:
-        r = httpx.get(
-            LIST_URL,
-            params=params,
-            headers={"User-Agent": USER_AGENT, "Referer": REFERER},
-            timeout=timeout,
-        )
-        r.raise_for_status()
-        return parse_list(r.text, code)
+        return parse_list(_get(code=code, timeout=timeout), code)
     except Exception:  # noqa: BLE001 — 사이트 문제는 '확인 필요'로 둔다
         return {}
+
+
+def parse_all(html: str) -> list[dict[str, str]]:
+    """목록의 모든 업소 [{code, name, country, address, expires_on}]."""
+    p = _BsshParser()
+    p.feed(html)
+    return [
+        {
+            "code": r.get("업소코드", "").strip().upper(),
+            "name": r.get("업소명", ""),
+            "country": r.get("국가", ""),
+            "address": r.get("주소", "") or r.get("소재지", ""),
+            "expires_on": _date(r.get("만료일", "")),
+        }
+        for r in p.records
+    ]
+
+
+def search_by_name(name: str, timeout: float = 15) -> list[dict[str, str]]:
+    """업소명으로 찾기(12/04: 코드를 잘못 가져온 경우 담당자가 고르게). 실패하면 []."""
+    if len(name.strip()) < 2:
+        return []
+    try:
+        return parse_all(_get(name=name, timeout=timeout, limit=30))
+    except Exception:  # noqa: BLE001
+        return []

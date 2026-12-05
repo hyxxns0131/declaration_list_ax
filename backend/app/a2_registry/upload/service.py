@@ -200,6 +200,24 @@ def is_sample_no(material: str) -> bool:
     return "검체" in (material or "")
 
 
+REMARK_SPEC_RE = re.compile(
+    r"\(?\s*\d+(?:\.\d+)?\s*(?:cm|㎝|mm|㎜)?\s*(?:이상|미만|이하|초과)\s*\)?", re.I
+)
+
+
+def part_with_remark_spec(part: str, remark: str) -> str:
+    """부위 칸에 깊이가 없고 비고에만 있으면('검체(1) BRIGE BOWL(2.5 이상)') 부위 뒤에 붙인다(12/05 B사).
+    실적에는 비고를 따로 저장하지 않아 판단(재질 구분)에 쓰려면 부위에 남겨야 한다."""
+    part = (part or "").strip()
+    if REMARK_SPEC_RE.search(part):
+        return part
+    m = REMARK_SPEC_RE.search(remark or "")
+    if not m:
+        return part
+    spec = re.sub(r"\s+", " ", m.group(0).strip(" ()"))
+    return f"{part} ({spec})".strip()
+
+
 def _color_base(color: str) -> str:
     """'흰색(WHITE)' → '흰색'. 괄호 안 영문 표기만 다른 색은 같은 색으로 본다(12/04)."""
     return re.sub(r"\(.*?\)", "", color or "").replace(" ", "")
@@ -252,6 +270,7 @@ def create_upload(
     files: list[tuple[str, bytes]],
     known: set[str],
     folders: list[str] | None = None,
+    folder_names: list[str] | None = None,
 ) -> dict:
     cands: list[Candidate] = []
     for i, (filename, data) in enumerate(files):
@@ -259,6 +278,7 @@ def create_upload(
         kind, parsed, parser, warns = read_file(path, filename)
         c = make_candidate(shipper_id, kind, parsed, filename, doc_id, parser, warns, known)
         c.folder = folders[i] if folders and i < len(folders) else ""
+        c.folder_name = folder_names[i] if folder_names and i < len(folder_names) else ""
         cands.append(c)
     fill_missing_receipt_no(cands)
     upload_id = uuid.uuid4().hex[:12]
@@ -318,7 +338,9 @@ def _merge_record(
     if c.kind == "시험성적서":
         rec.sample_parts = [
             SamplePart(
-                material="" if is_sample_no(s.material) else s.material, part=s.part, color=s.color
+                material="" if is_sample_no(s.material) else s.material,
+                part=part_with_remark_spec(s.part, s.remark),
+                color=s.color,
             )
             for s in c.sample_parts
         ]
@@ -392,6 +414,7 @@ def commit_upload(upload_id: str, edits: list[dict]) -> dict:
                     "accepted_date": c.approved_on,
                     "inspection_type": c.inspection_type,
                     "source": c.doc_id,
+                    "folder_name": c.folder_name,
                 },
             )
             saved_products += 1

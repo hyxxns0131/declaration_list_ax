@@ -167,6 +167,29 @@ def test_declarations_overview(fake):
     assert got["BBB-2"]["status"] == "확인 필요"
 
 
+def test_overview_precise_decl_is_its_own_record(fake):
+    """B사: 모델명 없는 정밀 신고서 + 같은 접수번호 실적 등록 → '실적'(추측 아님, 12/04). 가상 값."""
+    from app.a2_registry.drive_import import service as di
+    from app.a2_registry.products.service import save_product
+    from app.core.schema.record import Record
+    from app.core.storage import work_db_more as store
+
+    save_product(
+        "B",
+        {
+            "model": "",
+            "product_en": "STONEWARE (WHITE SET)",
+            "receipt_no": "202400000701",
+            "receipt_date": "2024-03-02",
+            "inspection_type": "정밀",
+        },
+    )
+    store.save_record(Record(record_no="202400000701", products=["WHITE SET"]), "B")
+    got = di.declarations_overview("B")[0]
+    assert got["status"] == "실적" and got["record_nos"] == ["202400000701"]
+    assert got["guess"] == ""
+
+
 def test_history_sheet_records(fake):
     """검역 이력 공유본: 1번째 시트 = A사, V열 '{번호} (YYYY.MM.DD)' → 실적(LSY 12/04). 가상 값."""
     import io
@@ -316,7 +339,9 @@ def test_unmodeled_row_matched_by_english_name(fake, monkeypatch):
     assert got["sheet_value"] == "202300000005 (2023.05.05)"
 
 
-def test_purge_removes_sheet_only_records(fake):  # 임시 DB(fake fixture) — 실제 data/app.db에 쓰지 않게
+def test_purge_removes_sheet_only_records(
+    fake,
+):  # 임시 DB(fake fixture) — 실제 data/app.db에 쓰지 않게
     from app.a2_registry.drive_import import history_sheet as hs
     from app.core.schema.fields import Evidence
     from app.core.schema.record import Record
@@ -363,3 +388,14 @@ def test_one_row_per_model_and_rule_guess():
     )
     got = _guess(rows, [rec])[0]
     assert got["guess"].startswith("202200000009")
+
+
+def test_photo_names_keep_record_number():
+    """B사: 사진 폴더가 실적번호별이면 실적번호를 남긴다(12/04)."""
+    from app.a2_registry.drive_import.service import _photo_names
+
+    assert "202400000011" in _photo_names(("현품 사진 및 라벨", "202400000011"))
+    assert "202400000012" in _photo_names(
+        ("현품 사진 및 라벨", "정밀 실적 202400000012 (2024.05.01)")
+    )
+    assert "XYZ-1" in _photo_names(("현품 사진 및 라벨", "XYZ-1"))

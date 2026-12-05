@@ -223,3 +223,171 @@ def test_paren_list_with_commas():
     }
     ctx = _ctx([multi, P_POT])
     assert product_for(_row("89850000409032", "STONEWARE (SEA SALT BOWL)"), ctx) is multi
+
+
+def test_maker_from_decl_when_lookup_fails():
+    """C/O가 있어도 공장 조회가 실패하면 짝 맞은 수입신고서 업소 코드(12/04)."""
+    from app.a3_judge.pipeline.judge_row import _maker
+    from app.core.schema.document import ParsedDocument
+    from app.core.schema.history import C_MAKER
+
+    co = ParsedDocument(
+        doc_id="co1", shipper_id="T", folder_id="f", doc_type="CO", manufacturer_name="Maker Co"
+    )
+    ctx = _ctx([P_POT])
+    ctx.docs = {"co1": co}
+    ctx.factory_lookup = lambda _n: (None, "error")
+    r = _row("89850000409030", "STAINLESS POT")
+    r.source_doc_ids = ["co1"]
+    _maker(r, None, ctx, dict(P_POT, maker_code="THAB1234", maker_name="Maker Co"))
+    assert r.text(C_MAKER) == "Maker Co (THAB1234)"
+
+
+def test_decl_maker_beats_shipping_doc_company():
+    """제품명이 같은 탭 2 신고서가 있으면 그 제조사가 먼저 — 서류 회사는 수출자일 수 있음(LSY 결정 12/04)."""
+    from app.a3_judge.pipeline.judge_row import _maker
+    from app.core.schema.document import ParsedDocument
+    from app.core.schema.history import C_MAKER
+
+    co = ParsedDocument(
+        doc_id="co1", shipper_id="T", folder_id="f", doc_type="CO", manufacturer_name="Exporter Co"
+    )
+    ctx = _ctx([P_POT])
+    ctx.docs = {"co1": co}
+    ctx.factory_lookup = lambda _n: (
+        [{"code": "CNEX0001", "name": "Exporter Co", "address": "", "status": "정상"}],
+        "mfds",
+    )
+    r = _row("89850000409030", "STAINLESS POT")
+    r.source_doc_ids = ["co1"]
+    _maker(r, None, ctx, dict(P_POT, maker_code="THAB1234", maker_name="Real Maker"))
+    assert r.text(C_MAKER) == "Real Maker (THAB1234)"
+
+
+P_BOWL = {
+    "model": "CAMOMILLE/NUTMEG BABY",
+    "product_en": "STONEWARE (CAMOMILLE/NUTMEG BABY)",
+    "product_ko": "식탁용식기",
+    "receipt_no": "202400000701",
+    "receipt_date": "2024-03-02",
+    "materials": ["도자기제"],
+    "inspection_type": "정밀",
+}
+P_PLATE = {
+    **P_BOWL,
+    "model": "WHITE SET",
+    "product_en": "STONEWARE (WHITE SET)",
+    "receipt_no": "202400000702",
+}
+
+
+def test_item_code_from_shipping_decl_ocr_cut():
+    """B사: 품목코드 → 선적서류 수입신고서 영문명(OCR로 왼쪽이 잘림) → 탭 2 제품."""
+    ctx = _ctx([P_BOWL, P_PLATE])
+    ctx.item_codes = {"89850000000001": {"name_en": "NEWARE (CAMOMILLE/NUTMEG BABY)"}}
+    hit = product_for(_row("89850000000001", "BABY BOWL"), ctx)
+    assert hit is not None and hit["receipt_no"] == "202400000701"
+    assert "확인 필요" in hit["_match_note"]
+
+
+def test_item_code_unknown_or_ambiguous_returns_none():
+    ctx = _ctx([P_BOWL, P_PLATE])
+    ctx.item_codes = {"89850000000002": {"name_en": ""}}
+    assert product_for(_row("89850000000002", ""), ctx) is None
+    assert product_for(_row("89850000000009", ""), ctx) is None
+
+
+def test_item_code_note_in_evidence():
+    ctx = _ctx([P_BOWL])
+    ctx.item_codes = {
+        "89850000000001": {"name_en": "STONEWARE (CAMOMILLE/NIJTMEG BABY)".replace("IJ", "U")}
+    }
+    r = judge_row(_row("89850000000001", ""), ctx)
+    assert r.text(C_NAME_EN) == "STONEWARE (CAMOMILLE/NUTMEG BABY)"
+    notes = " ".join(e.note for e in r.cells[C_NAME_EN].evidence)
+    assert "품목코드" in notes
+
+
+def test_item_code_inside_registry_korean_name():
+    """B사 JSON: product_ko '주방용품 / 0095500040002' → 행 모델 0095500040002와 바로 연결(가상 값)."""
+    p = {
+        **P_BOWL,
+        "model": "",
+        "product_en": "10CM RECTANGULAR CUTTING",
+        "product_ko": "주방용품 / 0095500040002",
+        "receipt_no": "202400000801",
+    }
+    ctx = _ctx([P_BOWL])
+    ctx.products["X"] = p
+    hit = product_for(_row("0095500040002", ""), ctx)
+    assert hit is not None and hit["receipt_no"] == "202400000801"
+    assert "_match_note" not in hit
+
+
+def test_record_factory_by_address_from_shipping_decl():
+    """공장명이 가명이어도 선적서류 수입신고서 주소가 실적 주소와 같으면 그 실적(12/04). 가상 값."""
+    from app.core.schema.history import C_RECORD
+    from app.core.schema.record import Record
+
+    ctx = _ctx([])
+    ctx.records = [
+        Record(
+            record_no="202400000901",
+            factory_code="TH000000001",
+            factory_address="1 MOO 2 SAMPLE ROAD 10000 THAILAND",
+            materials=["도자기제"],
+            approved_on="2024-03-02",
+        )
+    ]
+    ctx.item_codes = {
+        "89850000000001": {"name_en": "", "factory_address": "1 Moo 2, Sample Road 10000 Thailand"}
+    }
+    from app.a3_judge.pipeline.judge_row import judge_row_detail
+    from app.core.schema.fields import Field
+
+    r = _row("89850000000001", "")
+    r.cells[C_MATERIAL] = Field(final_value="도자기제")  # 담당자 확정 재질
+    r, detail = judge_row_detail(r, ctx)
+    assert r.text(C_RECORD).startswith("202400000901"), detail.get("record")
+
+
+def test_korean_part_name_links_when_english_differs():
+    """12/04 A사: 선적서류 'INNER POT (불소수지코팅)', 탭 2 신고서는 한글 '전기밥솥부속품(내솥)'만 → 한글 괄호 이름으로 연결(확인 필요)."""
+    from app.core.schema.history import C_NAME_KO
+
+    p_pot_ko = {
+        "model": "",
+        "product_ko": "전기밥솥부속품(내솥)",
+        "product_en": "",
+        "receipt_no": "202400000777",
+        "materials": ["금속제(불소수지도장)"],
+    }
+    ctx = JudgeContext(
+        settings=merge_rules({}, {}, "T"), history=[], products={"X": p_pot_ko, "Y": P_POT}
+    )
+    row = _row("", "INNER POT (불소수지코팅)")
+    row.set_ai(C_NAME_KO, "내솥")
+    got = product_for(row, ctx)
+    assert got and got["receipt_no"] == "202400000777"
+    assert "확인 필요" in got["_match_note"]
+
+
+def test_korean_name_ambiguous_not_picked():
+    from app.core.schema.history import C_NAME_KO
+
+    a = {"model": "", "product_ko": "부속품(내솥)", "receipt_no": "1", "materials": ["가"]}
+    b = {"model": "", "product_ko": "내솥", "receipt_no": "2", "materials": ["나"]}
+    ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[], products={"A": a, "B": b})
+    row = _row("", "INNER POT")
+    row.set_ai(C_NAME_KO, "내솥")
+    assert product_for(row, ctx) is None
+
+
+def test_model_in_record_folder_links_to_record_decl():
+    """A사: 모델 폴더 이름이 실적 모델 목록에만 있고 신고서 JSON 모델 칸은 다름 → 그 실적번호 신고서(12/04)."""
+    from app.core.schema.record import Record
+
+    ctx = _ctx([P_POT])
+    ctx.records = [Record(record_no="202400000501", products=["XYZ-A1234BK"])]
+    assert product_for(_row("XYZ-A1234BK", "XYZ-A1234BK"), ctx) is P_POT
+    assert product_for(_row("OTHER-9999", "OTHER-9999"), ctx) is None
