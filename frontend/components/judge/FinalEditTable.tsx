@@ -146,7 +146,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
     />
   );
   return (
-    <tr style={{ borderTop: line.newGroup && r > 0 ? `3px solid ${colors.border}` : undefined, background: lock ? colors.bgSubtle : undefined }}>
+    <tr style={{ background: lock ? colors.bgSubtle : undefined }}>
       {line.vals.map((v, c) => {
         const field = c > 0 ? line.row.cells[columns[c - 1]] : undefined;
         const manual = field?.final_value != null;
@@ -169,6 +169,8 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
             title={c === 0 ? undefined : [columns[c - 1] === NOTE_COL ? String(v ?? "").replace(/\s*(?=⚠)/g, "\n").trim() : v, manual ? F.manual : "", check && field?.memo ? field.memo : ""].filter(Boolean).join(" · ")}
             style={{
               ...tdBase,
+              // 신고건 경계 굵은 선: tr 대신 칸에 그림(선이 칸과 같이 움직이게, 12/05 LSY)
+              borderTop: line.newGroup && r > 0 ? `3px solid ${colors.border}` : undefined,
               // 칸 너비: 머리글에서 끌어 바꾼 값(표의 CSS 변수 --w{c}, 12/04 LSY). 없으면 기본(최대 260)
               ...(c === 0
                 ? { width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W }
@@ -704,7 +706,8 @@ export function FinalEditTable({
           onKeyDown={onKeyDown}
           onMouseOver={onOver}
           onPaste={(e) => void onPaste(e)}
-          style={{ borderCollapse: "collapse", minWidth: "100%", ...colVars } as CSSProperties}
+          // separate: collapse면 고정 칸·너비 끌기 때 세로선이 제자리에 남음 → 칸마다 선을 그려 같이 움직이게(12/05 LSY)
+          style={{ borderCollapse: "separate", borderSpacing: 0, minWidth: "100%", ...colVars } as CSSProperties}
           aria-label={F.label}
         >
           <thead>
