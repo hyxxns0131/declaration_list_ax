@@ -138,14 +138,18 @@ def confirm_model_record(body: ConfirmIn) -> Record:
     """담당자가 고른 실적번호를 그 모델에 확정(google-test 전용 12/04). 다음부터 이 모델은 '실적 연결됨'."""
     from app.a2_registry.drive_import.manual_link import confirm
 
-    return confirm(body.shipper_id, body.model, body.record_no, body.note)
+    rec = confirm(body.shipper_id, body.model, body.record_no, body.note)
+    fill_service.fill(body.shipper_id)  # 확정한 실적으로 검역이력 다시 판단(12/05, 실적 수정과 같게)
+    return rec
 
 
 @router.delete("/overview/confirm")
 def undo_model_record(shipper_id: str, model: str, record_no: str) -> Record:
     from app.a2_registry.drive_import.manual_link import undo
 
-    return undo(shipper_id, model, record_no)
+    rec = undo(shipper_id, model, record_no)
+    fill_service.fill(shipper_id)  # 취소도 다시 판단(12/05)
+    return rec
 
 
 @router.get("/records/{record_no}")
