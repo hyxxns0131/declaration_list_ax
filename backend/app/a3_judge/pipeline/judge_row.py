@@ -488,6 +488,20 @@ def spec_conditions(text: str) -> list[str]:
     return out
 
 
+def _report_spec_candidates(row: HistoryRow, ctx: JudgeContext) -> list[str]:
+    """성적서 검체의 재질 구분 후보 '부위 → 구분'(하나로 못 좁힐 때 담당자가 고르게, 12/05)."""
+    out: list[str] = []
+    for no in _row_record_nos(row, ctx):
+        rec = next((r for r in ctx.records if r.record_no == no), None)
+        for sp in rec.sample_parts if rec else []:
+            part = re.split(r"[*:\d]", sp.part or "")[0].strip()
+            for c in spec_conditions(f"{sp.part} {sp.material}"):
+                item = f"{part or '검체'} {c}"
+                if item not in out:
+                    out.append(item)
+    return out
+
+
 def _spec_from_reports(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str] | None:
     """이 행 실적(행 칸·이력·탭 2 실적 모델 목록)의 성적서 검체에서 재질 구분 찾기(12/04).
     검체가 여러 구분이면 검체 부위 이름(볼·접시 등)이 한글 제품명에 든 것만. 하나로 안 좁혀지면 None."""
@@ -597,6 +611,9 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
         need = (
             f"재질({', '.join(j.families)})이라 재질 구분 필요 — {j.note or '깊이·용량·용도 입력'}"
         )
+        cands = _report_spec_candidates(row, ctx) if ctx else []
+        if cands:  # 성적서에 부위별로 여러 구분 → 제품에 맞는 것 고르기(세트면 모두 해당할 수 있음)
+            need += f" · 성적서 후보: {' / '.join(cands[:4])}"
         row.set_ai(
             C_SPEC,
             None,
