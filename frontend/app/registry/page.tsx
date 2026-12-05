@@ -15,7 +15,7 @@ import { RecordUpload } from "@/components/registry/RecordUpload";
 import { Button } from "@/components/ui/Button";
 import { Card, PageHeader, StatCard, StatGrid } from "@/components/ui/Card";
 import { EmptyState, ErrorLine, Skeleton } from "@/components/ui/StateBox";
-import { space } from "@/components/ui/tokens";
+import { colors, space } from "@/components/ui/tokens";
 import {
   driveImportRegistry,
   driveItemCodes,
@@ -166,10 +166,20 @@ export default function RegistryPage() {
             </Button>
             {/* 가끔 쓰는 것은 접어 둔다(12/04 버튼 정리) */}
             <details style={{ position: "relative" }}>
+              {/* 글자가 아니라 버튼처럼 보이게(12/05 LSY: '더보기'가 설명 글자 같음) */}
               <summary
-                style={{ cursor: "pointer", fontSize: 13, padding: "6px 10px" }}
+                style={{
+                  cursor: "pointer",
+                  listStyle: "none",
+                  fontSize: 13,
+                  padding: "6px 12px",
+                  border: `1px solid ${colors.border}`,
+                  borderRadius: 8,
+                  background: colors.bg,
+                  whiteSpace: "nowrap",
+                }}
               >
-                더보기
+                다른 가져오기 ▾
               </summary>
               <div
                 style={{
