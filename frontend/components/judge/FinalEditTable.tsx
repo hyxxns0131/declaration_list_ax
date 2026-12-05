@@ -47,7 +47,7 @@ const th = {
 // 왼쪽 고정 칸: 신고건·B/L (가로로 넘겨도 어느 행인지 보이게)
 const STICKY_LEFT = [0]; // 신고건 칸만 고정(B/L은 고정 안 함), 너비는 내용에 딱 맞게(12/03)
 const stickyCol = (c: number, bg: string) =>
-  c < STICKY_LEFT.length ? ({ position: "sticky", left: STICKY_LEFT[c], background: bg, zIndex: 1 } as const) : {};
+  c < STICKY_LEFT.length ? ({ position: "sticky", left: STICKY_LEFT[c], background: bg, zIndex: 3, boxSizing: "border-box" } as const) : {};
 // 신고건 칸 고정 너비 + 그 옆 구분 칸(따로 한 칸, 12/04 LSY): 둘 다 왼쪽 고정, 구분 오른쪽에 진한 선으로 B/L과 나눔
 const GROUP_W = 150;
 const DIFF_W = 170;
@@ -55,7 +55,8 @@ const diffCell = (bg: string) =>
   ({
     position: "sticky",
     left: GROUP_W,
-    zIndex: 1,
+    zIndex: 3, // 뒤 칸이 비쳐 지나가지 않게 + 너비를 선 포함으로 맞춤(separate 표, 12/05 LSY)
+    boxSizing: "border-box",
     background: bg,
     width: DIFF_W,
     minWidth: DIFF_W,
