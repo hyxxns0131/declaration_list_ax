@@ -30,6 +30,13 @@ interface RuleCombo {
 }
 type CatalogWithCombos = Catalog & { combos?: RuleCombo[] };
 
+/** catalog allow_unset: 근거 없는 기본값 없이 '설정 필요'(null)로 시작하는 고르기 칸(예: 자료 폴더 검색 기준, 12/05).
+ *  null은 저장할 수 있지만 화면에서 다시 고를 수는 없다(고른 뒤에는 선택지 중 하나). */
+type UnsetRule = RuleDef & { allow_unset?: boolean; unset_label?: string };
+const isUnset = (rule: RuleDef, v: RuleValue | undefined) =>
+  Boolean((rule as UnsetRule).allow_unset) && (v === null || v === undefined);
+const unsetLabel = (rule: RuleDef) => (rule as UnsetRule).unset_label ?? SETTINGS.unsetFallback;
+
 /** 지금 값에 맞는 선택지 번호. 값이 켬/끔이 아니거나 맞는 선택지가 없으면 -1 */
 export function comboIndex(combo: RuleCombo, values: ShipperValues): number {
   if (!combo.keys.every((k) => typeof values[k] === "boolean")) return -1;
@@ -129,6 +136,11 @@ function RuleInput({
         onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}
         aria-label={rule.label}
       >
+        {(rule as UnsetRule).allow_unset && (
+          <option value="" disabled>
+            {unsetLabel(rule)}
+          </option>
+        )}
         {(rule.options ?? []).map((o) => (
           <option key={String(o.value)} value={o.value ?? ""}>
             {o.label}
@@ -349,7 +361,10 @@ export function RuleGroups({
               );
             }
             const v = values[r.key];
-            const differs = !r.fixed && JSON.stringify(v) !== JSON.stringify(defaults[r.key]);
+            const unset = isUnset(r, v);
+            // 공통 기본값이 없는 칸(allow_unset, 기본 null)은 고른 값을 '공통과 다름'으로 보이지 않는다
+            const noDefault = (r as UnsetRule).allow_unset && (defaults[r.key] ?? null) === null;
+            const differs = !r.fixed && !noDefault && JSON.stringify(v) !== JSON.stringify(defaults[r.key]);
             const ex = exceptions.find((e) => e.key === r.key);
             const isBool = r.type === "bool";
             const below = r.type === "multi" || r.type === "order"; // 이름 아래 줄에 입력
@@ -360,6 +375,7 @@ export function RuleGroups({
                   {isBool && input}
                   <span>{r.label}</span>
                   {!isBool && !below && input}
+                  {unset && <Badge tone="needCheck">{unsetLabel(r)}</Badge>}
                   {r.fixed && <Badge>{SETTINGS.fixed}</Badge>}
                   {r.proposal && <span style={{ fontSize: font.sm, color: colors.muted }}>{SETTINGS.proposal}</span>}
                   {r.advanced && <Badge>{SETTINGS.advanced}</Badge>}
@@ -372,6 +388,12 @@ export function RuleGroups({
                 </div>
                 {below && <div style={{ marginTop: space.sm }}>{input}</div>}
                 <Note indent={isBool}>{r.description}</Note>
+                {unset && <Note indent={isBool}>{SETTINGS.unsetHint}</Note>}
+                {SETTINGS.notLinked[r.key] && (
+                  <Note indent={isBool}>
+                    {SETTINGS.notLinkedLabel} {SETTINGS.notLinked[r.key]}
+                  </Note>
+                )}
                 {SETTINGS.effects[r.key] && (
                   <Note indent={isBool} tone="effect">
                     {SETTINGS.effectLabel} {SETTINGS.effects[r.key]}
