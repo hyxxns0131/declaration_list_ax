@@ -6,6 +6,7 @@ POST /settings/shippers                   화주 추가(통관고유부호 + 별
 POST /settings/shippers/check             추가 전 미리 검사(형식·중복). 본문으로 받고 부호는 되돌려주지 않음
 GET  /settings/shippers/{id}              화주 설정(기본값과 합친 값, 기본과 다른 키)
 PUT  /settings/shippers/{id}              저장(검증, 모르는 키 거절) → 규칙이 바뀌었으면 버전 기록(AGENTS 5-6). 기존 행은 재판단하지 않음(새 행부터 새 규칙, 12/03)
+                                          버전 날짜는 저장 성공 시각으로 자동(회의 결정 12/05: 시작 시각·이전 버전 종료일, 수동 입력 없음)
 POST /settings/shippers/{id}/dry-run      시험 실행(저장 없이 전/후)
 DELETE /settings/shippers/{id}            화주 삭제(기본 A·B 불가, 백업으로 옮김) — HS 요청 11/25
 GET  /settings/shippers/{id}/rule-versions          규칙 버전 목록(읽기 전용, AGENTS 5-6) — 12/03
@@ -13,13 +14,15 @@ GET  /settings/shippers/{id}/rule-versions/current  현재 보기: 지금 규칙
 GET  /settings/shippers/{id}/rule-versions/held/{key}  이 PC에 보관한 기록(시작일 미상·신규 화주, 읽기 전용) — 12/03
 GET  /settings/shippers/{id}/rule-versions/{vid}    과거 버전 하나(기간·바뀐 설정·규칙·결과물, 읽기 전용) — 12/03
 GET  /settings/shippers/{id}/unconfirmed       저장 전 경고: 확정(확인함·승인) 안 된 행 수 — 버전 기록엔 개수만 (HS 결정 12/04)
+GET  /settings/shippers/{id}/rule-versions/{vid|current|held/{key}}/history.xlsx  검역이력 엑셀(파일 이름 = 버전 이름, 12/05)
 POST /settings/shippers/{id}/rule-versions/{vid}/valid-to  마지막 날 수정 줄 추가(지우기·고치기 없음, HS 결정 12/04)
 GET  /settings/shippers/{id}/drive-folder 드라이브 접수 폴더 자동 연결·안의 항목(가명·가린 이름만, ID 없음, 조회만) — 12/02
 """
 
 from datetime import date
+from urllib.parse import quote
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, ConfigDict
 from pydantic import Field as PField
 
@@ -28,7 +31,6 @@ from app.a4_settings.dry_run.service import dry_run
 from app.a4_settings.engine.service import get_rules
 from app.a4_settings.shippers import overrides, service
 from app.a4_settings.versions import service as versions
-from app.core.errors import AppError
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -44,8 +46,8 @@ class NewShipper(BaseModel):
 
 class SaveIn(BaseModel):
     settings: dict
-    # 지금 규칙 기간의 종료 날짜(YYYY-MM-DD, 담당자 입력, 비우면 미정). 규칙이 바뀌는 저장에서만 버전 기록에 들어간다.
-    # 버전 표는 추가만 되므로 기록 뒤에는 고칠 수 없다 → 저장 전에 검사한다.
+    # (예전 화면 호환용, 쓰지 않음) 회의 결정 12/05: 종료일은 담당자가 적지 않고 변경 확정(저장 성공) 시점으로 자동 기록한다.
+    # 예전 화면이 보내도 무시한다(오류로 막지 않음).
     valid_to: str | None = None
 
 
@@ -81,24 +83,30 @@ def get(shipper_id: str) -> dict:
 
 @router.put("/shippers/{shipper_id}")
 def save(shipper_id: str, body: SaveIn, request: Request) -> dict:
-    since = (overrides.entry(shipper_id) or {}).get("rules_since")
-    # 마지막 날은 필수(HS 결정 12/04): 화면이 오늘을 기본으로 채워 보낸다. 비어 오면 오늘 날짜로 둔다.
-    body.valid_to = body.valid_to or date.today().isoformat()
-    bad = versions.check_valid_to(body.valid_to, since)
-    if bad:  # 날짜만 틀리면 설정도 저장하지 않고 고치게 한다(기록 뒤에는 못 고침)
-        raise AppError("invalid_valid_to", bad, 422)
     saved = service.save_shipper_tracked(shipper_id, body.settings)
     out = saved.out
+    # 버전 날짜 자동 기록(회의 결정 12/05): 규칙이 바뀐 저장이면 save_shipper_tracked가 새 rules_since(= 새 규칙 시작 시각,
+    # 저장 성공 시각)를 남긴다. 끝난 이전 버전의 종료일 = 같은 변경 확정 시점의 날짜. 규칙이 안 바뀌면 기록하지 않는다.
+    valid_to = auto_valid_to(shipper_id, saved.previous_rules_since)
     # 규칙 버전 기록(AGENTS 5-6): 지금 결과물(=끝난 기간의 마지막 결과물)로. 실패해도 설정 저장은 그대로 — 결과는 rule_version으로 안내
     token = _token(request)
     out["rule_version"] = versions.record_change(
-        shipper_id, saved.before, saved.after, saved.previous_rules_since, token, body.valid_to
+        shipper_id, saved.before, saved.after, saved.previous_rules_since, token, valid_to
     )
     # 규칙 버전 기준 확정(12/03): 새 규칙은 이 저장이 성공한 시각부터 새로 만드는 행에만 적용한다.
     # 저장 전에 있던 행은 모두 이전 규칙 기간의 행이므로 값·판단·신고건을 그대로 둔다(재계산하지 않음, final_value 유지).
     # (예전에는 여기서 rows_service.rebuild_all로 전체 재계산했다.)
     out["applies_to"] = "new_rows"
     return out
+
+
+def auto_valid_to(shipper_id: str, previous_since: str | None) -> str:
+    """끝난 버전의 종료일(YYYY-MM-DD) = 새 규칙 시작 시각(저장 성공 시각)의 날짜. 새 시작 시각이 없으면(규칙 안 바뀜) 오늘.
+    같은 시각을 쓰므로 이전 버전 종료일 ≤ 새 버전 시작일이 늘 맞는다(시작일과 같은 날도 허용 — 표 check와 같음)."""
+    since = (overrides.entry(shipper_id) or {}).get("rules_since")
+    if since and since != previous_since:
+        return str(since)[:10]
+    return date.today().isoformat()
 
 
 def _token(request: Request) -> str | None:
@@ -124,6 +132,38 @@ def rule_versions_current(shipper_id: str) -> dict:
 def rule_versions_held(shipper_id: str, key: str) -> dict:
     service.get_shipper(shipper_id)
     return versions.held_view(shipper_id, key)
+
+
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def _xlsx(filename: str, data: bytes) -> Response:
+    """파일 이름 = 화면의 버전 이름 + .xlsx(회의 결정 12/05)."""
+    return Response(
+        data,
+        media_type=XLSX_TYPE,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
+
+
+# 검역이력 엑셀: 과거 버전은 그 기록에 보관된 결과물로만 만든다(지금 행을 다시 읽지 않음). {version_id}보다 먼저 둔다
+@router.get("/shippers/{shipper_id}/rule-versions/current/history.xlsx")
+def rule_versions_current_xlsx(shipper_id: str) -> Response:
+    service.get_shipper(shipper_id)
+    since = (overrides.entry(shipper_id) or {}).get("rules_since")
+    return _xlsx(*versions.current_xlsx(shipper_id, get_rules(shipper_id), since))
+
+
+@router.get("/shippers/{shipper_id}/rule-versions/held/{key}/history.xlsx")
+def rule_versions_held_xlsx(shipper_id: str, key: str) -> Response:
+    service.get_shipper(shipper_id)
+    return _xlsx(*versions.held_xlsx(shipper_id, key))
+
+
+@router.get("/shippers/{shipper_id}/rule-versions/{version_id}/history.xlsx")
+def rule_versions_one_xlsx(shipper_id: str, version_id: int, request: Request) -> Response:
+    service.get_shipper(shipper_id)
+    return _xlsx(*versions.version_xlsx(shipper_id, version_id, _token(request)))
 
 
 @router.get("/shippers/{shipper_id}/unconfirmed")
