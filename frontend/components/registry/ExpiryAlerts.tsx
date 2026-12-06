@@ -56,7 +56,7 @@ export function ToggleName({ text, open, onClick, strike }: { text: string; open
   );
 }
 
-// 펼친 자세한 정보(12/04): 화주·업소·재질·모델·대체 실적·메일
+// 펼친 자세한 정보(12/04): 화주·업소·재질·모델·대체 실적 (메일 줄은 없앰, HS 결정 12/06)
 export function Detail({ a, shipper, expired }: { a: AlertItem; shipper: string; expired?: boolean }) {
   const line = (k: string, v: string) =>
     v ? (
@@ -82,7 +82,6 @@ export function Detail({ a, shipper, expired }: { a: AlertItem; shipper: string;
           {line("할 일", A.renew)}
         </>
       )}
-      {line("메일", expired ? "보내지 않음(이미 만료)" : a.sent ? A.stageSent(a.stage) : A.notSent)}
     </div>
   );
 }

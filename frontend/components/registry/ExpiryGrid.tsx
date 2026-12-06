@@ -1,19 +1,17 @@
 "use client";
 // 만료 알림 위 4칸(12/06 탭 간소화): 1개월 이내 / 1~3개월 × 해외제조업소 코드 / 정밀검사 실적. 아래에 이미 만료(접힘).
 // 데이터는 예전 만료 알림과 같은 GET /registry/alerts. 전체 화주를 화주마다 불러 합친다(결정 ① 추천안, 백엔드 변경 없음).
-// 메일 미리보기·보내기는 예전처럼 지금 고른 화주 기준. 줄을 누르면 자세히(대체 실적 등). 담당: KHS(12/04까지 YHS) · LSY
+// 줄을 누르면 자세히(대체 실적 등). 메일 알림 보내기는 없앰(HS 결정 12/06). 담당: KHS(12/04까지 YHS) · LSY
 import { useCallback, useEffect, useState } from "react";
 
 import { Detail, ToggleName } from "@/components/registry/ExpiryAlerts";
-import { Button } from "@/components/ui/Button";
-import { Modal } from "@/components/ui/Modal";
-import { ErrorLine, Notice } from "@/components/ui/StateBox";
+import { ErrorLine } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { fmtDate } from "@/lib/format";
-import { getAlerts, previewAlertMail, sendAlerts } from "@/lib/api/registry";
+import { getAlerts } from "@/lib/api/registry";
 import { useShipper } from "@/lib/hooks/useShipper";
 import { REGISTRY } from "@/lib/text/registry";
-import type { AlertItem, MailPreview } from "@/lib/types/registry";
+import type { AlertItem } from "@/lib/types/registry";
 
 const A = REGISTRY.alerts;
 const H = REGISTRY.home;
@@ -24,15 +22,11 @@ type Kind = AlertItem["kind"];
 const ONE_MONTH = 30; // 1개월 이내 = D-30 이하(예전 만료 알림 1개월 기준과 같음)
 
 export function ExpiryGrid({ reloadKey }: { reloadKey: number }) {
-  const { shippers, shipperId, shipperName } = useShipper();
+  const { shippers } = useShipper();
   const [items, setItems] = useState<Item[] | null>(null);
   const [expired, setExpired] = useState<Item[]>([]);
-  const [mailOk, setMailOk] = useState<{ ok: boolean; reason: string } | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
-  const [preview, setPreview] = useState<MailPreview | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState("");
 
   const ids = shippers.map((s) => s.shipper_id).join(",");
   const load = useCallback(async () => {
@@ -43,7 +37,6 @@ export function ExpiryGrid({ reloadKey }: { reloadKey: number }) {
       const tag = (s: (typeof shippers)[number], a: AlertItem): Item => ({ ...a, shipperId: s.shipper_id, shipperName: s.display_name });
       setItems(outs.flatMap(({ s, o }) => o.items.map((a) => tag(s, a))));
       setExpired(outs.flatMap(({ s, o }) => (o.expired ?? []).map((a) => tag(s, a))));
-      setMailOk(outs[0]?.o.mail ?? null);
     } catch (e) {
       setError(e);
     }
@@ -55,26 +48,10 @@ export function ExpiryGrid({ reloadKey }: { reloadKey: number }) {
     void load();
   }, [load, reloadKey]);
 
-  const send = async () => {
-    if (!shipperId) return;
-    setBusy(true);
-    try {
-      const out = await sendAlerts(shipperId);
-      setMsg(out.sent ? A.sent(out.sent) : out.reason);
-      setPreview(null);
-      await load();
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const pick = (kind: Kind, near: boolean) =>
     (items ?? [])
       .filter((a) => a.kind === kind && (near ? a.days_left <= ONE_MONTH : a.days_left > ONE_MONTH))
       .sort((x, y) => x.days_left - y.days_left);
-  const mine = (items ?? []).filter((a) => a.shipperId === shipperId);
 
   const box = (kind: Kind, near: boolean) => {
     const list = pick(kind, near);
@@ -94,7 +71,7 @@ export function ExpiryGrid({ reloadKey }: { reloadKey: number }) {
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: font.sm }}>
             <thead>
               <tr style={{ background: colors.bgSubtle, color: colors.muted, textAlign: "left" }}>
-                {[H.cols.no, H.cols.shipper, H.cols.expires, H.cols.days, H.cols.mail].map((c) => (
+                {[H.cols.no, H.cols.shipper, H.cols.expires, H.cols.days].map((c) => (
                   <th key={c} style={{ padding: `6px ${space.sm}px`, fontWeight: 600 }}>
                     {c}
                   </th>
@@ -117,9 +94,6 @@ export function ExpiryGrid({ reloadKey }: { reloadKey: number }) {
                     <td style={{ padding: `6px ${space.sm}px`, whiteSpace: "nowrap" }}>{a.shipperName}</td>
                     <td style={{ padding: `6px ${space.sm}px`, whiteSpace: "nowrap" }}>{fmtDate(a.expires_on)}</td>
                     <td style={{ padding: `6px ${space.sm}px`, color: tone, fontWeight: 700 }}>{A.days(a.days_left)}</td>
-                    <td style={{ padding: `6px ${space.sm}px`, color: a.sent ? colors.ok : colors.muted, whiteSpace: "nowrap" }}>
-                      {a.sent ? `✓ ${A.stageSent(a.stage)}` : A.notSent}
-                    </td>
                   </tr>
                 );
               })}
@@ -137,17 +111,6 @@ export function ExpiryGrid({ reloadKey }: { reloadKey: number }) {
 
   return (
     <div>
-      <div style={{ display: "flex", justifyContent: "flex-end", gap: space.sm, alignItems: "center" }} title={mailOk && !mailOk.ok ? `${A.mailOff} (${mailOk.reason})` : ""}>
-        {shipperId && <span style={{ fontSize: font.sm, color: colors.muted }}>{H.mailFor(shipperName)}</span>}
-        <Button small disabled={!shipperId || !mine.length} onClick={() => previewAlertMail(shipperId).then(setPreview).catch(setError)}>
-          {A.preview}
-        </Button>
-        <Button small variant="primary" disabled={!shipperId || !mailOk?.ok || busy || !mine.length} onClick={send}>
-          {A.send}
-        </Button>
-      </div>
-      {mailOk && !mailOk.ok && <Notice tone="warn">{A.mailOff} — {mailOk.reason}</Notice>}
-      {msg && <Notice>{msg}</Notice>}
       {error !== null && <ErrorLine error={error} onRetry={() => void load()} />}
 
       <div style={label}>{H.band1}</div>
@@ -176,25 +139,6 @@ export function ExpiryGrid({ reloadKey }: { reloadKey: number }) {
         </details>
       )}
 
-      {preview && (
-        <Modal
-          title={A.preview}
-          onClose={() => setPreview(null)}
-          footer={
-            <>
-              <Button onClick={() => setPreview(null)}>닫기</Button>
-              <Button variant="primary" disabled={!mailOk?.ok || busy || !preview.count} onClick={send}>
-                {A.send}
-              </Button>
-            </>
-          }
-        >
-          <p>
-            <strong>제목:</strong> {preview.subject}
-          </p>
-          <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", background: colors.bgSubtle, padding: space.sm }}>{preview.body || A.none}</pre>
-        </Modal>
-      )}
     </div>
   );
 }
