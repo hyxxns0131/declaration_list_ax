@@ -2,11 +2,13 @@
 // 화주관리 본문(공용): 왼쪽 화주 목록(＋ 추가) · 오른쪽 규칙 묶음(현품사진·재질 순서·드라이브 자동 표시 포함) · 시험 실행 · 저장 · 삭제.
 // 규칙 설정 페이지(/settings/rules)와 사이드바 화주 목록의 [⚙ 화주설정] 팝업이 같이 쓴다(피드백 12/02·12/03). 담당: JUJ
 // shipperId를 주면 '한 화주 모드': 그 화주만 보이고(왼쪽 목록 없음) 공통 작업 화주는 바꾸지 않는다. 삭제하면 onDeleted.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
+import { changeRows, type ChangeRow } from "@/components/settings/changeRows";
 import { DryRunCompare } from "@/components/settings/DryRunCompare";
 import { NewShipperDialog } from "@/components/settings/NewShipperDialog";
 import { RuleGroups } from "@/components/settings/RuleGroups";
+import { SaveConfirmDialog, type Unconfirmed } from "@/components/settings/SaveConfirmDialog";
 import { DEFAULT_SHIPPERS } from "@/components/settings/ShipperPicker";
 import { ShipperList } from "@/components/settings/ShipperList";
 import { Button } from "@/components/ui/Button";
@@ -25,12 +27,6 @@ import {
   saveShipper,
 } from "@/lib/api/settings";
 
-/** 오늘(이 PC 시간대) YYYY-MM-DD */
-function todayIso(): string {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
 import { SETTINGS } from "@/lib/text/settings";
 import type { Shipper } from "@/lib/types/core";
 import type { Catalog, DryRunOut, RuleValue, ShipperException, ShipperValues } from "@/lib/types/settings";
@@ -56,11 +52,18 @@ export function ShipperManager({
   const [saved, setSaved] = useState<ShipperValues | null>(null);
   const [values, setValues] = useState<ShipperValues | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const [busy, setBusy] = useState<"" | "save" | "dry" | "delete">("");
+  const [busy, setBusy] = useState<"" | "open" | "save" | "dry" | "delete">("");
   const [msg, setMsg] = useState("");
-  // 지금 규칙 기간의 마지막 날(규칙 버전 기록용, 필수 · 기본 오늘, HS 결정 12/04). 화주를 바꾸면 오늘로
-  const [validTo, setValidTo] = useState(todayIso());
-  useEffect(() => setValidTo(todayIso()), [current]);
+  // 저장 확인 팝업(회의 결정 12/05). 팝업에 보인 설정(settings)을 그대로 한 번만 저장한다. 종료일 입력 없음(날짜는 서버 자동)
+  const [confirm, setConfirm] = useState<{
+    shipperId: string;
+    name: string;
+    settings: ShipperValues;
+    rows: ChangeRow[];
+    unconfirmed: Unconfirmed;
+  } | null>(null);
+  const [confirmError, setConfirmError] = useState<unknown>(null);
+  const applying = useRef(false); // 중복 클릭 막기(상태 갱신 전에 두 번 눌러도 저장은 한 번)
   const [dry, setDry] = useState<DryRunOut | null>(null);
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(""); // 등록 완료 문구(다른 화주를 고르면 지움)
@@ -156,19 +159,39 @@ export function ShipperManager({
     return Object.fromEntries(Object.entries(v).filter(([k]) => keys.has(k) && k !== "group_by_maker"));
   };
 
-  const save = async () => {
-    if (!values) return;
-    if (!validTo) {
-      setMsg(SETTINGS.ruleVersion.endRequired);
-      return;
-    }
-    setBusy("save");
+  // [저장]: 팝업만 연다(저장·버전 기록 없음). 확정 안 된 행 수는 읽기만 해서 같은 팝업에 경고로 넣는다(HS 결정 12/04 (가))
+  const openConfirm = async () => {
+    if (!values || !saved || !catalog || busy !== "") return;
+    setBusy("open");
     setError(null);
+    setConfirmError(null);
+    let unconfirmed: Unconfirmed = null;
     try {
-      // 확정 안 된 행이 있으면 먼저 묻는다: 기록엔 확인함·승인 행만 들어간다(HS 결정 12/04 (가))
       const un = await getUnconfirmed(current);
-      if (un.count > 0 && !window.confirm(SETTINGS.ruleVersion.unconfirmedAsk(un.count, un.total))) return;
-      const out = await saveShipper(current, editable(values), validTo);
+      unconfirmed = un.count > 0 ? un : null;
+    } catch {
+      unconfirmed = "unknown";
+    }
+    setConfirm({ shipperId: current, name, settings: editable(values), rows: changeRows(catalog, saved, values), unconfirmed });
+    setBusy("");
+  };
+
+  // 취소·닫기: 입력한 변경은 그대로 두고 저장하지 않는다
+  const cancelConfirm = () => {
+    if (applying.current) return;
+    setConfirm(null);
+    setConfirmError(null);
+  };
+
+  // [확인하고 적용]: 팝업에 보인 설정을 한 번만 저장. 실패하면 팝업을 두고 다시 시도할 수 있게
+  const applyConfirmed = async () => {
+    if (!confirm || applying.current) return;
+    applying.current = true;
+    setBusy("save");
+    setConfirmError(null);
+    try {
+      const out = await saveShipper(confirm.shipperId, confirm.settings);
+      setConfirm(null);
       setSaved(out.settings);
       setValues(out.settings);
       const rv = out.rule_version;
@@ -176,18 +199,18 @@ export function ShipperManager({
         !rv || rv.status === "unchanged"
           ? ""
           : rv.status === "saved"
-            ? SETTINGS.ruleVersion.saved(rv.version_no)
+            ? SETTINGS.ruleVersion.saved(rv.label)
             : rv.status === "queued"
               ? SETTINGS.ruleVersion.queued(rv.message)
               : rv.status === "held"
-                ? SETTINGS.ruleVersion.held(rv.message)
+                ? SETTINGS.ruleVersion.held(rv.message, rv.label)
                 : SETTINGS.ruleVersion.other(rv.message);
-      if (rv && rv.status !== "unchanged") setValidTo(todayIso()); // 기록에 들어갔으면 다음 기간은 다시 오늘부터
       setMsg([SETTINGS.saved(Boolean(rv && rv.status !== "unchanged")), versionNote].filter(Boolean).join(" "));
-      await loadList(current);
+      await loadList(confirm.shipperId);
     } catch (e) {
-      setError(e); // 입력값은 지우지 않는다(DESIGN 7장)
+      setConfirmError(e); // 입력값은 지우지 않는다(DESIGN 7장). 팝업에서 [다시 시도]
     } finally {
+      applying.current = false;
       setBusy("");
     }
   };
@@ -271,30 +294,16 @@ export function ShipperManager({
                     {P.remove}
                   </Button>
                 )}
-                <label
-                  title={SETTINGS.ruleVersion.endHelp}
-                  style={{ display: "flex", alignItems: "center", gap: space.xs, fontSize: font.sm, color: colors.muted }}
-                >
-                  {SETTINGS.ruleVersion.endLabel}
-                  <input
-                    type="date"
-                    value={validTo}
-                    required
-                    onChange={(e) => setValidTo(e.target.value)}
-                    disabled={busy !== ""}
-                    style={{ padding: 2, borderColor: colors.border }}
-                  />
-                </label>
                 <Button onClick={runDry} disabled={!values || busy !== ""}>
                   {busy === "dry" ? SETTINGS.running : SETTINGS.dryRun}
                 </Button>
                 <Button
                   variant="primary"
-                  onClick={save}
+                  onClick={() => void openConfirm()}
                   disabled={!dirty || busy !== ""}
                   style={dirty ? { boxShadow: `0 0 0 3px ${colors.primarySoft}` } : undefined}
                 >
-                  {busy === "save" ? "저장 중…" : SETTINGS.save}
+                  {busy === "save" ? SETTINGS.confirm.saving : busy === "open" ? SETTINGS.confirm.opening : SETTINGS.save}
                 </Button>
               </div>
             </div>
@@ -307,6 +316,17 @@ export function ShipperManager({
         </div>
       </div>
       {dry && <DryRunCompare result={dry} onClose={() => setDry(null)} />}
+      {confirm && (
+        <SaveConfirmDialog
+          shipperName={confirm.name}
+          rows={confirm.rows}
+          unconfirmed={confirm.unconfirmed}
+          saving={busy === "save"}
+          error={confirmError}
+          onCancel={cancelConfirm}
+          onConfirm={() => void applyConfirmed()}
+        />
+      )}
       {adding && <NewShipperDialog onClose={() => setAdding(false)} onCreated={(id) => void onCreated(id)} />}
       {removing && (
         <Modal

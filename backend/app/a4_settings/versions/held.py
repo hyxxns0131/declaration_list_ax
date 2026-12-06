@@ -1,9 +1,10 @@
 """core가 아직 받지 못하는 규칙 버전 기록을 이 PC에 보관한다(건너뛰지 않음). 담당: JUJ (규칙 버전 기준 확정 12/03)
 
-보관하는 경우(core·표 변경 전까지만, KHS 변경 요청 — docs/notes/JUJ/rule-versions-pm-questions.md):
-- 시작일 미상: 버전 기록 전부터 쓰던 규칙. 표의 valid_from이 date NOT NULL이라 넣을 수 없다(임의 날짜 금지).
-- 신규 화주: core pseudonym()·표 check가 A~Z 한 글자만 받는다.
-core가 바뀌면 이 기록을 순서대로 올리면 된다(올리는 코드는 core 변경 뒤에 만든다). 여기 기록은 읽기·추가만 한다.
+보관하는 경우(12/05부터):
+- 신규 화주만: core pseudonym()·표 check가 A~Z 한 글자만 받는다(새 화주의 시작일 미상도 함께 표시).
+- 기본 화주(A·B)의 시작일 미상은 더 이상 보관하지 않는다 — core·표가 start_unknown을 받는다
+  (마이그레이션 20261204000000_rule_versions_v2). 예전에 보관한 시작일 미상 기록은 지우지도, 자동으로 올리지도 않고
+  읽기 전용으로 보인다(이름은 보관 key로 고정, naming.held_label). 여기 기록은 읽기·추가만 한다.
 
 파일: DATA_DIR/rule_versions_held.jsonl (git 제외 data/ 안, PC 밖으로 나가지 않음).
 - 한 줄 = core save_version과 같은 내용 + started_at(시각·시간대 그대로, 미상이면 None)
