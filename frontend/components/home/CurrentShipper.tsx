@@ -10,13 +10,13 @@ import { colors, font, space } from "@/components/ui/tokens";
 import { useShipper } from "@/lib/hooks/useShipper";
 import { T } from "@/lib/text/common";
 
-/** 화주를 몰라도 되는 화면: 홈(자체 안내), 기업 설정 첫 화면(여기서 고름), 연결 설정 */
+/** 화주를 몰라도 되는 화면: 만료 알림(위 4칸은 전체 화주), 연결 설정. 화주는 사이드바 화주 목록에서 고른다(12/06) */
 const FREE = ["/connections"];
-const PICK = "/settings/";
+const PICK = "/";
 
 export function needsShipper(pathname: string): boolean {
   const p = pathname.endsWith("/") ? pathname : `${pathname}/`;
-  return p !== "/" && p !== PICK && !FREE.some((f) => p.startsWith(f));
+  return p !== "/" && !FREE.some((f) => p.startsWith(f));
 }
 
 /** 사이드바 안 '작업 화주' 상자. open=false(아이콘 줄)이면 첫 글자만. */
@@ -74,22 +74,6 @@ export function ShipperGate({ pathname, children }: { pathname: string; children
     <Card>
       <EmptyState
         text={T.shipperPick.needFirst}
-        action={
-          <Link
-            href={PICK}
-            style={{
-              display: "inline-block",
-              background: colors.primary,
-              color: "#fff",
-              padding: `${space.sm}px ${space.lg}px`,
-              borderRadius: 999,
-              fontWeight: 700,
-              textDecoration: "none",
-            }}
-          >
-            {T.shipperPick.goPick}
-          </Link>
-        }
       />
     </Card>
   );

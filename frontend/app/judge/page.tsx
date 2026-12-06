@@ -1,9 +1,15 @@
 "use client";
-// 탭 4. 재질·실적 판단 › 신고건 묶음 (DESIGN 5장). 부품 배치와 상태 연결만 한다 — 데이터는 judge·history API에서. 담당: LSY
+// 검역 신고 리스트 › ① 전체 등록 사항 (12/06 팀 회의 탭 간소화). 예전 탭 2 서류 등록 + 탭 3 검역 리스트 + 탭 4 판단·수정을 한 화면에.
+// 맨 위 서류 불러오기 줄(DocImportBar, KHS) → 적용 규칙·거르기·신고건별 행 표·[근거](LSY, 그대로) → 오른쪽 서류 대조 서랍(KHS)
+// → 맨 아래 접힘: 예전 검역 리스트 표(행·신고건 고치기, KHS). 화면을 열면 자동 다시 판단 + 등록 정보 바뀌었으면 자동 채우기.
+// (원래 설명) 탭 4. 재질·실적 판단 › 신고건 묶음 (DESIGN 5장). 부품 배치와 상태 연결만 한다 — 데이터는 judge·history API에서. 담당: LSY
 // 품목사항(최종 확인·신고용 ZIP·검토용·같은 품목끼리)은 사이드바 '품목사항 내려받기'(/judge/item-sheet/)에 있다(12/02 위쪽 탭 5 삭제)
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AppliedRules } from "@/components/judge/AppliedRules";
+import { DocImportBar } from "@/components/reader/DocImportBar";
+import { HistoryListView } from "@/components/review/HistoryListView";
+import { ReviewDrawer } from "@/components/review/ReviewDrawer";
 import { DeclarationRowsTable, MODEL_COLUMN } from "@/components/judge/DeclarationRowsTable";
 import { primaryColumn } from "@/components/judge/groupDiff";
 import { RowFilter, emptyFilter, needsCheck, passes } from "@/components/judge/RowFilter";
@@ -16,10 +22,11 @@ import { Button } from "@/components/ui/Button";
 import { Card, PageHeader } from "@/components/ui/Card";
 import { EmptyState, ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
-import { getColumns, getHistory } from "@/lib/api/history";
+import { fillIfChanged, getColumns, getHistory } from "@/lib/api/history";
 import { getDeclarations, rejudgeShipper } from "@/lib/api/judge";
 import { fmtDate, shown } from "@/lib/format";
 import { T } from "@/lib/text/common";
+import { HOME } from "@/lib/text/home";
 import { JUDGE } from "@/lib/text/judge";
 import type { Declaration, HistoryRow } from "@/lib/types/history";
 import { useShipper } from "@/lib/hooks/useShipper";
@@ -39,7 +46,15 @@ const td = { padding: space.xs, borderBottom: `1px solid ${colors.border}`, font
 
 export default function JudgePage() {
   // 화주는 사이드바 '화주' 목록에서만 바꾼다(12/04 통일). 바꾸면 이 화면도 바로 따라감
-  const { shipperId, error: shipperError } = useShipper();
+  const { shipperId, shipperName, error: shipperError } = useShipper();
+  // 서류 대조 서랍(예전 검역 리스트 ②). 옛 주소 /history/?row= 로 오면 그 행을 연다(12/06)
+  const [drawerRow, setDrawerRow] = useState<string | null>(null);
+  const [importKey, setImportKey] = useState(0);
+  const [fillMsg, setFillMsg] = useState("");
+  useEffect(() => {
+    const row = new URLSearchParams(window.location.search).get("row");
+    if (row) setDrawerRow(row);
+  }, []);
   const [decls, setDecls] = useState<Declaration[] | null>(null);
   const [rows, setRows] = useState<HistoryRow[]>([]);
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -97,6 +112,14 @@ export default function JudgePage() {
       .finally(() => {
         setBusy(false);
         void load();
+        // 예전 검역 리스트 화면처럼, 서류 등록 정보가 바뀌었으면 자동으로 다시 채운다(확정 값·승인 행은 그대로, 12/06 옮김)
+        void fillIfChanged(shipperId)
+          .then((auto) => {
+            if (!auto?.changed) return;
+            setFillMsg(HOME.listTable.autoFilled(auto.judged ?? 0));
+            void load();
+          })
+          .catch(() => null);
       });
   }, [shipperId, load]);
 
@@ -147,7 +170,7 @@ export default function JudgePage() {
   return (
     <div>
       <PageHeader
-        title={P.title}
+        title={shipperName ? `${T.side.judge.all} · ${shipperName}` : T.side.judge.all}
         sub={P.sub}
         actions={
           <>
@@ -155,6 +178,16 @@ export default function JudgePage() {
           </>
         }
       />
+      {shipperId && (
+        <DocImportBar
+          shipperId={shipperId}
+          shipperName={shipperName}
+          reloadKey={importKey}
+          onChanged={() => void load()}
+          onOpenReview={(rowId) => rowId && setDrawerRow(rowId)}
+        />
+      )}
+      {fillMsg && <Notice>{fillMsg}</Notice>}
       {shipperId && <AppliedRules shipperId={shipperId} />}
       {error !== null && <ErrorLine error={error} onRetry={load} />}
       {!shipperId && <EmptyState text={T.pickShipper} />}
@@ -242,6 +275,25 @@ export default function JudgePage() {
         </Card>
       )}
 
+
+      {/* 예전 검역 리스트 표: 지금 표에 없는 기능(행 추가·삭제·이동, 신고건 손으로 고치기)을 살리려고 접어 둔다(결정 ③ 추천안) */}
+      {shipperId && (
+        <details style={{ marginTop: space.md }}>
+          <summary style={{ cursor: "pointer", color: colors.primary, fontSize: font.sm, fontWeight: 600 }}>{HOME.importBar.oldTable}</summary>
+          <HistoryListView title={HOME.importBar.oldTitle} />
+        </details>
+      )}
+
+      {drawerRow && (
+        <ReviewDrawer
+          rowId={drawerRow}
+          onClose={() => setDrawerRow(null)}
+          onConfirmed={() => {
+            void load();
+            setImportKey((k) => k + 1);
+          }}
+        />
+      )}
 
       {evidence && (
         <JudgeEvidence

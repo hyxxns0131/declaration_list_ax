@@ -35,7 +35,7 @@ function FactoryIcon() {
 }
 
 // 눌러야 펼쳐지는 이름(12/04): 마우스를 올리면 밑줄
-function ToggleName({ text, open, onClick, strike }: { text: string; open: boolean; onClick: () => void; strike?: boolean }) {
+export function ToggleName({ text, open, onClick, strike }: { text: string; open: boolean; onClick: () => void; strike?: boolean }) {
   const [hover, setHover] = useState(false);
   return (
     <button
@@ -57,7 +57,7 @@ function ToggleName({ text, open, onClick, strike }: { text: string; open: boole
 }
 
 // 펼친 자세한 정보(12/04): 화주·업소·재질·모델·대체 실적·메일
-function Detail({ a, shipper, expired }: { a: AlertItem; shipper: string; expired?: boolean }) {
+export function Detail({ a, shipper, expired }: { a: AlertItem; shipper: string; expired?: boolean }) {
   const line = (k: string, v: string) =>
     v ? (
       <div>

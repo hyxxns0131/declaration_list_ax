@@ -127,9 +127,9 @@ export function statusReason(r: HistoryRow): { short: string; full: string } {
 }
 
 const ISSUE_HREF: Partial<Record<IssueAction, string>> = {
-  registry: "/registry/",
-  factories: "/registry/factories/",
-  upload: "/history/upload/",
+  registry: "/judge/", // 12/06: 서류 등록은 전체 등록 사항 맨 위 서류 불러오기로 옮김
+  factories: "/", // 해외제조업소 코드 자세히는 만료 알림 아래
+  upload: "/judge/",
 };
 
 /** 상태 칸의 쉬운 말 한 줄 + 할 곳으로 가는 버튼(글자로, 색만으로 구분하지 않음) */

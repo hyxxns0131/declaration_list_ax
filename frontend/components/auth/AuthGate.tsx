@@ -1,7 +1,7 @@
 "use client";
 // 로그인 확인: 로그인 안 했으면 /login으로 (DESIGN 2-1). 대시보드 틀(연한 회청 바탕 위 큰 둥근 흰 판, 위 탭, 왼쪽 흰 사이드바 = 지금 탭의 세부 메뉴. 홈만 위쪽 파랑 띠 + 흰 카드. HS 요청 11/28)도 여기서 그린다. 탭·메뉴 목록은 lib/nav.ts. 담당: KHS
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { UserMenu } from "@/components/auth/UserMenu";
@@ -10,8 +10,8 @@ import { ShipperSidebarList } from "@/components/settings/ShipperSidebarList";
 import { SideStepMark } from "@/components/review/ListStepper";
 import { colors, font, homeCardRadius, panelRadius, space } from "@/components/ui/tokens";
 import { ApiError, tokenStore } from "@/lib/api/client";
-import { connections, me } from "@/lib/api/core";
-import { MAIN_PATH, TABS, currentTab, isSideActive } from "@/lib/nav";
+import { me } from "@/lib/api/core";
+import { MAIN_PATH, TABS, WORK_PATH, currentTab, isSideActive } from "@/lib/nav";
 import { T } from "@/lib/text/common";
 
 type State = "checking" | "in" | "error";
@@ -20,25 +20,22 @@ const FRAME = 28; // 파란 바탕과 흰 판 사이 여백
 const SIDE_W = 240;
 const RAIL_W = 72; // 닫힌 사이드바(아이콘만)
 const SIDEBAR_KEY = "dl_sidebar_open";
-const LANDED_KEY = "dl_landed"; // sessionStorage: 처음 화면 이동을 한 번만
 const EASE = "200ms ease";
 const HEADER_H = 76;
 const BAND_H = 340; // 홈 파랑 띠 높이: 머리줄 + 내용 위쪽 절반쯤
 
 export function AuthGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
   const isLogin = pathname.startsWith("/login");
   const [state, setState] = useState<State>("checking");
   const [name, setName] = useState("");
-  const [conn, setConn] = useState<{ ok: number; total: number } | null>(null);
   // 사이드바 열림(240px) / 닫힘(아이콘만 72px). 브라우저에 기억, 처음엔 넓은 화면만 열림
   const [open, setOpen] = useState(true);
 
   useEffect(() => {
     // 고른 적이 있으면 그대로. 처음이면 넓은 화면만 열되, 메인 화면(검역이력 표)에서는 표 폭을 위해 접는다
     const saved = window.localStorage.getItem(SIDEBAR_KEY);
-    setOpen(saved === null ? window.innerWidth >= 1024 && !pathname.startsWith(MAIN_PATH) : saved === "1");
+    setOpen(saved === null ? window.innerWidth >= 1024 && !pathname.startsWith(WORK_PATH) : saved === "1");
   }, [pathname]);
 
   const toggle = () => {
@@ -66,25 +63,18 @@ export function AuthGate({ children }: { children: ReactNode }) {
         }
         setName(m.display_name);
         setState("in");
-        // 이 창에서 처음 연 화면이 홈이면 메인 화면(검역이력 표)으로. 그 뒤 [홈] 탭은 그대로 홈(전체 현황)
-        if (!window.sessionStorage.getItem(LANDED_KEY)) {
-          window.sessionStorage.setItem(LANDED_KEY, "1");
-          if (pathname === "/") router.replace(MAIN_PATH);
-        }
-        connections() // 사이드바 아래 연결 막대: 마지막 검사 결과 기준(새 검사는 하지 않음)
-          .then((c) => setConn({ ok: c.rows.filter((r) => r.last?.state === "ok").length, total: c.rows.length }))
-          .catch(() => setConn(null));
+        // 첫 화면은 만료 알림("/") 그대로(12/06: 홈 없앰). 연결 상태는 사용자 이름 위 창(UserMenu)이 직접 읽는다
       })
       .catch((e: unknown) => setState(e instanceof ApiError && e.status === 0 ? "error" : "checking"));
-  }, [isLogin, pathname, router]);
+  }, [isLogin, pathname]);
 
   if (isLogin) return <>{children}</>;
   if (state === "error") return <p style={{ padding: space.lg, color: colors.text }}>{T.networkError}</p>;
   if (state === "checking") return <p style={{ padding: space.lg, color: colors.muted }}>{T.loading}</p>;
 
   const tab = currentTab(pathname);
-  // 홈(전체 현황)만 포털형: 위쪽 진한 파랑 띠 위에 흰 글자 머리줄, 흰 카드가 띠에 겹쳐 뜬다 (HS 요청 11/28)
-  const home = tab.key === "home";
+  // 예전 홈(파랑 띠) 모양은 쓰지 않는다(12/06 홈 탭 없앰). 모든 화면이 같은 흰 판
+  const home = false;
   const onBand = home ? "#fff" : colors.text;
   const frame = `clamp(12px, 1.6vw, ${FRAME}px)`;
 
@@ -254,7 +244,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
                   textOverflow: "ellipsis",
                 }}
               >
-                {open ? tab.label : tab.label.split(".")[0] || "⌂"}
+                {open ? tab.label || T.shipper : (tab.label || T.shipper).charAt(0)}
               </Link>
               {/* 화주 세로 목록(이름 = 작업 화주, ⚙ = 그 화주 설정, ＋ 추가) — JUJ 부품, 12/03. 예전 작업 화주 상자·화주관리 버튼 대체 */}
               <ShipperSidebarList open={open} />
@@ -291,42 +281,23 @@ export function AuthGate({ children }: { children: ReactNode }) {
                   );
                 })}
               </nav>
-              {!open && conn && (
+              <div style={{ marginTop: "auto", paddingTop: space.xl, display: "flex", flexDirection: "column", gap: space.sm }}>
+                {/* 규칙 버전 보기(예전 기업 설정 사이드바, 12/06: 화주 목록 아래 작은 링크) */}
                 <Link
-                  href="/connections/"
-                  title={`${T.side.connections.all} ${conn.ok} / ${conn.total}`}
+                  href="/settings/versions/"
+                  title={T.sidebar.versions}
                   style={{
-                    marginTop: home ? space.lg : "auto",
-                    color: colors.muted,
+                    color: pathname.startsWith("/settings/versions") ? colors.primary : colors.muted,
                     textDecoration: "none",
-                    textAlign: "center",
                     fontSize: font.sm,
+                    textAlign: open ? "left" : "center",
+                    padding: open ? `0 ${space.sm}px` : 0,
+                    whiteSpace: "nowrap",
                   }}
                 >
-                  <Bar ratio={conn.total ? conn.ok / conn.total : 0} />
-                  {`${conn.ok}/${conn.total}`}
+                  ⟲{open && ` ${T.sidebar.versions}`}
                 </Link>
-              )}
-              <div style={{ marginTop: home ? 0 : "auto", paddingTop: space.xl, display: open ? "block" : "none" }}>
-                <SideLabel>{`담당 ${tab.owner}`}</SideLabel>
-                {conn && (
-                  <Link
-                    href="/connections/"
-                    style={{
-                      display: "block",
-                      color: colors.text,
-                      textDecoration: "none",
-                      marginTop: space.md,
-                      background: colors.bgSubtle,
-                      borderRadius: 12,
-                      padding: `${space.sm + 2}px ${space.md - 4}px`,
-                    }}
-                  >
-                    <div style={{ fontSize: font.md, fontWeight: 600 }}>{T.side.connections.all}</div>
-                    <Bar ratio={conn.total ? conn.ok / conn.total : 0} />
-                    <div style={{ fontSize: font.sm, color: colors.muted }}>{`${conn.ok} / ${conn.total} 연결됨`}</div>
-                  </Link>
-                )}
+                {open && <SideLabel>{`담당 ${tab.owner}`}</SideLabel>}
               </div>
             </div>
           </aside>
@@ -335,7 +306,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
               // 메인 화면(표)은 위 여백을 줄여 행을 더 보이게. 홈은 바깥 틀이 여백을 준다
               padding: home
                 ? 0
-                : pathname.startsWith(MAIN_PATH)
+                : pathname.startsWith(WORK_PATH)
                   ? `${space.sm + 4}px clamp(${space.md}px, 1.6vw, ${space.lg}px)`
                   : `${space.xl - 8}px clamp(${space.md}px, 2.4vw, ${space.xl}px)`,
               flex: 1,
@@ -369,15 +340,6 @@ function SideLabel({ children }: { children: string }) {
     >
       {children}
       <span style={{ flex: 1, height: 1, background: colors.line }} />
-    </div>
-  );
-}
-
-/** 가는 진행 막대(회색 바탕 + 하늘색). */
-function Bar({ ratio }: { ratio: number }) {
-  return (
-    <div style={{ height: 4, borderRadius: 2, background: "#dfe7f1", margin: `${space.xs + 2}px 0` }}>
-      <div style={{ width: `${Math.round(ratio * 100)}%`, height: "100%", borderRadius: 2, background: colors.primary }} />
     </div>
   );
 }

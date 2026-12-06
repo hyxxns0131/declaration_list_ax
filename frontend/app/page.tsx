@@ -1,194 +1,87 @@
 "use client";
-// 메인 홈 — 전체 현황 대시보드 (DESIGN 2-2). 각 탭 담당 API의 숫자만 모아 보여 준다. 계산하지 않는다. 담당: KHS
-import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+// 탭 1. 만료 알림 (첫 화면, 12/06 팀 회의 탭 간소화: 예전 홈 자리). 배치만 한다. 담당: KHS
+// 위: 1개월 이내 / 1~3개월 × 해외제조업소 코드 · 정밀검사 실적 4칸(전체 화주) + 메일 미리보기·보내기(지금 화주)
+// 아래(지금 고른 화주): 왼쪽 해외제조업소 코드 자세히(예전 탭 2 해외제조업소 코드) | 오른쪽 정밀검사 실적 자세히(예전 탭 2 실적 현황)
+import { useState } from "react";
 
-import { Badge } from "@/components/ui/Badge";
-import { Card, PageHeader, StatCard, StatGrid } from "@/components/ui/Card";
-import { EmptyState, ErrorLine } from "@/components/ui/StateBox";
+import { ExpiryGrid } from "@/components/registry/ExpiryGrid";
+import { FactoryCodeTable } from "@/components/registry/FactoryCodeTable";
+import { RecordsPanel } from "@/components/registry/RecordsPanel";
+import { Button } from "@/components/ui/Button";
+import { Card, PageHeader } from "@/components/ui/Card";
+import { EmptyState, Notice } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
-import { integrations } from "@/lib/api/core";
-import { getBadges } from "@/lib/api/history";
-import { getDeclarations } from "@/lib/api/judge";
-import { getAlerts, getFactories, getRecords } from "@/lib/api/registry";
-import { fmtDate } from "@/lib/format";
+import { refreshFactories } from "@/lib/api/registry";
 import { useShipper } from "@/lib/hooks/useShipper";
-import { DASH } from "@/lib/text/dashboard";
-import type { Integrations } from "@/lib/types/core";
-import type { Badges, Declaration } from "@/lib/types/history";
-import type { AlertsOut, FactoryCode, PreciseRecord } from "@/lib/types/registry";
+import { REGISTRY } from "@/lib/text/registry";
 
-const td = { padding: `${space.sm}px ${space.xs}px`, borderBottom: `1px solid ${colors.line}`, fontSize: font.md } as const;
-const groupTitle = { margin: `0 0 ${space.sm}px`, fontSize: font.md, fontWeight: 700, color: colors.heading } as const;
+const H = REGISTRY.home;
 
-export default function HomePage() {
-  const { shipperId, shipperName, chosen, loaded, error: shipperError } = useShipper();
-  const [records, setRecords] = useState<PreciseRecord[] | null>(null);
-  const [alerts, setAlerts] = useState<AlertsOut | null>(null);
-  const [factories, setFactories] = useState<FactoryCode[] | null>(null);
-  const [badges, setBadges] = useState<Badges | null>(null);
-  const [decls, setDecls] = useState<Declaration[] | null>(null);
-  const [info, setInfo] = useState<Integrations | null>(null);
-  const [error, setError] = useState<unknown>(null);
+export default function AlertsHomePage() {
+  const { shipperId, shipperName, chosen } = useShipper();
+  const [reloadKey, setReloadKey] = useState(0);
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const bump = () => setReloadKey((k) => k + 1);
 
-  useEffect(() => {
-    integrations().then(setInfo).catch(() => setInfo(null));
-    getFactories().then(setFactories).catch(setError);
-  }, []);
+  // 만료일 빈 코드 → 수입식품정보마루 만료일(예전 해외제조업소 코드 화면 버튼 그대로)
+  const refresh = () => {
+    setBusy(true);
+    setMsg("식약처 사이트에서 만료일 가져오는 중…");
+    refreshFactories()
+      .then((o) =>
+        setMsg(
+          `만료일 채움 ${o.filled.length}개` +
+            (o.fixed?.length ? ` · 코드 숫자가 하나 더 읽힌 것 ${o.fixed.length}개(사이트 코드로 찾음, 확인 필요): ${o.fixed.map((f) => `${f.code}→${f.site_code}`).join(", ")}` : "") +
+            (o.by_name?.length ? ` · 코드로 못 찾아 업소명으로 찾음 ${o.by_name.length}개(확인 필요): ${o.by_name.map((f) => `${f.code}→${f.site_code}`).join(", ")}` : "") +
+            (o.failed.length ? ` · 못 찾음 ${o.failed.length}개(업소명으로 찾기·직접 입력): ${o.failed.slice(0, 5).join(", ")}` : ""),
+        ),
+      )
+      .catch(() => setMsg("가져오지 못함: 서버 오류"))
+      .finally(() => {
+        setBusy(false);
+        bump();
+      });
+  };
 
-  const load = useCallback(() => {
-    if (!shipperId || !chosen) return;
-    setError(null);
-    // 한 곳이 실패해도 나머지 카드는 보이게 따로 부른다
-    getRecords({ shipperId, status: "" }).then(setRecords).catch(setError);
-    getAlerts(shipperId, 90).then(setAlerts).catch(setError);
-    getBadges(shipperId).then(setBadges).catch(setError);
-    getDeclarations(shipperId).then(setDecls).catch(setError);
-  }, [shipperId, chosen]);
-
-  useEffect(load, [load]);
-
-  const recordSoon = alerts?.items.filter((a) => a.kind === "record").length ?? null;
-  const factorySoon = factories ? factories.filter((f) => f.status === "만료 임박").length : null;
-  const groupWarn = decls ? decls.filter((d) => d.warnings.length > 0).length : null;
+  const half = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(480px, 1fr))", gap: space.md, alignItems: "start" } as const;
+  const title = { margin: `0 0 ${space.sm}px`, fontSize: font.lg, fontWeight: 800, color: colors.heading } as const;
 
   return (
     <div>
-      <PageHeader title={DASH.title} sub={DASH.sub} />
-      {(shipperError ?? error) !== null && <ErrorLine error={shipperError ?? error} onRetry={load} />}
-      {/* 작업 화주: 고르기·추가·삭제는 탭 1 기업 설정 첫 화면 (HS 요청 11/25) */}
-      {loaded && chosen && (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: space.md,
-            flexWrap: "wrap",
-            // 파랑 띠 위 반투명 흰 줄 (HS 요청 11/28)
-            background: "rgba(255, 255, 255, 0.14)",
-            border: "1px solid rgba(255, 255, 255, 0.24)",
-            color: "#fff",
-            borderRadius: 8,
-            padding: `${space.sm + 4}px ${space.lg}px`,
-            marginBottom: space.lg,
-          }}
-        >
-          <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: "0.12em", opacity: 0.85 }}>{DASH.shipperNow}</span>
-          <strong style={{ fontSize: font.xl }}>{shipperName}</strong>
-          <Link
-            href="/settings/"
-            style={{
-              marginLeft: "auto",
-              color: colors.homeAccent,
-              background: "#fff",
-              borderRadius: 999,
-              padding: `${space.xs + 2}px ${space.md}px`,
-              fontWeight: 700,
-              fontSize: font.sm,
-              textDecoration: "none",
-            }}
-          >
-            {DASH.shipperChange}
-          </Link>
-        </div>
-      )}
-      {loaded && !chosen && (
+      <PageHeader title={REGISTRY.alertsTitle} sub={H.sub} />
+      <ExpiryGrid reloadKey={reloadKey} />
+
+      <div style={{ display: "flex", alignItems: "center", gap: space.sm, color: colors.muted, fontSize: font.sm, margin: `${space.lg}px 0 ${space.md}px` }}>
+        <span style={{ flex: 1, borderTop: `1px dashed ${colors.border}` }} />▼ {H.below(chosen ? shipperName : "-")}
+        <span style={{ flex: 1, borderTop: `1px dashed ${colors.border}` }} />
+      </div>
+
+      {!chosen || !shipperId ? (
         <Card>
-          <EmptyState
-            text={DASH.shipperFirst}
-            action={
-              <Link
-                href="/settings/"
-                style={{
-                  display: "inline-block",
-                  background: colors.homeAccent,
-                  color: "#fff",
-                  padding: `${space.sm}px ${space.lg}px`,
-                  borderRadius: 999,
-                  fontWeight: 700,
-                  textDecoration: "none",
-                }}
-              >
-                {DASH.shipperGo}
-              </Link>
-            }
-          />
+          <EmptyState text={H.pick} />
         </Card>
-      )}
-
-      {chosen && (
-        <>
-          {/* 첫 묶음 머리글은 파랑 띠 위(흰 글자), 숫자 카드가 띠 아래쪽에 겹쳐 뜬다 */}
-          <h3 style={{ ...groupTitle, color: "rgba(255, 255, 255, 0.92)" }}>{DASH.sections.registry}</h3>
-          <StatGrid>
-            <StatCard label={DASH.stats.records} value={records?.length ?? null} hint={DASH.hints.records} tone="info" href="/registry/" />
-            <StatCard label={DASH.stats.recordsSoon} value={recordSoon} hint={DASH.hints.soon} tone={recordSoon ? "warn" : "ok"} href="/registry/alerts/" />
-            <StatCard label={DASH.stats.factorySoon} value={factorySoon} hint={DASH.hints.soon} tone={factorySoon ? "warn" : "ok"} href="/registry/factories/" />
-          </StatGrid>
-
-          <h3 style={groupTitle}>{DASH.sections.list}</h3>
-          <StatGrid>
-            <StatCard label={DASH.stats.rows} value={badges?.total ?? null} tone="info" href="/history/" />
-            <StatCard label={DASH.stats.needCheck} value={badges?.need_check ?? null} hint={DASH.hints.needCheck} tone={badges?.need_check ? "check" : "ok"} href="/history/review/" />
-            <StatCard label={DASH.stats.ready} value={badges?.ready ?? null} hint={DASH.hints.ready} tone="ok" href="/history/" />
-          </StatGrid>
-
-          <h3 style={groupTitle}>{DASH.sections.judge}</h3>
-          <StatGrid>
-            <StatCard label={DASH.stats.groups} value={decls?.length ?? null} hint={DASH.hints.groups} tone="info" href="/judge/" />
-            <StatCard label={DASH.stats.groupWarn} value={groupWarn} hint={DASH.hints.groupWarn} tone={groupWarn ? "danger" : "ok"} href="/judge/" />
-          </StatGrid>
-
-          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 2fr) minmax(260px, 1fr)", gap: space.md, alignItems: "start" }}>
-            <Card title={DASH.sections.upcoming} actions={<Link href="/registry/alerts/">만료 알림 →</Link>}>
-              {alerts && alerts.items.length === 0 && <p style={{ color: colors.muted, margin: 0 }}>{DASH.upcomingEmpty}</p>}
-              {alerts && alerts.items.length > 0 && (
-                <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                  <tbody>
-                    {alerts.items.slice(0, 6).map((a) => (
-                      <tr key={`${a.kind}-${a.record_no}`}>
-                        <td style={td}>
-                          <Badge tone={a.kind === "record" ? "info" : "edited"}>{DASH.kind[a.kind]}</Badge>
-                        </td>
-                        <td style={td}>{a.record_no}</td>
-                        <td style={{ ...td, color: colors.muted }}>{a.factory}</td>
-                        <td style={td}>{fmtDate(a.expires_on)}</td>
-                        <td style={{ ...td, fontWeight: 700, color: a.days_left <= 30 ? colors.mismatch : colors.edited }}>D-{a.days_left}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </Card>
-
-            <div>
-              <Card title={DASH.sections.system}>
-                {info &&
-                  (["llm", "unipass", "drive", "gmail", "supabase", "mfds"] as const).map((k) => (
-                    <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: `${space.xs}px 0`, fontSize: font.md }}>
-                      <span>{DASH.integrations[k]}</span>
-                      <Badge tone={info[k].ok ? "info" : "neutral"} title={info[k].reason}>
-                        {info[k].ok ? `● ${DASH.integrations.on}` : `○ ${DASH.integrations.off}`}
-                        {k === "unipass" && ` (${info.unipass.mode})`}
-                      </Badge>
-                    </div>
-                  ))}
-              </Card>
-              <Card title={DASH.sections.flow}>
-                <ol style={{ margin: 0, paddingLeft: space.lg }}>
-                  {DASH.flow.map((f) => (
-                    <li key={f.step} style={{ marginBottom: space.xs }}>
-                      <Link href={f.href} style={{ fontWeight: 600 }}>
-                        {f.step}
-                      </Link>
-                      <div style={{ fontSize: font.sm, color: colors.muted }}>{f.text}</div>
-                    </li>
-                  ))}
-                </ol>
-              </Card>
+      ) : (
+        <div style={half}>
+          <Card>
+            <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
+              <h2 style={title}>{H.factoryDetail}</h2>
+              <span style={{ marginLeft: "auto" }}>
+                <Button small disabled={busy} onClick={refresh}>
+                  식약처에서 만료일 가져오기
+                </Button>
+              </span>
             </div>
-          </div>
-        </>
+            {msg && <Notice>{msg}</Notice>}
+            <div style={{ overflowX: "auto" }}>
+              <FactoryCodeTable shipperId={shipperId} reloadKey={reloadKey} onChanged={bump} />
+            </div>
+          </Card>
+          <Card>
+            <h2 style={title}>{H.recordDetail}</h2>
+            <RecordsPanel shipperId={shipperId} reloadKey={reloadKey} />
+          </Card>
+        </div>
       )}
     </div>
   );
