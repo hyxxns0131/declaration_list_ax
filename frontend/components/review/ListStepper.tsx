@@ -18,7 +18,8 @@ export function ListStepper() {
   const pathname = usePathname();
   const { shipperId } = useShipper();
   const data = useListSteps(shipperId);
-  const tab = TABS.find((t) => t.key === "list");
+  // 12/06 탭 간소화로 옛 검역 리스트 탭(단계 표시줄)은 없어짐 → 단계가 있는 탭이 없으면 그리지 않는다
+  const tab = TABS.find((t) => t.side.some((s) => s.step));
   if (!tab) return null;
   const items = tab.side.filter((s) => s.step).sort((a, b) => (a.step ?? 0) - (b.step ?? 0));
   const currentLabel = items.find((s) => isSideActive(pathname, tab, s.href))?.label ?? "";
