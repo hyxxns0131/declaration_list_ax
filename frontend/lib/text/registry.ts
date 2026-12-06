@@ -19,6 +19,10 @@ export const REGISTRY = {
     recordDetail: "정밀검사 실적 자세히",
     mailFor: (name: string) => `${name} 메일`,
     pick: "사이드바에서 화주를 고르면 자세히 볼 수 있습니다",
+    driveChecking: "구글 드라이브에서 새 수입신고서·시험성적서를 확인하는 중… (화주당 20~30초, 그동안은 지금 값으로 보입니다)",
+    driveDone: (added: number, per: string, fails: string) =>
+      (added ? `드라이브에서 새 서류 ${added}개를 가져와 반영했습니다 (${per})` : `드라이브 확인 완료: 새 서류 없음 (${per})`) +
+      (fails ? ` · 가져오지 못함 — ${fails}` : ""),
   },
   declOverviewToggle: "모델별 수입신고서 보기 (모델-실적 확정·취소)",
   alertsSub: "실적·해외제조업소 코드가 3개월·1개월 안에 만료되면 알림 메일을 보냅니다. 같은 대상·같은 단계는 한 번만 보냅니다.",
