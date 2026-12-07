@@ -1,6 +1,7 @@
 "use client";
 // 실적 표 (DESIGN 6장): 만료 실적은 취소선 + 회색. 행 수정·승인일 조회·서류검사 내역 펼치기. 담당: YHS
-import { Fragment, useState } from "react";
+// 12/07(HS 요청): 표는 실적접수번호·상태만, [자세히 보기]를 누르면 제조업소·재질·날짜·성적서·서류검사 내역·수정 버튼을 펼친다.
+import { Fragment, type ReactNode, useState } from "react";
 
 import { Badge, type Tone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -118,14 +119,6 @@ export function RecordTable({ records, onChanged }: { records: PreciseRecord[]; 
             <tr>
               <th>{C.no}</th>
               <th>{C.status}</th>
-              <th>{C.factory}</th>
-              <th>{C.material}</th>
-              <th>{C.applied}</th>
-              <th>{C.approved}</th>
-              <th>{C.expires}</th>
-              <th>{C.report}</th>
-              <th>검체 색상</th>
-              <th>{C.uses}</th>
               <th />
             </tr>
           </thead>
@@ -133,6 +126,21 @@ export function RecordTable({ records, onChanged }: { records: PreciseRecord[]; 
             {records.map((r) => {
               const expired = r.status === "만료";
               const cls = expired ? "strike" : undefined;
+              const isOpen = open === r.record_no;
+              // 부위가 없으면 '-:' 없이 재질만, 같은 글자는 1번만 (색상은 따로, LSY 12/04)
+              const report =
+                [...new Set(r.sample_parts.map((s) => {
+                  // 예전에 저장된 '검체(1)'·'검체(1) COASTAL BLUE'는 재질이 아니다 → 빈 재질로 본다(LSY 12/04)
+                  const m = s.material.includes("검체") ? "" : s.material;
+                  return s.part ? `${s.part}: ${m || "재질은 수입신고서 기준"}` : m;
+                }).filter(Boolean))].join(" / ") || "—";
+              const sampleColors = [...new Set(r.sample_parts.map((s) => s.color).filter(Boolean))].join(", ") || "—";
+              const item = (label: string, value: ReactNode, strike = false) => (
+                <>
+                  <dt style={{ color: colors.muted }}>{label}</dt>
+                  <dd className={strike ? cls : undefined} style={{ margin: 0 }}>{value}</dd>
+                </>
+              );
               return (
                 <Fragment key={r.record_no}>
                   <tr style={{ color: expired ? colors.expired : undefined }}>
@@ -140,65 +148,63 @@ export function RecordTable({ records, onChanged }: { records: PreciseRecord[]; 
                     <td>
                       <Badge tone={TONE[r.status]}>{r.status}</Badge>
                     </td>
-                    <td className={cls}>
-                      {r.factory_name} {r.factory_code && `(${r.factory_code})`}
-                    </td>
-                    <td className={cls}>{r.materials.join(", ")}</td>
-                    <td>{fmtDate(r.applied_on)}</td>
-                    <td>
-                      {fmtDate(r.approved_on) || (
-                        <span style={{ color: colors.needCheck }}>? 확인 필요</span>
-                      )}
-                    </td>
-                    <td className={cls}>{fmtDate(r.expires_on)}</td>
-                    <td style={{ fontSize: font.sm }}>
-                      {/* 부위가 없으면 '-:' 없이 재질만, 같은 글자는 1번만 (색상은 옆 칸, LSY 12/04) */}
-                      {[...new Set(r.sample_parts.map((s) => {
-                        // 예전에 저장된 '검체(1)'·'검체(1) COASTAL BLUE'는 재질이 아니다 → 빈 재질로 본다(LSY 12/04)
-                        const m = s.material.includes("검체") ? "" : s.material;
-                        return s.part ? `${s.part}: ${m || "재질은 수입신고서 기준"}` : m;
-                      }).filter(Boolean))].join(" / ") || "—"}
-                    </td>
-                    <td style={{ fontSize: font.sm }}>
-                      {[...new Set(r.sample_parts.map((s) => s.color).filter(Boolean))].join(", ") || "—"}
-                    </td>
-                    <td>
-                      <Button small variant="ghost" onClick={() => setOpen(open === r.record_no ? null : r.record_no)}>
-                        {r.products.length}모델 {open === r.record_no ? "▼" : "▶"}
+                    <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                      <Button small variant="ghost" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : r.record_no)}>
+                        {isOpen ? `${REGISTRY.detailClose} ▲` : `${REGISTRY.detailOpen} ▼`}
                       </Button>
                     </td>
-                    <td style={{ whiteSpace: "nowrap" }}>
-                      <Button small onClick={() => setEdit(r)}>
-                        {REGISTRY.edit}
-                      </Button>{" "}
-                      {!r.approved_on && (
-                        <Button small title={REGISTRY.approvalHint} disabled={busy === r.record_no} onClick={() => lookup(r.record_no)}>
-                          {REGISTRY.approvalLookup}
-                        </Button>
-                      )}
-                    </td>
                   </tr>
-                  {open === r.record_no && (
+                  {isOpen && (
                     <tr>
-                      <td colSpan={11} style={{ background: colors.bgSubtle, fontSize: font.sm }}>
-                        <div>
-                          {REGISTRY.products}: {r.products.join(", ") || "—"} · 품명: {r.product_names.join(", ") || "—"}
+                      <td colSpan={3} style={{ background: colors.bgSubtle, fontSize: font.sm }}>
+                        <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: `${space.xs}px ${space.md}px`, margin: 0 }}>
+                          {item(C.factory, <>{r.factory_name} {r.factory_code && `(${r.factory_code})`}</>, true)}
+                          {item(C.material, r.materials.join(", ") || "—", true)}
+                          {item(C.applied, fmtDate(r.applied_on) || "—")}
+                          {item(
+                            C.approved,
+                            fmtDate(r.approved_on) || <span style={{ color: colors.needCheck }}>? 확인 필요</span>,
+                          )}
+                          {item(C.expires, fmtDate(r.expires_on) || "—", true)}
+                          {item(C.report, report)}
+                          {item("검체 색상", sampleColors)}
+                          {item(REGISTRY.products, r.products.join(", ") || "—")}
+                          {item("품명", r.product_names.join(", ") || "—")}
+                          {item(
+                            C.uses,
+                            r.uses.length > 0 ? (
+                              <ul style={{ margin: 0, paddingLeft: space.md }}>
+                                {r.uses.map((u) => (
+                                  <li key={u.row_id || u.bl_no + u.model}>
+                                    {u.bl_no} {u.model} · {u.kind}
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              "—"
+                            ),
+                          )}
+                          {r.evidence.length > 0 &&
+                            item(
+                              "근거",
+                              r.evidence.map((e) => (
+                                <div key={e.ref} style={{ color: colors.muted }}>
+                                  {e.note}
+                                </div>
+                              )),
+                            )}
+                          {r.memo && item(REGISTRY.memo, <span style={{ color: colors.needCheck }}>{r.memo}</span>)}
+                        </dl>
+                        <div style={{ marginTop: space.sm, display: "flex", gap: space.xs }}>
+                          <Button small onClick={() => setEdit(r)}>
+                            {REGISTRY.edit}
+                          </Button>
+                          {!r.approved_on && (
+                            <Button small title={REGISTRY.approvalHint} disabled={busy === r.record_no} onClick={() => lookup(r.record_no)}>
+                              {REGISTRY.approvalLookup}
+                            </Button>
+                          )}
                         </div>
-                        {r.uses.length > 0 && (
-                          <ul style={{ margin: 0 }}>
-                            {r.uses.map((u) => (
-                              <li key={u.row_id || u.bl_no + u.model}>
-                                {u.bl_no} {u.model} · {u.kind}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        {r.evidence.map((e) => (
-                          <div key={e.ref} style={{ color: colors.muted }}>
-                            근거: {e.note}
-                          </div>
-                        ))}
-                        {r.memo && <div style={{ color: colors.needCheck }}>{r.memo}</div>}
                       </td>
                     </tr>
                   )}
