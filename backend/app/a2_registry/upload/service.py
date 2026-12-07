@@ -346,7 +346,13 @@ def _merge_record(
         ]
         # 실적 재질은 같은 접수번호 수입신고서 재질을 우선한다. 성적서 검체는 '검체(1)'처럼 부실할 때가 있다(LSY 12/04)
         if not any(e.source == "IMPORT_DECL" for e in rec.evidence):
-            rec.materials = decl_materials or rec.materials or c.materials
+            # 빈 '정밀 실적' 폴더로만 만든 실적(근거 RULE뿐)의 재질은 같은 모델 신고서에서 빌린 추정값이다.
+            # 담당자가 만든 시험성적서 JSON이 오면 그 재질로 바꾼다(LSY 12/07).
+            from_folder = bool(rec.evidence) and all(e.source == "RULE" for e in rec.evidence)
+            if from_folder and c.materials and not decl_materials:
+                rec.materials = list(c.materials)
+            else:
+                rec.materials = decl_materials or rec.materials or c.materials
         rec.approved_on = c.approved_on or rec.approved_on
         rec.applied_on = c.applied_on or rec.applied_on
     else:
