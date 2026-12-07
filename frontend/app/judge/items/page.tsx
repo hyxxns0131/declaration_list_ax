@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { Button } from "@/components/ui/Button";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import { ItemSheetPanel } from "@/components/judge/ItemSheetPanel";
 import { scheduleHistorySync } from "@/components/judge/historySync";
@@ -54,29 +55,26 @@ export default function JudgeItemsPage() {
   return (
     <div style={{ display: "grid", gap: space.md }}>
       <PageHeader title={I.title} sub={I.sub} />
-      {/* 만들기 버튼을 화면 오른쪽 끝이 아니라 제목 바로 아래 왼쪽에(가깝게, 12/05 LSY) */}
-      <div style={{ display: "flex", alignItems: "center", gap: space.md, flexWrap: "wrap" }}>
-        {ids && ids.length > 0 && shipperId && (
-          <ItemSheetButton shipperId={shipperId} selectedRowIds={ids} onCreated={noop} lazy />
-        )}
-        <Link href="/judge/item-sheet/" style={{ fontSize: font.sm }}>
-          {I.back}
-        </Link>
-      </div>
-      {sheet && (
-        <p style={{ margin: 0, fontSize: font.sm, color: colors.muted }}>
-          {sheet.text}{" "}
-          {sheet.url && (
-            <a href={sheet.url} target="_blank" rel="noreferrer">
-              {I.openSheet}
-            </a>
-          )}
-        </p>
-      )}
+      <Link href="/judge/item-sheet/" style={{ fontSize: font.sm }}>
+        {I.back}
+      </Link>
+      {sheet?.text && <p style={{ margin: 0, fontSize: font.sm, color: colors.muted }}>{sheet.text}</p>}
       {ids === null ? null : ids.length === 0 ? (
         <p style={{ color: colors.muted, margin: 0 }}>{I.empty}</p>
       ) : (
-        <ItemSheetPanel key={ids.join(",")} title={I.picked(ids.length)} rowIds={ids} onRowChanged={onRowChanged} onClose={() => router.push("/judge/item-sheet/")} />
+        <ItemSheetPanel key={ids.join(",")} title={I.picked(ids.length)} rowIds={ids} onRowChanged={onRowChanged} onClose={() => router.push("/judge/item-sheet/")}
+          // 버튼 3개를 한 줄에: 만들기(파랑) · 시트 열기 · 전체 복사(패널 안), 12/07 LSY 가독성
+          actions={
+            <>
+              {shipperId && <ItemSheetButton shipperId={shipperId} selectedRowIds={ids} onCreated={noop} lazy />}
+              {sheet?.url && (
+                <a href={sheet.url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
+                  <Button>{I.openSheet}</Button>
+                </a>
+              )}
+            </>
+          }
+        />
       )}
     </div>
   );

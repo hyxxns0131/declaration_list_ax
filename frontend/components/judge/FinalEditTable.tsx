@@ -12,7 +12,8 @@ import type { ClipboardEvent, CSSProperties, KeyboardEvent, MouseEvent } from "r
 
 import { onHistorySync, scheduleHistorySync, watchSheetChecks } from "@/components/judge/historySync";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
-import { diffValue, shipperDiffColumn } from "@/components/judge/groupDiff";
+import { diffValue, fixedDiffColumn, shipperDiffColumn } from "@/components/judge/groupDiff";
+import { getShipper } from "@/lib/api/settings";
 import { materialColorMap } from "@/components/judge/materialColors";
 import { RowFilter, emptyFilter, passes } from "@/components/judge/RowFilter";
 import type { RowFilterState } from "@/components/judge/RowFilter";
@@ -310,10 +311,23 @@ export function FinalEditTable({
   useEffect(() => setData(rows), [rows]);
 
   // 구분 칸(12/04 LSY): 화주 하나에 칸 1개로 통일 — 여러 행 신고건에서 값이 가장 자주 갈리는 칸(예: A사 모델, B사 영문 제품명)
+  // 12/07: 화주 설정(folder_search_basis)이 있으면 그 칸으로 고정 — PC마다 달라지지 않게
+  const [basisCol, setBasisCol] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setBasisCol(null);
+    getShipper(shipperId)
+      .then((d) => live && setBasisCol(fixedDiffColumn(d.settings.folder_search_basis)))
+      .catch(() => undefined); // 못 읽으면 자동
+    return () => {
+      live = false;
+    };
+  }, [shipperId]);
   const diffCol = useMemo(() => {
+    if (basisCol) return basisCol;
     const byId = new Map(data.map((r) => [r.row_id, r]));
     return shipperDiffColumn(decls.map((d) => d.row_ids.map((id) => byId.get(id)).filter((r): r is HistoryRow => !!r)), columns);
-  }, [data, decls, columns]);
+  }, [basisCol, data, decls, columns]);
   // 신고건 순서대로, 신고건 밖 행은 맨 뒤. 칸 글자는 행이 바뀔 때만 다시 만든다
   const all = useMemo(() => {
     const byId = new Map(data.map((r) => [r.row_id, r]));
