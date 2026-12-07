@@ -1053,7 +1053,33 @@ def _by_item_code(row: HistoryRow, ctx: JudgeContext) -> dict | None:
         if uniq:
             hit = _same_content(uniq)
             return {**hit, "_match_note": ITEM_CODE_NOTE} if hit else None
+    # ④ 한 품목에 여러 색·이름이 '/'로 묶인 경우(12/07 B사: 'STONEWARE (MERINGUE/CAMOMILLE/NUTMEG BABY)')
+    # 탭 2 신고서는 색마다 따로라 이름 전체로는 안 맞는다 → 갈래 이름 중 하나라도 들어 있는 신고서들.
+    # 재질·한글명이 모두 같을 때만 고른다(_same_content, 보수적).
+    parts = slash_variants(str((info or {}).get("name_en", "")))
+    if len(parts) >= 2:
+        same = [p for p in prods if any(v in k for k in keys(p) for v in parts)]
+        uniq = list({str(p.get("receipt_no") or id(p)): p for p in same}.values())
+        hit = uniq[0] if len(uniq) == 1 else (_same_content(uniq) if uniq else None)
+        if hit:
+            return {**hit, "_match_note": f"{ITEM_CODE_NOTE} · '/'로 묶인 이름 중 하나로 연결"}
     return None
+
+
+def slash_variants(name_en: str) -> list[str]:
+    """'STONEWARE (MERINGUE/CAMOMILLE/NUTMEG BABY)' → ['MERINGUE', 'CAMOMILLE', 'NUTMEG'](비교 열쇠, 4자 이상).
+    괄호 안(없으면 전체)을 '/'로 나눠 각 갈래의 첫 낱말. 갈래가 하나면 []."""
+    m = re.search(r"\(([^)]*/[^)]*)\)", name_en or "")
+    body = m.group(1) if m else (name_en or "")
+    if "/" not in body:
+        return []
+    out = []
+    for part in body.split("/"):
+        words = re.findall(r"[A-Za-z0-9]+", part)
+        k = name_key(words[0]) if words else ""
+        if len(k) >= 4 and k not in out:
+            out.append(k)
+    return out
 
 
 def _same_content(cands: list[dict]) -> dict | None:

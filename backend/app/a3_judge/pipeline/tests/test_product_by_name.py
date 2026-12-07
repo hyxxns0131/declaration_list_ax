@@ -391,3 +391,43 @@ def test_model_in_record_folder_links_to_record_decl():
     ctx.records = [Record(record_no="202400000501", products=["XYZ-A1234BK"])]
     assert product_for(_row("XYZ-A1234BK", "XYZ-A1234BK"), ctx) is P_POT
     assert product_for(_row("OTHER-9999", "OTHER-9999"), ctx) is None
+
+
+def test_item_code_slash_names_match_per_color_decls():
+    """12/07 B사: 선적서류 이름이 '/'로 여러 색을 묶고, 탭 2 신고서는 색마다 따로(가상 값)."""
+    from app.a3_judge.pipeline.judge_row import slash_variants
+
+    assert slash_variants("STONEWARE (MERINGUE/CAMOMILLE/NUTMEG BABY)") == [
+        "MERINGUE",
+        "CAMOMILLE",
+        "NUTMEG",
+    ]
+    a = {
+        **P_BOWL,
+        "model": "MERINGUE BABY",
+        "product_en": "STONEWARE (MERINGUE BABY)",
+        "receipt_no": "1",
+    }
+    b = {
+        **P_BOWL,
+        "model": "CAMOMILLE BABY",
+        "product_en": "STONEWARE (CAMOMILLE BABY)",
+        "receipt_no": "2",
+        "receipt_date": "2026-01-01",
+    }
+    ctx = _ctx([a, b, P_PLATE])
+    ctx.item_codes = {"89850000000003": {"name_en": "STONEWARE (MERINGUE/CAMOMILLE/NUTMEG BABY)"}}
+    hit = product_for(_row("89850000000003", "SET OF 6 BABY RANGE"), ctx)
+    assert hit is not None and hit["receipt_no"] == "2"  # 재질·한글명 같음 → 최근 신고서
+    c = {
+        **b,
+        "model": "CAMOMILLE BABY",
+        "product_en": "STONEWARE (CAMOMILLE BABY)",
+        "receipt_no": "3",
+        "materials": ["유리제"],
+    }
+    ctx = _ctx([a, c])
+    ctx.item_codes = {"89850000000003": {"name_en": "STONEWARE (MERINGUE/CAMOMILLE/NUTMEG BABY)"}}
+    assert (
+        product_for(_row("89850000000003", "SET OF 6 BABY RANGE"), ctx) is None
+    )  # 재질 다르면 안 고름
