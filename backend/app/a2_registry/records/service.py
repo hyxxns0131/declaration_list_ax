@@ -31,6 +31,7 @@ EDITABLE = {
     "products",
     "product_names",
     "memo",
+    "sample_parts",  # 실적 관리 표에서 검체 재질·부품·색상 고치기(12/07)
 }
 
 
@@ -138,7 +139,8 @@ def update_record(record_no: str, changes: dict) -> Record:
     bad = set(changes) - EDITABLE
     if bad:
         raise AppError("invalid_input", f"고칠 수 없는 칸: {', '.join(sorted(bad))}")
-    rec = rec.model_copy(update=changes)
+    # 검증해서 만든다(검체 sample_parts가 dict로 와도 SamplePart로, 12/07)
+    rec = Record.model_validate({**rec.model_dump(), **changes})
     rec = refresh(rec)
     store.save_record(rec, sid)
     return rec

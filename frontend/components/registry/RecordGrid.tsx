@@ -1,13 +1,15 @@
 "use client";
 // 실적 관리 표(엑셀처럼, HS 요청 12/07). 담당: KHS
 // - 칸 고르기(끌기·Shift), 바로 입력·Enter·더블클릭으로 고치기, Ctrl+C/V(탭 구분, 엑셀과 같은 형식), Delete, Ctrl+Z
-// - 칸 순서·고칠 수 있는 칸은 백엔드(records_sheet.COLUMNS)가 정한다. 계산 칸(실적번호·상태·만료일·서류검사 내역)은 회색, 읽기만
+// - 칸 순서·고칠 수 있는 칸은 백엔드(records_sheet.COLUMNS)가 정한다. 읽기만 칸(검체 재질·부품·색상·실적번호·만료일)은 회색
+// - 12/07: 머리글 칸 오른쪽 끝을 끌면 칸 넓이가 바뀐다(엑셀처럼, 넓이는 이 PC 브라우저에 기억). 고칠 때는 칸 글자 전체가 보이게 넓힘
+// - 12/07: 회사 실적관리 시트 모양 — 업소(굵게) → ■ 재질 띠(규격 구분) → 머리글 → 실적(최신이 위) → 빈 줄. 칸을 한 번 누르면 바로 고치기
 // - 저장하면 onSaved로 표를 다시 읽고 구글 시트 반영을 부른다(부모가 함)
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ClipboardEvent, KeyboardEvent } from "react";
 
-import { colors, font } from "@/components/ui/tokens";
-import type { RecordCell, RecordTableOut, RecordTableRow } from "@/lib/api/registry";
+import { colors, font, space } from "@/components/ui/tokens";
+import type { RecordCell, RecordLine, RecordTableOut, RecordTableRow } from "@/lib/api/registry";
 
 type Pos = { r: number; c: number };
 type Edit = Pos & { text: string };
@@ -47,41 +49,72 @@ export function parseTsv(text: string): string[][] {
   return out;
 }
 
-const STATUS_STYLE: Record<string, { bg: string; fg: string }> = {
-  유효: { bg: colors.okSoft, fg: colors.ok },
-  "만료 임박": { bg: colors.editedSoft, fg: colors.edited },
-  만료: { bg: colors.bgSubtle, fg: colors.expired },
-};
 const WIDTH: Record<string, number> = {
+  제품명: 260,
+  "검체 재질": 130,
+  부품: 140,
+  색상: 160,
   실적접수번호: 120,
-  상태: 76,
-  "해외제조업소 코드": 120,
-  "해외제조업소 회사명": 180,
-  "해외제조업소 주소": 240,
-  재질: 220,
-  "재질 구분": 90,
-  품명: 120,
-  "실적 인정 모델": 200,
   신청일: 96,
   승인일: 96,
   만료일: 96,
-  "서류검사 내역": 200,
-  메모: 200,
+  비고: 200,
 };
+
+const WIDTH_KEY = "dl_record_col_widths";
+const MIN_W = 48;
+
+/** 칸 넓이(머리글 이름 → px). 끌어서 바꾸면 localStorage에 기억 */
+function useColumnWidths(cols: string[]) {
+  const [w, setW] = useState<Record<string, number>>(() => {
+    const base: Record<string, number> = { ...WIDTH };
+    if (typeof window === "undefined") return base;
+    try {
+      return { ...base, ...(JSON.parse(window.localStorage.getItem(WIDTH_KEY) ?? "{}") as Record<string, number>) };
+    } catch {
+      return base;
+    }
+  });
+  const get = (c: string) => w[c] ?? 120;
+  const start = (c: string, x0: number) => {
+    const w0 = get(c);
+    const onMove = (e: MouseEvent) => setW((p) => ({ ...p, [c]: Math.max(MIN_W, Math.round(w0 + e.clientX - x0)) }));
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      document.body.style.cursor = "";
+      setW((p) => {
+        window.localStorage.setItem(WIDTH_KEY, JSON.stringify(p));
+        return p;
+      });
+    };
+    document.body.style.cursor = "col-resize";
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+  const total = 34 + cols.reduce((n, c) => n + get(c), 0);
+  return { get, start, total };
+}
 
 export function RecordGrid({
   table,
-  rows,
+  lines,
   onSave,
   onReadonly,
 }: {
   table: RecordTableOut;
-  rows: RecordTableRow[];
+  /** 업소·재질 띠·머리글·실적·빈 줄(찾기로 거른 것). 고르기·복사·붙여넣기는 실적 줄만 센다 */
+  lines: RecordLine[];
   /** 바뀐 칸 저장. 되돌리기를 위해 이전 값도 같이 받는다 */
   onSave: (cells: RecordCell[], before: RecordCell[]) => Promise<void>;
   onReadonly: (cols: string[]) => void;
 }) {
   const cols = table.columns;
+  const widths = useColumnWidths(cols);
+  const rows = useMemo(
+    () => lines.filter((x): x is Extract<RecordLine, { kind: "row" }> => x.kind === "row"),
+    [lines],
+  );
   const [anchor, setAnchor] = useState<Pos>({ r: 0, c: 0 });
   const [focus, setFocus] = useState<Pos>({ r: 0, c: 0 });
   const [edit, setEditState] = useState<Edit | null>(null);
@@ -244,8 +277,9 @@ export function RecordGrid({
     const sel = inRange(r, c);
     const isFocus = focus.r === r && focus.c === c;
     const expired = row.status === "만료";
+    const soon = row.status === "만료 임박" && cols[c] === "만료일";
     return {
-      border: `1px solid ${colors.border}`,
+      border: "1px solid #b7b7b7",
       outline: isFocus ? `2px solid ${colors.primary}` : undefined,
       outlineOffset: -2,
       padding: "3px 6px",
@@ -253,15 +287,17 @@ export function RecordGrid({
       whiteSpace: "nowrap" as const,
       overflow: "hidden",
       textOverflow: "ellipsis",
-      maxWidth: WIDTH[cols[c]] ?? 140,
-      minWidth: Math.min(WIDTH[cols[c]] ?? 100, 120),
-      background: sel ? colors.primarySoft : canEdit(c) ? colors.bg : colors.bgSubtle,
+      background: sel ? colors.primarySoft : soon ? "#f6b26b" : expired ? "#efefef" : canEdit(c) ? colors.bg : colors.bgSubtle,
       color: expired ? colors.expired : colors.text,
-      textDecoration: expired && cols[c] === "실적접수번호" ? "line-through" : undefined,
-      cursor: "cell",
+      fontWeight: soon ? 700 : undefined,
+      textDecoration: expired ? "line-through" : undefined,
+      cursor: canEdit(c) ? "text" : "cell",
       userSelect: "none" as const,
     };
   };
+
+  const span = cols.length + 1;
+  let ri = -1; // 실적 줄 번호(고르기·복사 기준)
 
   return (
     <div
@@ -269,103 +305,166 @@ export function RecordGrid({
       tabIndex={0}
       onKeyDown={onKey}
       onPaste={onPaste}
-      style={{ overflow: "auto", maxHeight: "70vh", outline: "none", border: `1px solid ${colors.border}` }}
+      style={{ overflow: "auto", maxHeight: "75vh", outline: "none", border: `1px solid ${colors.border}` }}
     >
-      <table style={{ borderCollapse: "collapse", tableLayout: "auto" }}>
-        <thead>
-          <tr>
-            <th style={{ position: "sticky", top: 0, left: 0, zIndex: 3, background: colors.cardBg, border: `1px solid ${colors.border}`, width: 36 }} />
-            {cols.map((h, c) => (
-              <th
-                key={h}
-                title={canEdit(c) ? undefined : "계산 값(고칠 수 없음)"}
-                onMouseDown={() => {
-                  setAnchor({ r: 0, c });
-                  setFocus({ r: rows.length - 1, c });
-                  box.current?.focus();
-                }}
-                style={{
-                  position: "sticky",
-                  top: 0,
-                  zIndex: 2,
-                  background: colors.cardBg,
-                  border: `1px solid ${colors.border}`,
-                  padding: "4px 6px",
-                  fontSize: font.sm,
-                  fontWeight: 700,
-                  color: canEdit(c) ? colors.text : colors.muted,
-                  whiteSpace: "nowrap",
-                  cursor: "s-resize",
-                }}
-              >
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
+      <table style={{ borderCollapse: "collapse", tableLayout: "fixed", width: widths.total }}>
+        <colgroup>
+          <col style={{ width: 34 }} />
+          {cols.map((h) => (
+            <col key={h} style={{ width: widths.get(h) }} />
+          ))}
+        </colgroup>
         <tbody>
-          {rows.map((row, r) => (
-            <tr key={row.record_no}>
-              <td
-                onMouseDown={() => {
-                  setAnchor({ r, c: 0 });
-                  setFocus({ r, c: cols.length - 1 });
-                  box.current?.focus();
-                }}
-                style={{ position: "sticky", left: 0, zIndex: 1, background: colors.cardBg, border: `1px solid ${colors.border}`, fontSize: font.sm, color: colors.muted, textAlign: "center", cursor: "e-resize" }}
-              >
-                {r + 1}
-              </td>
-              {row.values.map((v, c) => {
-                const st = cols[c] === "상태" ? STATUS_STYLE[v] : undefined;
-                if (edit && edit.r === r && edit.c === c) {
-                  return (
-                    <td key={c} style={{ ...cellStyle(r, c, row), padding: 0 }}>
-                      <input
-                        autoFocus
-                        value={edit.text}
-                        onChange={(e) => setEdit({ ...edit, text: e.target.value })}
-                        onBlur={() => void commit()}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            void commit({ r: r + 1, c });
-                          } else if (e.key === "Tab") {
-                            e.preventDefault();
-                            void commit({ r, c: c + (e.shiftKey ? -1 : 1) });
-                          } else if (e.key === "Escape") {
-                            setEdit(null);
-                            box.current?.focus();
-                          }
+          {lines.map((x, li) => {
+            if (x.kind === "blank") {
+              return (
+                <tr key={li}>
+                  <td colSpan={span} style={{ height: 18 }} />
+                </tr>
+              );
+            }
+            if (x.kind === "factory") {
+              return (
+                <tr key={li}>
+                  <td colSpan={span} style={{ padding: "6px 4px 2px", fontWeight: 800, fontSize: font.md, color: colors.heading }}>
+                    {x.text}
+                  </td>
+                </tr>
+              );
+            }
+            if (x.kind === "material") {
+              return (
+                <tr key={li}>
+                  <td
+                    colSpan={span}
+                    style={{ background: `#${x.color}`, border: "1px solid #b7b7b7", padding: "4px 6px", fontWeight: 800 }}
+                  >
+                    <span style={{ display: "flex", gap: space.sm, alignItems: "baseline" }}>
+                      <span>{x.text}</span>
+                      {x.spec && <i style={{ marginLeft: "auto", fontWeight: 400, fontSize: font.sm }}>{x.spec}</i>}
+                    </span>
+                  </td>
+                </tr>
+              );
+            }
+            if (x.kind === "header") {
+              return (
+                <tr key={li}>
+                  <td style={{ background: "#cccccc", border: "1px solid #b7b7b7", width: 32 }} />
+                  {x.values.map((h, c) => (
+                    <th
+                      key={h}
+                      title={canEdit(c) ? undefined : "고칠 수 없음(실적의 열쇠)"}
+                      style={{
+                        background: "#cccccc",
+                        border: "1px solid #b7b7b7",
+                        padding: "4px 6px",
+                        fontSize: font.sm,
+                        fontWeight: 700,
+                        whiteSpace: "nowrap",
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        color: colors.text,
+                        position: "relative",
+                      }}
+                    >
+                      {h}
+                      {/* 칸 넓이 바꾸기: 오른쪽 끝을 끌기 */}
+                      <span
+                        role="separator"
+                        aria-orientation="vertical"
+                        aria-label={`${h} 칸 넓이`}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          widths.start(h, e.clientX);
                         }}
-                        style={{ width: "100%", minWidth: WIDTH[cols[c]] ?? 120, border: "none", padding: "3px 6px", font: "inherit", fontSize: font.sm, outline: "none" }}
+                        style={{ position: "absolute", top: 0, right: -3, width: 7, height: "100%", cursor: "col-resize", zIndex: 2 }}
                       />
+                    </th>
+                  ))}
+                </tr>
+              );
+            }
+            ri += 1;
+            const r = ri;
+            const row = x;
+            return (
+              <tr key={li}>
+                <td
+                  onMouseDown={() => {
+                    setAnchor({ r, c: 0 });
+                    setFocus({ r, c: cols.length - 1 });
+                    box.current?.focus();
+                  }}
+                  style={{ background: colors.cardBg, border: "1px solid #b7b7b7", fontSize: font.sm, color: colors.muted, textAlign: "center", cursor: "e-resize" }}
+                >
+                  {r + 1}
+                </td>
+                {row.values.map((v, c) => {
+                  if (edit && edit.r === r && edit.c === c) {
+                    return (
+                      <td key={c} style={{ ...cellStyle(r, c, row), padding: 0, overflow: "visible", position: "relative" }}>
+                        <input
+                          autoFocus
+                          value={edit.text}
+                          onChange={(e) => setEdit({ ...edit, text: e.target.value })}
+                          onBlur={() => void commit()}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void commit({ r: r + 1, c });
+                            } else if (e.key === "Tab") {
+                              e.preventDefault();
+                              void commit({ r, c: c + (e.shiftKey ? -1 : 1) });
+                            } else if (e.key === "Escape") {
+                              setEdit(null);
+                              box.current?.focus();
+                            }
+                          }}
+                          // 칸보다 글자가 길면 입력 칸을 넓혀 전체가 보이게(12/07)
+                          style={{
+                            position: "absolute",
+                            left: 0,
+                            top: 0,
+                            height: "100%",
+                            width: Math.min(Math.max(widths.get(cols[c]), (edit.text.length + 3) * 8), 900),
+                            zIndex: 5,
+                            border: `2px solid ${colors.primary}`,
+                            background: colors.bg,
+                            padding: "3px 6px",
+                            font: "inherit",
+                            fontSize: font.sm,
+                            outline: "none",
+                            boxShadow: "0 2px 8px rgba(0,0,0,.15)",
+                          }}
+                        />
+                      </td>
+                    );
+                  }
+                  return (
+                    <td
+                      key={c}
+                      title={v}
+                      onMouseDown={(e) => {
+                        move({ r, c }, e.shiftKey);
+                        setDrag(true);
+                        box.current?.focus();
+                      }}
+                      onMouseEnter={() => drag && setFocus({ r, c })}
+                      onClick={(e) => {
+                        // 한 번 누르면 바로 고치기(12/07 HS 요청). 끌어서 여러 칸을 골랐거나 Shift면 고르기만
+                        if (!e.shiftKey && canEdit(c) && anchor.r === r && anchor.c === c && focus.r === r && focus.c === c) startEdit({ r, c });
+                      }}
+                      style={cellStyle(r, c, row)}
+                    >
+                      {v}
                     </td>
                   );
-                }
-                return (
-                  <td
-                    key={c}
-                    title={v}
-                    onMouseDown={(e) => {
-                      move({ r, c }, e.shiftKey);
-                      setDrag(true);
-                      box.current?.focus();
-                    }}
-                    onMouseEnter={() => drag && setFocus({ r, c })}
-                    onDoubleClick={() => startEdit({ r, c })}
-                    style={cellStyle(r, c, row)}
-                  >
-                    {st ? (
-                      <span style={{ background: st.bg, color: st.fg, borderRadius: 8, padding: "0 6px", fontWeight: 700 }}>{v}</span>
-                    ) : (
-                      v
-                    )}
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
+                })}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

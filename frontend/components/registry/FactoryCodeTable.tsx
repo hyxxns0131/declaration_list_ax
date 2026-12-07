@@ -1,11 +1,13 @@
 "use client";
 // 해외제조업소 코드 표 (DESIGN 6장, A2-5): 코드·업소명·만료일·상태. 담당: LSY(12/04부터)
-// 12/07(HS 요청): 표는 코드·상태만, [자세히 보기]를 누르면 업소명·만료일(입력·찾기)·출처를 펼친다.
+// 12/07(HS 요청): 표는 코드·상태만, [자세히 보기]를 누르면 업소명·만료일(입력·찾기)·출처를 팝업으로 띄운다. 위에 숫자 한 줄(전체·유효·만료).
 // 12/04: 등록일은 안 씀 — 만료일만(사이트 값). 못 찾으면 만료일 직접 입력 또는 업소명으로 사이트 찾기 → 고르기.
 import { Fragment, useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Badge, type Tone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
 import { ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { fmtDate } from "@/lib/format";
@@ -80,6 +82,20 @@ export function FactoryCodeTable({
     <section style={{ marginTop: space.lg }}>
       <strong>{F.title}</strong>
       <p style={{ color: colors.muted, fontSize: font.sm, margin: `${space.xs}px 0` }}>{F.note}</p>
+      {/* 숫자는 한 줄로 작게(12/07 HS 요청, 정밀검사 실적과 같게) */}
+      {rows && (
+        <div style={{ display: "flex", gap: space.md, alignItems: "baseline", flexWrap: "wrap", fontSize: font.sm, color: colors.muted, margin: `0 0 ${space.sm}px` }}>
+          {[
+            { label: REGISTRY.factoryStats.all, value: rows.length, color: colors.primary },
+            { label: REGISTRY.stats.valid, value: rows.filter((f) => f.status === "유효").length, color: colors.ok },
+            { label: REGISTRY.stats.expired, value: rows.filter((f) => f.status === "만료").length, color: colors.expired },
+          ].map((x) => (
+            <span key={x.label}>
+              {x.label} <b style={{ fontSize: font.md, color: x.color }}>{x.value}</b>
+            </span>
+          ))}
+        </div>
+      )}
       {msg && <Notice>{msg}</Notice>}
       {error !== null && <ErrorLine error={error} onRetry={load} />}
       {rows === null && error === null && <Skeleton lines={3} />}
@@ -107,14 +123,16 @@ export function FactoryCodeTable({
                       </Badge>
                     </td>
                     <td style={{ ...td, textAlign: "right" }}>
-                      <Button small variant="ghost" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : f.code)}>
-                        {isOpen ? `${REGISTRY.detailClose} ▲` : `${REGISTRY.detailOpen} ▼`}
+                      <Button small variant="ghost" aria-haspopup="dialog" onClick={() => setOpen(f.code)}>
+                        {REGISTRY.detailOpen}
                       </Button>
                     </td>
                   </tr>
-                  {isOpen && (
-                    <tr>
-                      <td colSpan={3} style={{ ...td, background: colors.bgSubtle }}>
+                  {/* [자세히 보기]는 팝업(HS 요청 12/07: 아래로 펼치기 대신) */}
+                  {isOpen &&
+                    createPortal(
+                      <Modal title={`${F.cols.code} ${f.code}`} onClose={() => setOpen(null)}>
+                      <div>
                         <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: `${space.xs}px ${space.md}px`, margin: 0 }}>
                           <dt style={{ color: colors.muted, fontSize: font.sm }}>{F.cols.name}</dt>
                           <dd style={{ margin: 0 }}>{f.name || "-"}</dd>
@@ -176,9 +194,10 @@ export function FactoryCodeTable({
                           <dt style={{ color: colors.muted, fontSize: font.sm }}>{F.cols.source}</dt>
                           <dd style={{ margin: 0, color: colors.muted, fontSize: font.sm }}>{f.source}</dd>
                         </dl>
-                      </td>
-                    </tr>
-                  )}
+                      </div>
+                      </Modal>,
+                      document.body,
+                    )}
                 </Fragment>
               );
             })}

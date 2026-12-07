@@ -152,11 +152,19 @@ export const undoModelRecord = (shipperId: string, model: string, recordNo: stri
 
 // 실적 관리(엑셀처럼, HS 요청 12/07): 표·칸 저장·xlsx·구글 시트 반영. 칸 순서는 백엔드 records_sheet.COLUMNS 한 곳
 export type RecordTableRow = { record_no: string; status: string; values: string[] };
+/** 줄 모양(12/07, 회사 실적관리 시트와 같게): 업소 → ■ 재질 띠 → 머리글 → 실적(최신이 위) → 빈 줄 */
+export type RecordLine =
+  | { kind: "factory"; text: string }
+  | { kind: "material"; text: string; spec: string; color: string }
+  | { kind: "header"; values: string[] }
+  | ({ kind: "row" } & RecordTableRow)
+  | { kind: "blank" };
 export type RecordTableOut = {
   columns: string[];
   editable: Record<string, string>;
   list_columns: string[];
-  rows: RecordTableRow[];
+  lines: RecordLine[];
+  counts: { all: number; 유효: number; "만료 임박": number; 만료: number };
 };
 export const getRecordTable = (shipperId: string) =>
   api<RecordTableOut>(`/registry/records/table${qs({ shipper_id: shipperId })}`);

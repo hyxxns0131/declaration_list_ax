@@ -187,14 +187,20 @@ def records_xlsx(shipper_id: str) -> Response:
 
 @router.post("/records/cells")
 def records_cells(body: CellsIn) -> dict:
-    """표에서 고친 칸(붙여넣기 여러 칸 포함)을 한 번에 저장 → 검역이력 한 번 다시 판단."""
-    by_no: dict[str, dict] = {}
+    """표에서 고친 칸(붙여넣기 여러 칸 포함)을 한 번에 저장 → 검역이력 한 번 다시 판단.
+    같은 실적의 여러 칸(검체 재질·색상 등)은 앞 칸을 고친 값 위에 차례로 쌓는다."""
+    by_no: dict[str, list[CellIn]] = {}
     for c in body.cells:
-        by_no.setdefault(c.record_no, {}).update(records_sheet.to_change(c.column, c.value))
-    for no, changes in by_no.items():
+        by_no.setdefault(c.record_no, []).append(c)
+    for no, cells in by_no.items():
         got = store.get_record(no)
         if not got or got[1] != body.shipper_id:
             raise AppError("not_found", f"이 화주의 실적 {no}이(가) 없습니다.", 404)
+        work, changes = got[0], {}
+        for c in cells:
+            ch = records_sheet.to_change(c.column, c.value, work)
+            work = work.model_copy(update=ch)
+            changes.update(ch)
         records.update_record(no, changes)
     if by_no:
         fill_service.fill(body.shipper_id)

@@ -1,7 +1,8 @@
 "use client";
 // 실적 표 (DESIGN 6장): 만료 실적은 취소선 + 회색. 행 수정·승인일 조회·서류검사 내역 펼치기. 담당: YHS
-// 12/07(HS 요청): 표는 실적접수번호·상태만, [자세히 보기]를 누르면 제조업소·재질·날짜·성적서·서류검사 내역·수정 버튼을 펼친다.
+// 12/07(HS 요청): 표는 실적접수번호·상태만, [자세히 보기]를 누르면 제조업소·재질·날짜·성적서·서류검사 내역·수정 버튼을 팝업으로 띄운다.
 import { Fragment, type ReactNode, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Badge, type Tone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -149,14 +150,16 @@ export function RecordTable({ records, onChanged }: { records: PreciseRecord[]; 
                       <Badge tone={TONE[r.status]}>{r.status}</Badge>
                     </td>
                     <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                      <Button small variant="ghost" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : r.record_no)}>
-                        {isOpen ? `${REGISTRY.detailClose} ▲` : `${REGISTRY.detailOpen} ▼`}
+                      <Button small variant="ghost" aria-haspopup="dialog" onClick={() => setOpen(r.record_no)}>
+                        {REGISTRY.detailOpen}
                       </Button>
                     </td>
                   </tr>
-                  {isOpen && (
-                    <tr>
-                      <td colSpan={3} style={{ background: colors.bgSubtle, fontSize: font.sm }}>
+                  {/* [자세히 보기]는 팝업(HS 요청 12/07: 아래로 펼치기 대신) */}
+                  {isOpen &&
+                    createPortal(
+                      <Modal title={`${C.no} ${r.record_no}`} onClose={() => setOpen(null)}>
+                      <div style={{ fontSize: font.sm }}>
                         <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: `${space.xs}px ${space.md}px`, margin: 0 }}>
                           {item(C.factory, <>{r.factory_name} {r.factory_code && `(${r.factory_code})`}</>, true)}
                           {item(C.material, r.materials.join(", ") || "—", true)}
@@ -196,7 +199,13 @@ export function RecordTable({ records, onChanged }: { records: PreciseRecord[]; 
                           {r.memo && item(REGISTRY.memo, <span style={{ color: colors.needCheck }}>{r.memo}</span>)}
                         </dl>
                         <div style={{ marginTop: space.sm, display: "flex", gap: space.xs }}>
-                          <Button small onClick={() => setEdit(r)}>
+                          <Button
+                            small
+                            onClick={() => {
+                              setOpen(null);
+                              setEdit(r);
+                            }}
+                          >
                             {REGISTRY.edit}
                           </Button>
                           {!r.approved_on && (
@@ -205,9 +214,10 @@ export function RecordTable({ records, onChanged }: { records: PreciseRecord[]; 
                             </Button>
                           )}
                         </div>
-                      </td>
-                    </tr>
-                  )}
+                      </div>
+                      </Modal>,
+                      document.body,
+                    )}
                 </Fragment>
               );
             })}
