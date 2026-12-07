@@ -485,16 +485,23 @@ def confirm(row_id: str, on: bool) -> HistoryRow:
 def _model_docs_hint(row: HistoryRow) -> dict | None:
     """재질이 비어 '자료 추가 필요'인 새 모델: 드라이브 모델 폴더(현품사진 및 한글표시 사항/<모델>)에 무엇이 있는지
     (경로·파일 이름만). '필요한 것' 상자에서 어디 자료를 2번 탭에 올리면 되는지 알려 준다(HS 요청 12/01).
-    드라이브를 못 읽으면 None — 판단에는 쓰지 않는다. LSY a3_judge.model_docs 공개 함수를 읽기만 한다."""
-    from app.core.schema.history import C_MATERIAL
+    드라이브를 못 읽으면 None — 판단에는 쓰지 않는다. LSY a3_judge.model_docs 공개 함수를 읽기만 한다.
+    실적접수번호도 넘긴다: 실적번호 폴더를 쓰는 화주(자료 폴더 검색 기준 = 실적번호, JUJ 12/07)도 힌트가 나오게."""
+    from app.core.schema.history import C_MATERIAL, C_RECORD
 
     cell = row.cells.get(C_MATERIAL)
-    if not row.model or not cell or cell.flag != "need_input" or cell.final_value is not None:
+    record = row.text(C_RECORD)
+    if (
+        not (row.model or record)
+        or not cell
+        or cell.flag != "need_input"
+        or cell.final_value is not None
+    ):
         return None
     try:
         from app.a3_judge.model_docs.service import find_model_docs
 
-        got = find_model_docs(row.shipper_id, row.model)
+        got = find_model_docs(row.shipper_id, row.model, record)
     except Exception:  # noqa: BLE001 — 드라이브 미연결·오류여도 패널은 떠야 한다
         return None
     if not got.get("ok"):

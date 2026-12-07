@@ -17,6 +17,7 @@ GET  /settings/shippers/{id}/unconfirmed       저장 전 경고: 확정(확인�
 GET  /settings/shippers/{id}/rule-versions/{vid|current|held/{key}}/history.xlsx  검역이력 엑셀(파일 이름 = 버전 이름, 12/05)
 POST /settings/shippers/{id}/rule-versions/{vid}/valid-to  마지막 날 수정 줄 추가(지우기·고치기 없음, HS 결정 12/04)
 GET  /settings/shippers/{id}/drive-folder 드라이브 접수 폴더 자동 연결·안의 항목(가명·가린 이름만, ID 없음, 조회만) — 12/02
+POST /settings/shippers/{id}/folder-search-check  자료 폴더 검색 기준 [검색 확인]: 저장된 기준의 실제 폴더 1개로 실제 검색(읽기만) — 12/07
 """
 
 from datetime import date
@@ -29,6 +30,7 @@ from pydantic import Field as PField
 from app.a4_settings.drive_folders import service as drive_folders
 from app.a4_settings.dry_run.service import dry_run
 from app.a4_settings.engine.service import get_rules
+from app.a4_settings.folder_search_check import service as folder_check
 from app.a4_settings.shippers import overrides, service
 from app.a4_settings.versions import service as versions
 
@@ -193,6 +195,13 @@ def rule_versions_one(shipper_id: str, version_id: int, request: Request) -> dic
 @router.get("/shippers/{shipper_id}/drive-folder")
 def drive_folder(shipper_id: str) -> dict:
     return drive_folders.auto_folder(shipper_id)
+
+
+@router.post("/shippers/{shipper_id}/folder-search-check")
+def folder_search_check(shipper_id: str) -> dict:
+    """저장된 '자료 폴더 검색 기준'으로 실제 드라이브 검색을 한 번 확인(읽기만, 폴더 1개). 화면 성공 문구는 이 결과로만."""
+    service.get_shipper(shipper_id)  # 없는 화주면 404
+    return folder_check.check(shipper_id)
 
 
 @router.post("/shippers/{shipper_id}/dry-run")

@@ -4,7 +4,10 @@
 - 화주 폴더 이름: '{화주ID}기업'(기존 도구 가명 규칙, 예 A기업)을 먼저, 없으면 '{화주ID}'.
   화주 설정에 드라이브 폴더 이름 칸이 생기면 그 값을 먼저 쓴다(JUJ·KHS 요청 예정).
 - 모델 폴더: 모델 코드가 정확히 같아야 한다(대소문자만 무시, RULES 11-2).
-- 모델 폴더가 없으면 **실적번호 폴더**(12/02 B사: 폴더 이름 = 실적접수번호 12자리)를 찾는다. 같은 폴더 안 파일 이름은
+- 찾는 순서는 화주 설정 '자료 폴더 검색 기준'(JUJ a4_settings.engine.folder_search_basis, 12/07 연결)을 따른다.
+  'model' 또는 설정 없음(None) = 모델번호 폴더 → 실적번호 폴더(예전 순서 그대로), 'record' = 실적번호 폴더 → 모델번호 폴더.
+  먼저 찾은 폴더 하나만 쓴다(두 기준의 자료를 섞지 않음). 검색 범위는 그 화주 폴더 안뿐이다.
+- **실적번호 폴더**(12/02 B사: 폴더 이름 = 실적접수번호 12자리)는 자료 폴더 안, 없으면 화주 폴더 바로 아래에서 찾는다. 같은 폴더 안 파일 이름은
   제각각이라(제품명·정밀(2).jpg, BOWL 4 SET.pdf 등) 이름으로 확정하지 않고, 영문 제품명과 낱말이 많이 겹치는
   순서로 보여 준다. 담당자가 '이 모델 자료'로 고르면 기억한다(photo_memory, PC 안, 파일 id만). 빈 폴더도 있다.
 - 폴더를 새로 만들지 않는다(core drive.folder_path는 만들기 때문에 쓰지 않는다). 쓰기·이동·삭제 없음.
@@ -96,9 +99,20 @@ def name_score(file_name: str, name_en: str) -> int:
     return len(_words(re.sub(r"\.[A-Za-z0-9]+$", "", file_name)) & _words(name_en))
 
 
+def search_order(shipper_id: str) -> tuple[str, str]:
+    """화주 설정 '자료 폴더 검색 기준'으로 찾는 순서. 'record'면 실적번호 먼저, 그 밖('model'·None·읽기 실패)은 예전 순서."""
+    try:
+        from app.a4_settings.engine.service import folder_search_basis
+
+        basis = folder_search_basis(shipper_id)
+    except Exception:  # noqa: BLE001 — 설정을 못 읽어도 자료 찾기는 예전 순서로 계속
+        basis = None
+    return ("record", "model") if basis == "record" else ("model", "record")
+
+
 def find_model_docs(shipper_id: str, model: str, record_no: str = "", name_en: str = "") -> dict:
     """{ok, reason, path, basis, files:[{id,name,kind,score,chosen}]}. 연결·폴더가 없으면 ok=False + 이유(판단은 계속).
-    basis: 'model'(모델명 폴더) | 'record'(실적번호 폴더, B사)."""
+    basis: 실제로 찾은 폴더 기준 'model'(모델명 폴더) | 'record'(실적번호 폴더). 순서는 search_order(화주 설정)."""
     out: dict = {"ok": False, "reason": "", "path": "", "basis": "model", "files": []}
     rec = record_key(record_no)
     if not model and not rec:
@@ -123,36 +137,45 @@ def find_model_docs(shipper_id: str, model: str, record_no: str = "", name_en: s
             out["reason"] = f"'{shipper['name']}/{MODEL_DOCS_DIR}' 폴더 없음"
             return out
         kids = drive.list_children(docs["id"], h)
-        hit = next(
-            (
-                k
-                for k in kids
-                if model
-                and k.get("mimeType") == drive.FOLDER_MIME
-                and same_model(str(k.get("name", "")), model)
-            ),
-            None,
-        )
         base = f"{shipper['name']}/{MODEL_DOCS_DIR}"
-        if not hit and rec:
-            # B사: 실적번호 폴더(자료 폴더 안, 없으면 화주 폴더 바로 아래)
-            def _rec_folder(items: list[dict]) -> dict | None:
-                return next(
-                    (
-                        k
-                        for k in items
-                        if k.get("mimeType") == drive.FOLDER_MIME
-                        and record_key(str(k.get("name", ""))) == rec
-                    ),
-                    None,
-                )
 
-            hit = _rec_folder(kids)
-            where = base
-            if not hit:  # 자료 폴더 안에 없을 때만 화주 폴더를 한 번 더 읽는다(API 호출 줄이기)
-                hit, where = _rec_folder(drive.list_children(shipper["id"], h)), shipper["name"]
+        def _model_folder() -> dict | None:
+            if not model:
+                return None
+            return next(
+                (
+                    k
+                    for k in kids
+                    if k.get("mimeType") == drive.FOLDER_MIME
+                    and same_model(str(k.get("name", "")), model)
+                ),
+                None,
+            )
+
+        def _rec_folder(items: list[dict]) -> dict | None:
+            return next(
+                (
+                    k
+                    for k in items
+                    if k.get("mimeType") == drive.FOLDER_MIME
+                    and record_key(str(k.get("name", ""))) == rec
+                ),
+                None,
+            )
+
+        hit = None
+        for basis in search_order(shipper_id):
+            if basis == "model":
+                hit = _model_folder()
+                where = base
+            elif rec:
+                # 실적번호 폴더(자료 폴더 안, 없으면 화주 폴더 바로 아래 — 다른 화주 폴더는 보지 않는다)
+                hit, where = _rec_folder(kids), base
+                if not hit:  # 자료 폴더 안에 없을 때만 화주 폴더를 한 번 더 읽는다(API 호출 줄이기)
+                    hit, where = _rec_folder(drive.list_children(shipper["id"], h)), shipper["name"]
             if hit:
-                base, out["basis"] = where, "record"
+                base, out["basis"] = where, basis
+                break
         out["path"] = f"{base}/{hit['name'] if hit else (model or rec)}"
         if not hit:
             out["reason"] = "이 모델의 자료 폴더 없음" + (
