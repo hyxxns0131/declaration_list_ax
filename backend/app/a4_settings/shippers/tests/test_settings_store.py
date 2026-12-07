@@ -130,7 +130,7 @@ def test_partial_save_keeps_previous_and_revert_removes(env):
 
 
 # 5
-def test_get_rules_reflects_saved_and_maker_locked(env):
+def test_get_rules_reflects_saved_values(env):
     service.save_shipper("A", {"group_by_color": True}, env)
     assert get_rules("A", env).group_by_color is True
     store = overrides.load()  # 저장 파일을 손으로 고친 경우
@@ -139,7 +139,7 @@ def test_get_rules_reflects_saved_and_maker_locked(env):
     )
     overrides.save(store)
     r = get_rules("A", env)
-    assert r.group_by_maker is True  # 끌 수 없다(RULES 11-6)
+    assert r.group_by_maker is False  # 12/07부터 끌 수 있다(저장 값 그대로)
     assert r.shipper_id == "A" and r.display_name == A_FILE["display_name"]
     assert getattr(r, "mask_names", None) == []
     with pytest.raises(AppError):

@@ -38,6 +38,10 @@ export const SETTINGS = {
   // 저장만 되고 실제 동작에는 아직 연결되지 않은 칸(연결 전에는 '적용됨'으로 보이지 않게)
   notLinkedLabel: "연결 전:",
   notLinked: {
+    group_by_vessel:
+      "해제 반영은 연결 전입니다(판단 담당이 신고 묶음 코드에서 이 값을 읽도록 연결해야 함). 지금 묶음은 해제해도 같은 모선끼리만 묶습니다.",
+    group_by_maker:
+      "해제 반영은 연결 전입니다(판단 담당이 신고 묶음 코드에서 이 값을 읽도록 연결해야 함). 지금 묶음은 해제해도 같은 제조업소끼리만 묶습니다.",
     history_diff_column:
       "표 반영은 연결 전입니다. 저장만 되고 아직 검역이력·판단 수정 표에는 쓰이지 않습니다. 지금 표는 이 값과 관계없이 기존 방식(자료 폴더 검색 기준이 모델번호면 한글 제품명(모델넘버), 실적번호면 영문 제품명)으로 보입니다(LSY 연결 작업 후 적용).",
   } as Record<string, string>,
@@ -60,8 +64,8 @@ export const SETTINGS = {
     color_check:
       "시험성적서 검체 색과 현품 색이 다르면 그 실적을 쓰지 않습니다.",
     material_source_order: "재질 근거를 찾는 순서가 바뀝니다.",
-    group_by_maker:
-      "법·공통 규칙(RULES 11-6: 같은 모선·같은 제조업소만 한 신고)이라 항상 켜져 있고 끌 수 없습니다.",
+    group_by_vessel: "모선이 다른 행은 다른 신고건으로 나뉩니다. 끄면 모선이 달라도 함께 묶일 수 있습니다.",
+    group_by_maker: "해외제조업소가 다른 행은 다른 신고건으로 나뉩니다. 끄면 제조업소가 달라도 함께 묶일 수 있습니다.",
     group_by_material: "재질이 다른 행은 다른 신고건으로 나뉩니다.",
     group_by_color:
       "색상이 다른 행은 다른 신고건으로 나뉩니다(어느 색을 볼지는 '색상 기준').",
@@ -107,7 +111,7 @@ export const SETTINGS = {
     other: (reason: string) => `규칙 버전 기록: ${reason}`,
   },
   leaveConfirm: "저장하지 않은 변경이 있습니다. 화면을 떠날까요?",
-  fixed: "공통 규칙(끌 수 없음)",
+  fixed: "고정",
   exception: "화주 요청 예외",
   proposal: "(제안)",
   advanced: "고급 설정",
@@ -136,6 +140,26 @@ export const SETTINGS = {
     add: "＋ 화주 추가",
   },
   // 화주를 고르면 자기 가명 폴더(예: A기업)를 자동으로 찾아 연결·표시(12/02). 고르기·연결 버튼 없음, 폴더 ID는 서버에만
+  // 화주 메모·특이사항(서술형 참고 메모, 12/07). 설정 키 shipper_notes 하나만 쓴다
+  notes: {
+    title: "화주 메모·특이사항",
+    reference: "참고용 · 규칙 설정과 별개",
+    edit: "메모 수정",
+    done: "수정 마침",
+    empty: "적어 둔 메모가 없습니다. [메모 수정]을 눌러 이 화주의 특이사항을 적어 주세요.",
+    placeholder:
+      "이 화주의 업무 특이사항을 자유롭게 여러 줄로 적어 주세요.\n예)\n- 화주 특징: …\n- 부분품: …\n- 공장 코드: …\n\n실제 화주명은 적지 마세요.",
+    hint: "화주마다 따로 저장되는 참고용 메모입니다. 규칙이 아니라서 판단 결과를 바꾸지 않고, 메모만 고쳐도 새 규칙 버전이 생기지 않습니다. 위 [저장]을 눌러야 저장됩니다.",
+    max: 4000,
+    count: (n: number) => `${n.toLocaleString()} / 4,000자`,
+    summary: (v: unknown) => {
+      const t = typeof v === "string" ? v.trim() : "";
+      if (!t) return "(비어 있음)";
+      const lines = t.split("\n").length;
+      const one = t.replace(/\s+/g, " ");
+      return `${one.length > 40 ? `${one.slice(0, 40)}…` : one} (${lines}줄, ${t.length}자)`;
+    },
+  },
   // 자료 폴더 검색 기준 [검색 확인](12/07): 성공 문구는 실제 검색 응답(ok)일 때만
   folderCheck: {
     button: "검색 확인",
@@ -181,8 +205,20 @@ export const SETTINGS = {
     } as Record<string, string>,
     errorDefault: "접수 폴더를 불러오지 못했습니다.",
   },
-  sameVessel: "동일 모선 필수",
-  sameVesselNote: "공통 규칙이라 끌 수 없습니다(같은 모선만 한 신고).",
+  // 신고 묶음 중요 조건을 끌 때 확인 팝업(12/07)
+  confirmOff: {
+    title: "정말 해제하시겠습니까?",
+    item: "해제할 항목",
+    impact: {
+      group_by_vessel: "모선이 다른 품목도 다른 묶음 조건이 같으면 함께 묶일 수 있습니다.",
+      group_by_maker: "제조업소가 다른 품목도 다른 묶음 조건이 같으면 함께 묶일 수 있습니다.",
+      group_by_material: "재질이 다른 품목도 다른 묶음 조건이 같으면 함께 묶일 수 있습니다.",
+      group_by_color: "색상이 다른 품목도 다른 묶음 조건이 같으면 함께 묶일 수 있습니다.",
+    } as Record<string, string>,
+    note: "[해제]를 눌러도 바로 저장되지 않습니다. 위 [저장]을 눌러 저장 확인 팝업에서 적용해야 반영됩니다.",
+    cancel: "취소",
+    ok: "해제",
+  },
   // 재질 판단 근거 순서: 누른 순서대로 ①②③ (A3 resolve.py: 고른 자료만 그 순서로, 비우면 기본 순서)
   orderHint:
     "자료를 누른 순서대로 번호가 붙어요. 다시 누르면 빠지고 번호가 다시 매겨져요.",
@@ -254,6 +290,8 @@ export const SETTINGS = {
   // 저장 확인 팝업(회의 결정 12/05): 변경 내용 확인 → 확인하면 즉시 적용, 버전 날짜는 자동 기록
   confirm: {
     title: "변경한 규칙을 적용할까요?",
+    notesTitle: "화주 메모·특이사항을 저장할까요?",
+    notesApplyNote: "메모만 저장합니다. 규칙은 바뀌지 않아 새 규칙 버전이 만들어지지 않습니다.",
     shipper: "선택한 화주",
     colItem: "변경 항목",
     colBefore: "이전",

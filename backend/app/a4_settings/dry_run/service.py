@@ -84,7 +84,7 @@ def changed_rules(before: ShipperSettings, after: ShipperSettings) -> list[dict]
 
 def dry_run(shipper_id: str, new_values: dict, bl_no: str | None = None) -> dict:
     before = get_rules(shipper_id)
-    data = {k: v for k, v in new_values.items() if k != "group_by_maker"}
+    data = dict(new_values)  # 신고 묶음 조건도 그대로 미리 보기(12/07부터 끌 수 있음)
     data["shipper_id"] = shipper_id
     after = validate({**before.model_dump(), **data})
     docs, source = pick_docs(shipper_id, bl_no)

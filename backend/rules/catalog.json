@@ -68,8 +68,10 @@
       "id": "grouping",
       "label": "신고 묶음",
       "rules": [
-        {"key": "group_by_maker", "type": "bool", "label": "제조사가 같아야 같은 신고", "fixed": true,
-         "description": "공통 규칙이라 끌 수 없습니다(같은 모선·같은 제조업소)."},
+        {"key": "group_by_vessel", "type": "bool", "label": "모선이 같아야 같은 신고",
+         "description": "모선(화물관리번호 앞 11자리)이 다르면 신고건을 나눕니다. 끄면 모선이 달라도 다른 묶음 조건이 같으면 함께 묶입니다."},
+        {"key": "group_by_maker", "type": "bool", "label": "제조사가 같아야 같은 신고",
+         "description": "해외제조업소가 다르면 신고건을 나눕니다. 끄면 제조업소가 달라도 다른 묶음 조건이 같으면 함께 묶입니다."},
         {"key": "group_by_material", "type": "bool", "label": "재질이 같아야 같은 신고", "proposal": true,
          "description": "재질이 다른 제품은 다른 신고건으로 나눕니다."},
         {"key": "group_by_color", "type": "bool", "label": "색상이 같아야 같은 신고",
@@ -95,7 +97,8 @@
       ]
     }
   ],
-  "meta_keys": ["shipper_id", "display_name", "mask_names", "exceptions"],
+  "_notes_comment": "shipper_notes = 화주별 특이사항(서술형 메모, 12/07). 규칙이 아니라 메모라 실적·판단 로직은 읽지 않고, 규칙 버전·규칙 기간에도 넣지 않는다(versions EXCLUDED_KEYS). 화면 맨 위에 보인다. 실제 화주명은 쓰지 않는다(AGENTS 0-3).",
+  "meta_keys": ["shipper_id", "display_name", "mask_names", "exceptions", "shipper_notes"],
   "_combos_comment": "화면 표시 전용 묶음(DESIGN 7장 '실적 구분 기준'). 새 설정 키가 아니며 저장 값은 keys의 기존 규칙 그대로. 키 정의·검사는 groups에 있는 그대로 쓴다. '규격'의 업무 뜻은 PM 확인 전 — 지금은 same_record_same_spec 그대로만 뜻한다(docs/notes/JUJ/record-basis-pm-questions.md)",
   "combos": [
     {"id": "record_basis", "label": "실적 구분 기준", "group": "intake",

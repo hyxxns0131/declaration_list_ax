@@ -2,7 +2,7 @@
 
 - 규칙 목록·설명: rules/catalog.json. 기본값: rules/default.json + rules/shippers/<id>.json(기본 화주 A·B, 읽기만).
   화면 저장 값: DATA_DIR/shipper_settings.json(overrides.py, 기본과 다른 키만). 저장소 rules 파일에는 쓰지 않는다(팀 협의 11/30).
-- 저장 전 검증: 모르는 키는 거절. group_by_maker는 끌 수 없다. 화주 id는 영문·숫자만(가명).
+- 저장 전 검증: 모르는 키는 거절. 신고 묶음 조건은 모두 끌 수 있다(12/07). 화주 id는 영문·숫자만(가명).
 - 공통(기본)과 다르게 켠 '예외' 스위치는 exceptions[]에 키·이유·근거·시작 시점을 남긴다(RULES 11-12).
 - 새 화주 = 통관고유부호 + 화주 별칭만 받는다. 내부 id(S0003…)는 자동 생성, 규칙은 default.json 그대로(A4-1 개편 11/26).
   통관고유부호는 DATA_DIR/shipper_registry.json에만 저장하고 규칙 파일·파일명·로그·audit·오류 문구에 쓰지 않는다.
@@ -122,6 +122,11 @@ def get_shipper(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
     return {"settings": merged, "differs_from_default": diff, "default": base}
 
 
+# 화주별 특이사항(서술형 메모, 12/07): 규칙이 아니라 메모. catalog meta_keys에 있고 규칙 버전에서 뺀다(versions EXCLUDED_KEYS)
+NOTES_KEY = "shipper_notes"
+NOTES_MAX = 4000
+
+
 def validate(data: dict, rules_dir: Path = RULES_DIR) -> ShipperSettings:
     cat = catalog(rules_dir)
     unknown = set(data) - known_keys(cat)
@@ -155,14 +160,14 @@ def validate(data: dict, rules_dir: Path = RULES_DIR) -> ShipperSettings:
             bad = [v for v in vals if v not in allowed]
             if bad:
                 raise AppError("invalid_input", f"{r['label']}: 고를 수 없는 값 {bad}")
-    if data.get("group_by_maker") is False:
-        raise AppError("invalid_input", "제조사가 같아야 같은 신고는 공통 규칙이라 끌 수 없습니다.")
+    notes = data.get(NOTES_KEY)
+    if NOTES_KEY in data and (not isinstance(notes, str) or len(notes) > NOTES_MAX):
+        raise AppError("invalid_input", f"화주별 특이사항: {NOTES_MAX}자 이내 글자로 적어 주세요.")
     for ex in data.get("exceptions", []) or []:
         if not isinstance(ex, dict) or not ex.get("key") or not ex.get("reason"):
             raise AppError("invalid_input", "예외에는 키와 이유가 있어야 합니다(RULES 11-12).")
     try:
         merged = {**default(rules_dir), **data}
-        merged["group_by_maker"] = True
         return ShipperSettings.model_validate(merged)
     except ValidationError:
         raise AppError("invalid_input", "설정 값을 확인해 주세요.") from None
@@ -203,7 +208,7 @@ def save_shipper_tracked(shipper_id: str, data: dict, rules_dir: Path = RULES_DI
     _path(shipper_id, rules_dir)  # id 형식 검사(기존과 같은 invalid_input)
     if not exists(shipper_id, rules_dir):
         raise AppError("not_found", f"화주 {shipper_id} 설정이 없습니다.", 404)
-    data = {k: v for k, v in data.items() if k != "group_by_maker"}
+    data = dict(data)
     data["shipper_id"] = shipper_id
     validate(data, rules_dir)
     _exceptions_check(data, rules_dir)

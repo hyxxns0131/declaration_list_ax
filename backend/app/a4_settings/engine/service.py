@@ -21,9 +21,10 @@ if TYPE_CHECKING:
 
 RULES_DIR = REPO_ROOT / "backend" / "rules"
 
-# 화면 저장 값(values)으로 덮어쓰지 않는 키: id·이름은 저장소/등록 정보, group_by_maker는 끌 수 없음(RULES 11-6),
-# mask_names는 DATA_DIR/mask_names.json만 쓴다(core/masking.py)
-NOT_OVERRIDABLE = frozenset({"shipper_id", "display_name", "group_by_maker", "mask_names"})
+# 화면 저장 값(values)으로 덮어쓰지 않는 키: id·이름은 저장소/등록 정보,
+# mask_names는 DATA_DIR/mask_names.json만 쓴다(core/masking.py).
+# 신고 묶음 조건(group_by_vessel·group_by_maker 포함)은 모두 끌 수 있다(HS 요청 12/07 — 이전 '끌 수 없음'을 대체)
+NOT_OVERRIDABLE = frozenset({"shipper_id", "display_name", "mask_names"})
 
 
 def _load(path: Path) -> dict:
@@ -56,11 +57,10 @@ def saved_values(shipper_id: str) -> dict:
 
 
 def merge_rules(default: dict, shipper: dict, shipper_id: str) -> ShipperSettings:
-    """순수 함수: 기본값 + 화주 값 → ShipperSettings. group_by_maker는 끌 수 없다(RULES 11-6)."""
+    """순수 함수: 기본값 + 화주 값 → ShipperSettings. 신고 묶음 조건도 화주 값 그대로(12/07부터 끌 수 있음)."""
     data = {**default, **shipper}
     data["shipper_id"] = shipper.get("shipper_id", shipper_id)
     data["display_name"] = shipper.get("display_name", shipper_id)
-    data["group_by_maker"] = True
     return ShipperSettings.model_validate(data)
 
 

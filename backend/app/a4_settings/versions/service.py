@@ -29,7 +29,8 @@ from app.core.storage import rule_versions
 log = logging.getLogger(__name__)
 
 # 기록하지 않는 키: 실제 화주명 목록(AGENTS 0-3), 화주 이름·내부 id(화주는 가명 칸으로만, 규칙이 아님)
-EXCLUDED_KEYS = frozenset({"mask_names", "display_name", "shipper_id"})
+# shipper_notes: 화주별 특이사항 메모(규칙 아님) — 메모만 고쳐도 새 버전·새 규칙 기간이 생기지 않게(12/07)
+EXCLUDED_KEYS = frozenset({"mask_names", "display_name", "shipper_id", "shipper_notes"})
 _CORE_SHIPPER = re.compile(r"^[A-Z]$")  # core pseudonym()이 받는 화주 id(A~Z 한 글자)
 _ALIAS_NAME = re.compile(
     r"^[A-Z]{1,3}사$"

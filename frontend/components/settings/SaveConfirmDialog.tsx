@@ -32,12 +32,15 @@ export function SaveConfirmDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  // 화주별 특이사항(메모)만 바꿨으면 규칙 적용·버전 기록 문구 대신 메모 저장 문구(12/07)
+  const notesOnly = rows.length > 0 && rows.every((r) => r.key === "shipper_notes");
+  const title = notesOnly ? C.notesTitle : C.title;
   const close = () => {
     if (!saving) onCancel(); // 적용 중에는 닫지 않는다(결과를 기다림)
   };
   return (
     <Modal
-      title={C.title}
+      title={title}
       onClose={close}
       width={620}
       footer={
@@ -57,7 +60,7 @@ export function SaveConfirmDialog({
       {rows.length === 0 ? (
         <p style={{ color: colors.muted }}>{C.noRuleChange}</p>
       ) : (
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: font.md }} aria-label={C.title}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: font.md }} aria-label={title}>
           <thead>
             <tr style={{ background: colors.bgSubtle }}>
               <th style={cell}>{C.colItem}</th>
@@ -76,12 +79,12 @@ export function SaveConfirmDialog({
           </tbody>
         </table>
       )}
-      {unconfirmed && (
+      {unconfirmed && !notesOnly && (
         <p role="note" style={{ margin: `${space.md}px 0 0`, color: colors.needCheck, fontSize: font.sm }}>
           ⚠ {unconfirmed === "unknown" ? C.unconfirmedUnknown : C.unconfirmed(unconfirmed.count, unconfirmed.total)}
         </p>
       )}
-      <p style={{ margin: `${space.md}px 0 0`, fontSize: font.sm }}>{C.applyNote}</p>
+      <p style={{ margin: `${space.md}px 0 0`, fontSize: font.sm }}>{notesOnly ? C.notesApplyNote : C.applyNote}</p>
       <p style={{ margin: `${space.xs}px 0 0`, fontSize: font.sm, color: colors.muted }}>{C.cancelNote}</p>
       {error !== null && (
         <div style={{ marginTop: space.sm }}>

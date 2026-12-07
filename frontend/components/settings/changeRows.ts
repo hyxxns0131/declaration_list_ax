@@ -95,6 +95,15 @@ export function changeRows(catalog: Catalog, before: ShipperValues, after: Shipp
       out.push({ key: r.key, label: r.label, before: showValue(r, before[r.key]), after: showValue(r, after[r.key]) });
     }
   }
+  if ((before.shipper_notes ?? "") !== (after.shipper_notes ?? "")) {
+    // 화주별 특이사항(메모): 규칙이 아니라 버전 기록에는 들어가지 않지만 무엇을 저장하는지 팝업에 보인다
+    out.push({
+      key: "shipper_notes",
+      label: SETTINGS.notes.title,
+      before: SETTINGS.notes.summary(before.shipper_notes),
+      after: SETTINGS.notes.summary(after.shipper_notes),
+    });
+  }
   if (!same(before.exceptions, after.exceptions)) {
     out.push({
       key: "exceptions",

@@ -1,13 +1,15 @@
 "use client";
 // 규칙 묶음 4+1개(접수·행 구성·재질·실적·신고 묶음·제조사 코드) (DESIGN 7장). 이름·설명은 catalog에서. 담당: JUJ
 // 묶음마다 흰 카드 + 규칙 사이 구분선, 재질 근거 순서는 세로 행(UI 개편 11/26). 규칙 값·로직은 그대로.
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { DriveFolderAuto } from "@/components/settings/DriveFolderAuto";
 import { FolderSearchCheck } from "@/components/settings/FolderSearchCheck";
 import { PhotoSettings } from "@/components/settings/PhotoSettings";
+import { ShipperNotes } from "@/components/settings/ShipperNotes";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
 import { colors, font, radius, space } from "@/components/ui/tokens";
 import { SETTINGS } from "@/lib/text/settings";
 import type { Catalog, RuleDef, RuleValue, ShipperException, ShipperValues } from "@/lib/types/settings";
@@ -269,6 +271,7 @@ export function RuleGroups({
   defaults,
   onChange,
   unsaved = false,
+  savedCount = 0,
 }: {
   catalog: Catalog;
   values: ShipperValues;
@@ -276,13 +279,27 @@ export function RuleGroups({
   onChange: (key: string, value: RuleValue, exception?: ShipperException) => void;
   /** 저장하지 않은 변경이 있는지([검색 확인]은 저장 뒤에만) */
   unsaved?: boolean;
+  /** 저장이 성공할 때마다 늘어나는 수(메모 칸을 보기 상태로 되돌림) */
+  savedCount?: number;
 }) {
   const exceptions = (Array.isArray(values.exceptions) ? values.exceptions : []) as ShipperException[];
   const combos = (catalog as CatalogWithCombos).combos ?? [];
   const comboKeys = new Set(combos.flatMap((c) => c.keys));
   const allRules = catalog.groups.flatMap((g) => g.rules);
 
+  // 신고 묶음 중요 조건(모선·제조업소·재질·색상)을 끌 때는 먼저 묻는다(12/07). [해제]해도 편집 상태만 바뀌고
+  // 실제 저장은 기존 [저장] → 저장 확인 팝업으로 한다. 취소·X·Esc면 체크를 그대로 둔다.
+  const [askOff, setAskOff] = useState<RuleDef | null>(null);
+
   const change = (rule: RuleDef, v: RuleValue) => {
+    if (rule.type === "bool" && v === false && values[rule.key] !== false && SETTINGS.confirmOff.impact[rule.key]) {
+      setAskOff(rule);
+      return;
+    }
+    apply(rule, v);
+  };
+
+  const apply = (rule: RuleDef, v: RuleValue) => {
     const differs = JSON.stringify(v) !== JSON.stringify(defaults[rule.key]);
     if (rule.exception && differs && !exceptions.some((e) => e.key === rule.key)) {
       const reason = window.prompt(SETTINGS.reasonPrompt(rule.label), SETTINGS.reasonDefault);
@@ -296,6 +313,41 @@ export function RuleGroups({
   // 묶음마다 흰 카드, 규칙 사이 얇은 구분선 (UI 개편 11/26, 프로토타입 화면 구조)
   return (
     <div>
+      {/* 화주 메모·특이사항(서술형 참고 메모)은 맨 위. 화주마다 따로 저장되고 규칙 영역 순서·동작은 그대로(12/07).
+          key = 화주·저장 횟수: 화주를 바꾸거나 저장에 성공하면 보기 상태로 새로 그린다 */}
+      <ShipperNotes
+        key={`${String(values.shipper_id ?? "")}|${savedCount}`}
+        value={typeof values.shipper_notes === "string" ? values.shipper_notes : ""}
+        onChange={(text) => onChange("shipper_notes", text)}
+      />
+      {askOff && (
+        <Modal
+          title={SETTINGS.confirmOff.title}
+          onClose={() => setAskOff(null)}
+          width={460}
+          footer={
+            <>
+              <Button onClick={() => setAskOff(null)}>{SETTINGS.confirmOff.cancel}</Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  const r = askOff;
+                  setAskOff(null);
+                  apply(r, false);
+                }}
+              >
+                {SETTINGS.confirmOff.ok}
+              </Button>
+            </>
+          }
+        >
+          <p style={{ marginTop: 0 }}>
+            <span style={{ color: colors.muted }}>{SETTINGS.confirmOff.item}</span> <strong>{askOff.label}</strong>
+          </p>
+          <p style={{ margin: 0 }}>{SETTINGS.confirmOff.impact[askOff.key]}</p>
+          <p style={{ margin: `${space.sm}px 0 0`, fontSize: font.sm, color: colors.muted }}>{SETTINGS.confirmOff.note}</p>
+        </Modal>
+      )}
       {catalog.groups.map((g) => (
         <section
           key={g.id}
@@ -317,18 +369,6 @@ export function RuleGroups({
             // key = 화주: 화주를 바꾸면 새로 그려 그 화주의 폴더를 다시 불러온다
             <Row>
               <DriveFolderAuto key={String(values.shipper_id ?? "")} shipperId={String(values.shipper_id ?? "")} />
-            </Row>
-          )}
-
-          {g.id === "grouping" && (
-            // 표시 전용: 동일 모선은 공통 반드시 조건(RULES 11-6). 설정 키가 아니며 로직은 기존 그대로
-            <Row>
-              <label style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
-                <input type="checkbox" checked disabled readOnly />
-                <span>{SETTINGS.sameVessel}</span>
-                <Badge>{SETTINGS.fixed}</Badge>
-              </label>
-              <Note indent>{SETTINGS.sameVesselNote}</Note>
             </Row>
           )}
 
