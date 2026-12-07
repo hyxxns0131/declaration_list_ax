@@ -99,6 +99,35 @@ export interface DriveFolderAuto {
   names_hidden: boolean;
 }
 
+/** 자료 폴더 검색 기준 [검색 확인] 결과(백엔드 a4_settings/folder_search_check). ok=true일 때만 화면이 성공 문구를 보인다 */
+export interface FolderSearchCheck {
+  status:
+    | "ok"
+    | "basis_not_set"
+    | "drive_not_connected"
+    | "shipper_folder_missing"
+    | "docs_folder_missing"
+    | "no_sample_folder"
+    | "not_found"
+    | "mismatch"
+    | "drive_error";
+  ok: boolean;
+  basis: "model" | "record" | null;
+  sample_kind: "model" | "record" | null;
+  /** 확인에 쓴 폴더 이름(화주명만 가림). 화주명 목록이 없으면 null */
+  sample: string | null;
+  folder_found: boolean;
+  returned_basis: "model" | "record" | null;
+  file_count: number;
+  empty: boolean;
+}
+
+/** 저장된 기준의 실제 폴더 1개로 실제 드라이브 검색(읽기만). 버튼을 누를 때만 부른다 */
+export const checkFolderSearch = (id: string) =>
+  api<FolderSearchCheck>(`/settings/shippers/${encodeURIComponent(id)}/folder-search-check`, {
+    method: "POST",
+  });
+
 /** 화주를 고르면 부른다(조회만). 오류 코드: google_login_required·folder_not_configured(409) · google_error(502) · not_found(404) */
 export const getDriveFolder = (id: string) =>
   api<DriveFolderAuto>(

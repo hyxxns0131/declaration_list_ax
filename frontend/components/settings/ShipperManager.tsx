@@ -311,7 +311,7 @@ export function ShipperManager({
             {added && added === current && <Notice>{P.added(name)}</Notice>}
             {msg && <Notice>{msg}</Notice>}
             {(!catalog || !values) && error === null && <Skeleton lines={6} />}
-            {catalog && values && <RuleGroups catalog={catalog} values={values} defaults={defaults} onChange={change} />}
+            {catalog && values && <RuleGroups catalog={catalog} values={values} defaults={defaults} onChange={change} unsaved={dirty} />}
           </Card>
         </div>
       </div>

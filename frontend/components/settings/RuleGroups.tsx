@@ -4,6 +4,7 @@
 import type { ReactNode } from "react";
 
 import { DriveFolderAuto } from "@/components/settings/DriveFolderAuto";
+import { FolderSearchCheck } from "@/components/settings/FolderSearchCheck";
 import { PhotoSettings } from "@/components/settings/PhotoSettings";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -267,11 +268,14 @@ export function RuleGroups({
   values,
   defaults,
   onChange,
+  unsaved = false,
 }: {
   catalog: Catalog;
   values: ShipperValues;
   defaults: ShipperValues;
   onChange: (key: string, value: RuleValue, exception?: ShipperException) => void;
+  /** 저장하지 않은 변경이 있는지([검색 확인]은 저장 뒤에만) */
+  unsaved?: boolean;
 }) {
   const exceptions = (Array.isArray(values.exceptions) ? values.exceptions : []) as ShipperException[];
   const combos = (catalog as CatalogWithCombos).combos ?? [];
@@ -398,6 +402,14 @@ export function RuleGroups({
                   <Note indent={isBool} tone="effect">
                     {SETTINGS.effectLabel} {SETTINGS.effects[r.key]}
                   </Note>
+                )}
+                {r.key === "folder_search_basis" && (
+                  // [검색 확인]: 저장된 기준으로 실제 드라이브 검색(12/07). key = 화주·고른 값 → 바뀌면 이전 알림 초기화
+                  <FolderSearchCheck
+                    key={`${String(values.shipper_id ?? "")}|${String(v ?? "")}`}
+                    shipperId={String(values.shipper_id ?? "")}
+                    unsaved={unsaved}
+                  />
                 )}
               </Row>
             );

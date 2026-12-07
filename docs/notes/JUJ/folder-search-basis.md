@@ -35,6 +35,10 @@
   - **"연결 전:"** 한 줄을 둔다. 저장만 되고 아직 검색에 쓰이지 않는다는 뜻이다. "무엇이 바뀌나"(적용 효과)에는 넣지 않았다.
 - `core/schema/shipper.py`는 바꾸지 않았다(`extra="allow"`라 새 키가 그대로 들어감).
 
+> **12/07 연결:** 사용자 승인으로 JUJ가 LSY `model_docs.find_model_docs`(`search_order`)와 KHS `rows._model_docs_hint`(실적번호 전달)를 고쳤다.
+> 'model'·비움 = 모델번호 폴더 → 실적번호 폴더, 'record' = 실적번호 폴더 → 모델번호 폴더. 먼저 찾은 폴더 하나만 쓰고 그 화주 폴더 밖은 보지 않는다.
+> 화면의 '연결 전' 줄을 지우고 '무엇이 바뀌나' 한 줄을 넣었다. 테스트: `model_docs/tests/test_search_basis.py`, `a1_history/rows/tests/test_model_docs_hint.py`. 아래는 요청 당시 기록.
+
 ## 3. 연결 요청 (연결 전에는 화면에 '연결 전' 표시 유지)
 지금 검색 순서는 화주와 관계없이 **모델번호 폴더 → 없으면 실적번호 폴더**다(`a3_judge/model_docs/service.find_model_docs`).
 
