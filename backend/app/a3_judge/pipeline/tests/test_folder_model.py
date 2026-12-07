@@ -415,8 +415,8 @@ def test_color_from_report(monkeypatch):
     assert doc.text(COLOR_COLUMN) == "파랑"
 
 
-def test_same_record_beats_report_guess():
-    """성적서 기준으로 짐작한 재질 구분보다 같은 실적 이력 값(담당자 결정)이 먼저(12/07, A기업 특이사항)."""
+def test_report_value_kept_history_only_noted():
+    """12/07 담당자 답변: 성적서로 정한 값을 두고, 같은 실적 이력 값이 다르면 메모로만."""
     from app.a3_judge.pipeline.context import JudgeContext
     from app.a3_judge.pipeline.judge_row import _spec_from_same_record
     from app.a4_settings.engine.service import merge_rules
@@ -433,5 +433,5 @@ def test_same_record_beats_report_guess():
     new.set_ai(spec, "깊이 2.5cm 미만, 가열조리용", [Evidence(source="TEST_REPORT", ref="x")])
     ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[old], products={})
     _spec_from_same_record(new, ctx)
-    assert new.text(spec) == "액체를 채웠을 때 깊이 2.5 cm 이상"
-    assert "성적서 기준으로는" in new.cells[spec].memo
+    assert new.text(spec) == "깊이 2.5cm 미만, 가열조리용"
+    assert "성적서 값과 다름" in new.cells[spec].memo

@@ -36,6 +36,7 @@ from app.a3_judge.rule_check.photo_rule import PHOTO_TYPES, check_photo
 from app.a3_judge.rule_check.record_rule import check_record
 from app.a3_judge.spare_parts.model_change import TAG_MODEL_CHANGE, apply_model_change
 from app.a3_judge.spec_class.classify import judge_spec
+from app.a3_judge.spec_class.parse import canonical
 from app.a3_judge.spec_class.tables import RULE_KEY as RULE_KEY_SPEC
 from app.core.schema.fields import Evidence
 from app.core.schema.history import (
@@ -688,8 +689,9 @@ def _spec_from_same_record(row: HistoryRow, ctx: JudgeContext) -> None:
     if not ctx.rule("same_record_same_spec", True):
         return
     cell = row.cells.get(C_SPEC)
-    # 성적서(납·카드뮴 기준·검체 비고)로 짐작한 값은 같은 실적 이력 값이 이긴다(12/07 LSY):
-    # 이력은 담당자가 정한 값이다(예: A기업 202300749243 '깊이 2.5 cm 이상', 2026-11-10 담당자 결정).
+    # 성적서(납·카드뮴 기준·검체 비고)로 정한 값은 바꾸지 않고, 같은 실적 이력 값이 다르면 메모로만 알린다(12/07 LSY).
+    # 담당자 답변 12/07: A기업 202300749243 '2.5 cm 이상' 특이사항은 고려하지 않고 성적서대로 2.5 미만.
+    # 예외가 필요하면 기업 설정 '실적별 재질 구분 고정'(record_spec_overrides, JUJ)으로 넣는다.
     guessed = bool(
         cell and cell.final_value is None and any(e.source == "TEST_REPORT" for e in cell.evidence)
     )
@@ -710,9 +712,13 @@ def _spec_from_same_record(row: HistoryRow, ctx: JudgeContext) -> None:
     if len(seen) != 1:
         return
     ((sp, rid),) = seen.items()
+    if guessed and cell is not None:
+        if canonical(before) != canonical(sp):
+            extra = f"같은 실적({no}) 이력 행은 '{sp}' — 성적서 값과 다름, 확인 필요"
+            cell.memo = f"{cell.memo} / {extra}" if cell.memo else extra
+            cell.flag = "need_check"
+        return
     note = f"{SAME_RECORD_SPEC_NOTE}: 실적 {no}"
-    if before and before != sp:
-        note += f" (성적서 기준으로는 '{before}' — 이력 값 따름)"
     row.set_ai(
         C_SPEC, sp, [Evidence(source="HISTORY", ref=rid, note=note)], flag="need_check", memo=note
     )
