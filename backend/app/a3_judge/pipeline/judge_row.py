@@ -688,8 +688,14 @@ def _spec_from_same_record(row: HistoryRow, ctx: JudgeContext) -> None:
     if not ctx.rule("same_record_same_spec", True):
         return
     cell = row.cells.get(C_SPEC)
-    if cell and cell.value:
+    # 성적서(납·카드뮴 기준·검체 비고)로 짐작한 값은 같은 실적 이력 값이 이긴다(12/07 LSY):
+    # 이력은 담당자가 정한 값이다(예: A기업 202300749243 '깊이 2.5 cm 이상', 2026-11-10 담당자 결정).
+    guessed = bool(
+        cell and cell.final_value is None and any(e.source == "TEST_REPORT" for e in cell.evidence)
+    )
+    if cell and cell.value and not guessed:
         return
+    before = row.text(C_SPEC).strip() if guessed else ""
     no, _ = parse_record_cell(row.text(C_RECORD))
     if not no:
         return
@@ -705,6 +711,8 @@ def _spec_from_same_record(row: HistoryRow, ctx: JudgeContext) -> None:
         return
     ((sp, rid),) = seen.items()
     note = f"{SAME_RECORD_SPEC_NOTE}: 실적 {no}"
+    if before and before != sp:
+        note += f" (성적서 기준으로는 '{before}' — 이력 값 따름)"
     row.set_ai(
         C_SPEC, sp, [Evidence(source="HISTORY", ref=rid, note=note)], flag="need_check", memo=note
     )

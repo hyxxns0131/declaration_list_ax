@@ -413,3 +413,25 @@ def test_color_from_report(monkeypatch):
     doc.set_ai(COLOR_COLUMN, "파랑", [])
     jr._color_from_report(doc, Ctx())  # type: ignore[arg-type]
     assert doc.text(COLOR_COLUMN) == "파랑"
+
+
+def test_same_record_beats_report_guess():
+    """성적서 기준으로 짐작한 재질 구분보다 같은 실적 이력 값(담당자 결정)이 먼저(12/07, A기업 특이사항)."""
+    from app.a3_judge.pipeline.context import JudgeContext
+    from app.a3_judge.pipeline.judge_row import _spec_from_same_record
+    from app.a4_settings.engine.service import merge_rules
+    from app.core.schema.fields import Evidence
+    from app.core.schema.history import C_RECORD as rec
+    from app.core.schema.history import C_SPEC as spec
+    from app.core.schema.history import HistoryRow
+
+    old = HistoryRow(row_id="h1", shipper_id="T", model="AF-1")
+    old.set_ai(rec, "202300233982 (2023.04.25)")
+    old.set_ai(spec, "액체를 채웠을 때 깊이 2.5 cm 이상")
+    new = HistoryRow(row_id="n1", shipper_id="T", model="AF-2")
+    new.set_ai(rec, "202300233982 (2023.04.25)")
+    new.set_ai(spec, "깊이 2.5cm 미만, 가열조리용", [Evidence(source="TEST_REPORT", ref="x")])
+    ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[old], products={})
+    _spec_from_same_record(new, ctx)
+    assert new.text(spec) == "액체를 채웠을 때 깊이 2.5 cm 이상"
+    assert "성적서 기준으로는" in new.cells[spec].memo
