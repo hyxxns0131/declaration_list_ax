@@ -77,6 +77,7 @@ export const JUDGE = {
       // 12/07 LSY: 실적번호 폴더 파일 고르기
       docsLoading: "실적번호 폴더 파일 목록을 불러오는 중…",
       docsNone: "고를 수 있는 사진·엑셀·PDF가 없습니다.",
+      openFolder: "드라이브에서 이 폴더 열기 ↗",
       docsTitle: (n: number) => `실적번호 폴더 파일 ${n}개 — 이 모델 라벨이 있는 파일을 고르세요`,
       readPicked: (n: number) => `고른 파일 ${n}개로 라벨 읽기`,
       change: "바꾸기",

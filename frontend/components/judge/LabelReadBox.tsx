@@ -158,9 +158,20 @@ function DocPicker({ rowId, onRead, busy }: { rowId: string; onRead: () => void;
   }, [rowId]);
   if (error !== null) return <ErrorLine error={error} />;
   if (!docs) return <div style={muted}>{L.docsLoading}</div>;
-  if (docs.basis !== "record") return null; // 모델명 폴더는 그 모델 자료뿐이라 고를 필요 없음
+  // 드라이브 폴더 열기 — 화면에 경로(화주 폴더 이름)를 쓰지 않고 링크만 둔다(12/07)
+  const link = docs.folder_url ? (
+    <a href={docs.folder_url} target="_blank" rel="noreferrer" style={{ fontSize: font.sm, color: colors.primary }}>
+      {L.openFolder}
+    </a>
+  ) : null;
+  if (docs.basis !== "record") return link; // 모델명 폴더는 그 모델 자료뿐이라 고를 필요 없음
   const files = docs.files.filter((f) => PICKABLE.has(f.kind));
-  if (!docs.ok || files.length === 0) return <div style={{ ...muted, fontSize: font.sm }}>{docs.reason || L.docsNone}</div>;
+  if (!docs.ok || files.length === 0)
+    return (
+      <div style={{ ...muted, fontSize: font.sm }}>
+        {docs.reason || L.docsNone} {link}
+      </div>
+    );
   const toggle = async (id: string, keep: boolean) => {
     setSaving(id);
     try {
@@ -176,7 +187,7 @@ function DocPicker({ rowId, onRead, busy }: { rowId: string; onRead: () => void;
   return (
     <section style={{ border: `1px solid ${colors.border}`, borderRadius: 8, padding: space.sm, display: "grid", gap: 4 }}>
       <b>{L.docsTitle(files.length)}</b>
-      <div style={{ ...muted, fontSize: font.sm }}>{docs.path}</div>
+      {link}
       <div style={{ display: "grid", gap: 2, maxHeight: 220, overflowY: "auto" }}>
         {files.map((f) => (
           <label key={f.id} style={{ display: "flex", gap: 6, alignItems: "center", cursor: "pointer", fontSize: font.sm }}>
