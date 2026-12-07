@@ -1,14 +1,14 @@
 "use client";
-// 검역 신고 리스트 › ① 전체 등록 사항 맨 위 '서류 불러오기' 줄(12/06 탭 간소화). 예전 화면의 버튼을 한 줄로 옮겼다. 동작은 그대로.
-// 선적서류: 내 PC 올리기(UploadDialog) · 드라이브 접수 폴더(화주 설정 inbox 켜진 화주만) · 구글 드라이브/DB에서 고르기(SourcePicker, 접힘)
-// 수입신고서·성적서: 드라이브에서 가져오기 · 다른 가져오기 ▾ · 올리기(RegistryImport, 예전 탭 2)
-// 새로고침(유니패스·서류 대조), 선적 건 카드(접힘, 카드의 [대조 결과 보기]는 서류 대조 서랍을 연다). 담당: KHS
-import { useCallback, useEffect, useState } from "react";
+// 검역 신고 리스트 › ① 전체 등록 사항 맨 위 '서류 불러오기' 줄(12/06 탭 간소화). 동작은 그대로.
+// 12/07 LSY 간소화(PM 위임): [⇪ 내 PC에서 올리기 ▾](선적서류 / 수입신고서·성적서) · [☁ 드라이브에서 가져오기](접수 폴더 → 수입신고서·성적서 → 품목코드 차례로)
+// · [⋯](처음부터 다시 · 유니패스 모델 연결 · 드라이브에서 하나씩 고르기) · [⟳ 새로고침]. 선적 건 카드(접힘)는 그대로. 담당: KHS · LSY
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { ShipmentCards } from "@/components/reader/ShipmentCards";
 import { SourcePicker } from "@/components/reader/SourcePicker";
 import { UploadDialog } from "@/components/reader/UploadDialog";
-import { RegistryImport } from "@/components/registry/RegistryImport";
+import { useRegistryImport } from "@/components/registry/RegistryImport";
 import { pillPrimary, pillSecondary } from "@/components/review/listUi";
 import { notifyListChanged } from "@/components/review/useListSteps";
 import { Card } from "@/components/ui/Card";
@@ -47,6 +47,7 @@ export function DocImportBar({
   const [busy, setBusy] = useState<"" | "inbox" | "refresh">("");
   const [inboxOn, setInboxOn] = useState(false);
   const [note, setNote] = useState("");
+  const [picker, setPicker] = useState(false); // 드라이브에서 하나씩 고르기(⋯ 메뉴)
 
   const load = useCallback(() => {
     if (!shipperId) return;
@@ -92,45 +93,49 @@ export function DocImportBar({
       setBusy("");
     }
   };
+  const reg = useRegistryImport({ shipperId, shipperName, onChanged: () => changed() });
+  // 드라이브 한 번에: 접수 폴더(inbox 켜진 화주만) → 수입신고서·성적서 → 선적서류 수입신고서(품목코드), 12/07
+  const fromDriveAll = async () => {
+    if (inboxOn) await scan();
+    await reg.fromDrive();
+  };
   const openUpload = (fid?: string) => {
     setFolderId(fid);
     setOpen(true);
   };
   const todo = ships?.filter((s) => s.next !== "done") ?? [];
-  const group = { display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" } as const;
-  const tag = { fontSize: font.sm, color: colors.muted, fontWeight: 700 } as const;
   const summary = { cursor: "pointer", color: colors.primary, fontSize: font.sm, fontWeight: 600, marginTop: space.sm } as const;
 
   return (
     <Card>
       <div style={{ display: "flex", alignItems: "center", gap: space.md, flexWrap: "wrap" }}>
         <strong style={{ fontSize: font.md }}>{B.title}</strong>
-        <span style={group}>
-          <span style={tag}>{B.ship}</span>
-          <button type="button" style={pillPrimary} disabled={!shipperId} onClick={() => openUpload()}>
-            ⇪ {B.shipPc}
-          </button>
-          {inboxOn && (
-            <button type="button" style={pillSecondary} disabled={!shipperId || busy !== ""} onClick={scan} title={U.inboxHint}>
-              {busy === "inbox" ? U.inboxBusy : U.inbox}
-            </button>
-          )}
-        </span>
-        <span style={{ ...group, borderLeft: `1px solid ${colors.border}`, paddingLeft: space.md }}>
-          <span style={tag}>{B.registry}</span>
-          <RegistryImport shipperId={shipperId} shipperName={shipperName} onChanged={changed} />
-        </span>
+        <Menu label={`⇪ ${B.pc} ▾`} primary disabled={!shipperId}>
+          <MenuItem onClick={() => openUpload()}>{B.pcShip}</MenuItem>
+          <MenuItem onClick={reg.openUpload}>{B.pcRegistry}</MenuItem>
+        </Menu>
+        <button
+          type="button"
+          style={pillSecondary}
+          disabled={!shipperId || busy !== "" || reg.busy}
+          onClick={() => void fromDriveAll()}
+          title={B.driveHint}
+        >
+          ☁ {busy === "inbox" || reg.busy ? B.driveBusy : B.drive}
+        </button>
+        <Menu label="⋯" disabled={!shipperId || busy !== "" || reg.busy} title={B.moreHint}>
+          <MenuItem onClick={() => void reg.fromDrive(true)}>{B.again}</MenuItem>
+          <MenuItem onClick={reg.fromRounds}>{B.rounds}</MenuItem>
+          <MenuItem onClick={() => setPicker((v) => !v)}>{picker ? B.pickClose : B.pick}</MenuItem>
+        </Menu>
         <button type="button" style={{ ...pillSecondary, marginLeft: "auto" }} disabled={!shipperId || busy !== ""} onClick={refresh}>
           ⟳ {busy === "refresh" ? T.loading : B.refresh}
         </button>
       </div>
       {note && <Notice>{note}</Notice>}
+      {reg.messages}
       {error !== null && <ErrorLine error={error} onRetry={load} />}
-
-      <details>
-        <summary style={summary}>{B.driveToggle}</summary>
-        <SourcePicker shipperId={shipperId} shipperName={shipperName} onUploadPc={() => openUpload()} onImported={changed} />
-      </details>
+      {picker && <SourcePicker shipperId={shipperId} shipperName={shipperName} onUploadPc={() => openUpload()} onImported={changed} />}
       {ships && ships.length > 0 && (
         <details>
           <summary style={summary}>
@@ -150,6 +155,7 @@ export function DocImportBar({
         </details>
       )}
 
+      {reg.dialog}
       {open && (
         <UploadDialog
           shipperId={shipperId}
@@ -163,5 +169,32 @@ export function DocImportBar({
         />
       )}
     </Card>
+  );
+}
+
+// 작은 펼침 메뉴(버튼처럼 보이는 summary). 항목을 누르면 닫힌다(12/07 LSY)
+function Menu({ label, primary, disabled, title, children }: { label: string; primary?: boolean; disabled?: boolean; title?: string; children: ReactNode }) {
+  const ref = useRef<HTMLDetailsElement>(null);
+  const base = primary ? pillPrimary : pillSecondary;
+  return (
+    <details ref={ref} style={{ position: "relative" }} onClick={(e) => {
+      if (disabled) e.preventDefault();
+      else if ((e.target as HTMLElement).closest("[data-menu-item]")) ref.current?.removeAttribute("open");
+    }}>
+      <summary title={title} style={{ ...base, listStyle: "none", cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.5 : 1, display: "inline-flex", alignItems: "center" }}>
+        {label}
+      </summary>
+      <div style={{ position: "absolute", left: 0, top: "calc(100% + 4px)", zIndex: 20, display: "flex", flexDirection: "column", gap: 2, background: colors.bg, padding: 6, borderRadius: 10, border: `1px solid ${colors.border}`, boxShadow: "0 6px 16px rgba(0,0,0,.12)", whiteSpace: "nowrap", minWidth: 220 }}>
+        {children}
+      </div>
+    </details>
+  );
+}
+
+function MenuItem({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" data-menu-item onClick={onClick} style={{ textAlign: "left", border: "none", background: "none", padding: "8px 10px", borderRadius: 6, cursor: "pointer", fontSize: font.md, color: colors.text }}>
+      {children}
+    </button>
   );
 }
