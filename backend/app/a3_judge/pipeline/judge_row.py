@@ -490,14 +490,25 @@ def spec_conditions(text: str) -> list[str]:
     return out
 
 
+def _law_or_rule_table(ctx: JudgeContext) -> dict | None:
+    t = ctx.rule(RULE_KEY_SPEC)
+    if isinstance(t, dict) and t:
+        return t
+    from app.a3_judge.spec_class.law_table import law_spec_table
+
+    return law_spec_table() or None
+
+
 def _report_spec_candidates(row: HistoryRow, ctx: JudgeContext) -> list[str]:
     """성적서 검체의 재질 구분 후보 '부위 → 구분'(하나로 못 좁힐 때 담당자가 고르게, 12/05)."""
     out: list[str] = []
     for no in _row_record_nos(row, ctx):
         rec = next((r for r in ctx.records if r.record_no == no), None)
         for sp in rec.sample_parts if rec else []:
-            part = re.split(r"[*:\d]", sp.part or "")[0].strip()
-            for c in spec_conditions(f"{sp.part} {sp.material}"):
+            part = re.split(r"[*:\d]", _UNIT_TAG.sub("", sp.part or ""))[0].strip()
+            for c in spec_conditions(f"{sp.part} {sp.material}") or unit_conditions(
+                sp.part, [sp.material or "", *rec.materials], _law_or_rule_table(ctx)
+            ):
                 item = f"{part or '검체'} {c}"
                 if item not in out:
                     out.append(item)
@@ -531,7 +542,30 @@ def _part_hits(part: str, text: str) -> bool:
     return bool(part) and (part in text or any(w in up for w in PART_WORDS.get(part, ())))
 
 
-def _spec_from_reports(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str] | None:
+_UNIT_TAG = re.compile(r"\[단위\s*([^\]]+)\]")
+
+
+def unit_conditions(sample_text: str, materials: list[str], table: dict | None) -> list[str]:
+    """검체 부위에 남긴 시험 기준 단위('[단위 µg/cm2]') → 공전 표에서 그 단위를 쓰는 깊이 조건(12/07 LSY).
+    예: 유리제 납·카드뮴이 ㎍/㎠(면적당)면 표의 '깊이 2.5cm 미만' 행. 표가 없거나 갈리면 []."""
+    from app.a3_judge.spec_class.family import families_in
+    from app.a3_judge.spec_class.law_table import depth_for_unit, unit_kind
+
+    m = _UNIT_TAG.search(sample_text or "")
+    fams = families_in(materials)
+    if not m or not table or len(fams) != 1:
+        return []
+    kind = unit_kind(m.group(1))
+    heat = None
+    if fams[0] == "유리제":
+        heat = any("가열조리용" in x and "이외" not in x for x in materials) or None
+    cond = depth_for_unit(fams[0], kind, table, heat) if kind else ""
+    return [cond] if cond else []
+
+
+def _spec_from_reports(
+    row: HistoryRow, ctx: JudgeContext, table: dict | None = None
+) -> tuple[str, str] | None:
     """이 행 실적(행 칸·이력·탭 2 실적 모델 목록)의 성적서 검체에서 재질 구분 찾기(12/04).
     검체가 여러 구분이면 ① 검체 부위(볼·접시 / BOWL·PLATE)가 제품명에 든 것 ② 그래도 여럿이면 검체 색이
     행 색상·제품명에 든 것(12/05 B사 성적서: 부위·색마다 검체). 하나로 안 좁혀지면 None(후보는 비고에)."""
@@ -541,8 +575,14 @@ def _spec_from_reports(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str] | 
     for no in _row_record_nos(row, ctx):
         rec = next((r for r in ctx.records if r.record_no == no), None)
         for sp in rec.sample_parts if rec else []:
-            part = re.split(r"[*:\d]", sp.part or "")[0].strip()
-            conds = spec_conditions(f"{sp.part} {sp.material}") or spec_conditions(rec.spec_class)
+            part = re.split(r"[*:\d]", _UNIT_TAG.sub("", sp.part or ""))[0].strip()
+            if u := _UNIT_TAG.search(sp.part or ""):
+                part = f"{part} · 납·카드뮴 기준 단위 {u.group(1).strip()}".strip(" ·")
+            conds = (
+                spec_conditions(f"{sp.part} {sp.material}")
+                or spec_conditions(rec.spec_class)
+                or unit_conditions(sp.part, [sp.material or "", *rec.materials], table)
+            )
             for c in conds:
                 items.append((c, part, sp.color or "", no))
     if not items:
@@ -704,10 +744,22 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
         row.set_note(TAG_SPEC, None)
         return
     if j.ai_value:
+        # 유리제 가열조리용 자동 값 + 성적서 납·카드뮴 기준 단위로 깊이까지(12/07 LSY): '깊이 2.5cm 미만, 가열조리용'
+        depth = _spec_from_reports(row, ctx, table) if ctx and not (cell and cell.value) else None
+        if depth and "깊이" in depth[0]:
+            row.set_ai(
+                C_SPEC,
+                f"{depth[0]}, {j.ai_value}",
+                [ev("RULE", "spec_class", spec_note), ev("TEST_REPORT", "spec_class", depth[1])],
+                flag="need_check",
+                memo=depth[1],
+            )
+            row.set_note(TAG_SPEC, None)
+            return
         row.set_ai(C_SPEC, j.ai_value, [ev("RULE", "spec_class", spec_note)])
         row.set_note(TAG_SPEC, None)
         return
-    got = _spec_from_reports(row, ctx) if ctx and not (cell and cell.value) else None
+    got = _spec_from_reports(row, ctx, table) if ctx and not (cell and cell.value) else None
     if not got and ctx and not (cell and cell.value):
         got = _spec_from_file_names(row, ctx)
     if got:

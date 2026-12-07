@@ -38,3 +38,17 @@ def test_source_label_notice_number() -> None:
     body = "기구 및 용기·포장의 기준 및 규격 (식품의약품안전처 고시 제2026 - 72호)\n가. 유리제 | 구분 | 납"
     assert source_label(body, {"doc_no": "03", "title": "공전"}) == "공전 구분 표(제2026-72호)"
     assert "03" in source_label("가. 유리제 | 구분", {"doc_no": "03", "title": "공전"})
+
+
+def test_depth_from_lead_unit():
+    """성적서 납·카드뮴 단위 → 공전 표에서 그 단위 행의 깊이(12/07)."""
+    from app.a3_judge.pipeline.judge_row import unit_conditions
+    from app.a3_judge.spec_class.law_table import depth_for_unit, unit_kind
+
+    t = parse_law_table(TEXT)
+    assert unit_kind("µg/cm2") == "area" and unit_kind("mg/L") == "volume"
+    assert depth_for_unit("유리제", "area", t) == "깊이 2.5cm 미만"
+    assert depth_for_unit("유리제", "volume", t, heat=True) == "깊이 2.5cm 이상"
+    mats = ["무착색유리제(가열조리용)"]
+    assert unit_conditions("바스켓 전면 [단위 µg/cm2]", mats, t) == ["깊이 2.5cm 미만"]
+    assert unit_conditions("바스켓 전면", mats, t) == []

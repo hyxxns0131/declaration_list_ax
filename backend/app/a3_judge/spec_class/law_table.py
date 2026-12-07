@@ -19,6 +19,41 @@ _VALUE = re.compile(r"(mg|㎍|μg|µg)\s*/|^[\d.]+$")  # 수치 칸(단위 있�
 _HEADER = {"구분", "납", "카드뮴", "비소", "안티몬"}
 
 
+_AREA = re.compile(r"(㎍|μg|µg|ug|mg)\s*/\s*(㎠|cm2|cm²|㎡|dm2|dm²|cm)", re.I)
+_PER_L = re.compile(r"(mg|㎍|μg|µg|ug)\s*/\s*(L|ℓ|ml|mL|㎖)\b", re.I)
+
+
+def unit_kind(text: str) -> str:
+    """기준 단위 글자 → 'area'(면적당, 예: ㎍/㎠) · 'volume'(용량당, 예: mg/L) · ''."""
+    t = text or ""
+    if _AREA.search(t):
+        return "area"
+    if _PER_L.search(t):
+        return "volume"
+    return ""
+
+
+def depth_for_unit(family: str, kind: str, table: dict, heat: bool | None = None) -> str:
+    """공전 표에서 이 단위(면적당/용량당)를 쓰는 행들의 깊이 조건이 하나로 모이면 '깊이 2.5cm 미만' 같은 글자(12/07 LSY).
+    수치는 표에서 읽는다(하드코딩 없음). 표에 단위가 없거나 조건이 갈리면 ''."""
+    rows = [
+        r
+        for r in table.get(family) or []
+        if isinstance(r, dict) and r.get("unit") == kind and not r.get("flat")
+    ]
+    if heat is not None:
+        rows = [r for r in rows if r.get("heat") in (None, heat)] or rows
+    conds = set()
+    for r in rows:
+        if r.get("depth_max_cm") is not None:
+            conds.add(f"깊이 {r['depth_max_cm']:g}cm 미만")
+        elif r.get("depth_min_cm") is not None:
+            conds.add(f"깊이 {r['depth_min_cm']:g}cm 이상")
+        else:
+            return ""
+    return conds.pop() if len(conds) == 1 else ""
+
+
 def _ml(num: str, unit: str) -> float:
     v = float(num)
     return v * 1000 if unit in ("L", "ℓ") else v
@@ -44,9 +79,10 @@ def _rows(cells: list[str]) -> list[dict]:
         if _VALUE.search(c):
             if not in_values and (depth or heat or vol or flat_alt):
                 label = " · ".join(v for k, v in labels.items() if v)
-                base = {**depth, **heat, **vol, "label": label}
+                unit = {"unit": k} if (k := unit_kind(c)) else {}
+                base = {**depth, **heat, **vol, "label": label, **unit}
                 new = (
-                    [{"flat": True, "label": label}] if flat_alt else []
+                    [{"flat": True, "label": label, **unit}] if flat_alt else []
                 )  # 채울 수 없거나 얕음 → 평판 행 먼저
                 for r in [*new, base]:
                     if r not in out:
