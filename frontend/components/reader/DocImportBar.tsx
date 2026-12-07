@@ -148,19 +148,22 @@ export function DocImportBar({
           <MenuItem onClick={() => openUpload()}>{B.pcShip}</MenuItem>
           <MenuItem onClick={reg.openUpload}>{B.pcRegistry}</MenuItem>
         </Menu>
-        <button
-          type="button"
-          style={pillSecondary}
+        {/* 드라이브 하나로(12/07): 새 서류 모두 / 폴더 골라서 — 예전 '서류 가져오기' 칸을 합침 */}
+        <Menu
+          label={
+            <>
+              <DriveIcon /> {busy === "inbox" || reg.busy ? B.driveBusy : B.drive} ▾
+            </>
+          }
           disabled={!shipperId || busy !== "" || reg.busy}
-          onClick={() => void fromDriveAll()}
           title={B.driveHint}
         >
-          <DriveIcon /> {busy === "inbox" || reg.busy ? B.driveBusy : B.drive}
-        </button>
+          <MenuItem onClick={() => void fromDriveAll()}>{B.driveAll}</MenuItem>
+          <MenuItem onClick={() => setPicker((v) => !v)}>{picker ? B.pickClose : B.pick}</MenuItem>
+        </Menu>
         <Menu label="⋯" disabled={!shipperId || busy !== "" || reg.busy} title={B.moreHint}>
           <MenuItem onClick={() => void reg.fromDrive(true)}>{B.again}</MenuItem>
           <MenuItem onClick={reg.fromRounds}>{B.rounds}</MenuItem>
-          <MenuItem onClick={() => setPicker((v) => !v)}>{picker ? B.pickClose : B.pick}</MenuItem>
         </Menu>
         <button type="button" style={{ ...pillSecondary, marginLeft: "auto" }} disabled={!shipperId || busy !== ""} onClick={refresh}>
           ⟳ {busy === "refresh" ? T.loading : B.refresh}
@@ -180,7 +183,7 @@ export function DocImportBar({
       {note && <Notice>{note}</Notice>}
       {reg.messages}
       {error !== null && <ErrorLine error={error} onRetry={load} />}
-      {picker && <SourcePicker shipperId={shipperId} shipperName={shipperName} onUploadPc={() => openUpload()} onImported={changed} />}
+      {picker && <SourcePicker shipperId={shipperId} shipperName={shipperName} onUploadPc={() => openUpload()} onImported={changed} driveOnly />}
       {ships && ships.length > 0 && (
         <details>
           <summary style={summary}>
@@ -218,7 +221,7 @@ export function DocImportBar({
 }
 
 // 작은 펼침 메뉴(버튼처럼 보이는 summary). 항목을 누르면 닫힌다(12/07 LSY)
-function Menu({ label, primary, disabled, title, children }: { label: string; primary?: boolean; disabled?: boolean; title?: string; children: ReactNode }) {
+function Menu({ label, primary, disabled, title, children }: { label: ReactNode; primary?: boolean; disabled?: boolean; title?: string; children: ReactNode }) {
   // 12/07 LSY: 버튼을 다시 누르거나 바깥을 누르면 닫힘, 항목을 누르면 닫힘
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
