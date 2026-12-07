@@ -40,6 +40,8 @@ export const SETTINGS = {
   notLinked: {
     folder_search_basis:
       "저장만 되고 아직 자료 폴더 검색에는 쓰이지 않습니다. 지금 검색은 이 값과 관계없이 모델번호 폴더를 먼저, 없으면 실적번호 폴더를 찾습니다(KHS·LSY 연결 작업 후 적용).",
+    history_diff_column:
+      "표 반영은 연결 전입니다. 저장만 되고 아직 검역이력·판단 수정 표에는 쓰이지 않습니다. 지금 표는 이 값과 관계없이 기존 방식(자료 폴더 검색 기준이 모델번호면 한글 제품명(모델넘버), 실적번호면 영문 제품명)으로 보입니다(LSY 연결 작업 후 적용).",
   } as Record<string, string>,
   effects: {
     required_docs:
