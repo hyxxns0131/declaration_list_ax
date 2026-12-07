@@ -185,3 +185,32 @@ def test_empty_receipt_no_from_filename_or_folder(env):
     assert "확인 필요" in rep["warnings"][0]
     b3 = up.create_upload("B", files, set(), ["F2", "F1", "F1"])  # 다른 폴더면 못 채움
     assert b3["candidates"][0]["receipt_no"] == ""
+
+
+def test_test_report_replaces_folder_only_materials() -> None:
+    """빈 '정밀 실적' 폴더로 만든 실적(근거 RULE뿐)은 담당자가 만든 시험성적서 JSON 재질로 바꾼다(12/07)."""
+    from app.a2_registry.upload.models import Candidate
+    from app.a2_registry.upload.service import _merge_record
+    from app.core.schema.fields import Evidence
+    from app.core.schema.record import Record
+
+    rec = Record(record_no="R1", materials=["고무제", "스테인레스"])
+    rec.evidence.append(Evidence(source="RULE", ref="drive-folder:R1", note="정밀 실적 폴더"))
+    c = Candidate(cand_id="c", kind="시험성적서", filename="R1 시험성적서.json", receipt_no="R1",
+                  materials=["고무제", "스테인레스", "알루미늄"])  # fmt: skip
+    out = _merge_record(rec, c)
+    assert "알루미늄" in out.materials
+
+
+def test_test_report_keeps_import_decl_materials() -> None:
+    """같은 접수번호 수입신고서 재질이 있으면 성적서로 바꾸지 않는다(기존 규칙 그대로)."""
+    from app.a2_registry.upload.models import Candidate
+    from app.a2_registry.upload.service import _merge_record
+    from app.core.schema.fields import Evidence
+    from app.core.schema.record import Record
+
+    rec = Record(record_no="R2", materials=["고무제"])
+    rec.evidence.append(Evidence(source="IMPORT_DECL", ref="d1", note="수입신고서"))
+    c = Candidate(cand_id="c", kind="시험성적서", filename="R2 시험성적서.json", receipt_no="R2",
+                  materials=["알루미늄"])  # fmt: skip
+    assert _merge_record(rec, c).materials == ["고무제"]

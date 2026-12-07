@@ -159,12 +159,25 @@ def test_declarations_ordered_by_vessel_factory_material():
 
 
 def test_row_order_follows_folder_search_basis():
-    rows = [row("b2", record="202300000002 (2023.01.01)"), row("a1", record="202300000001 (2023.01.01)")]
-    assert ids(group_rows(rows, s(folder_search_basis="model"))) == [["a1", "b2"]]  # 모델 순(A1 < B2)
-    rows2 = [row("a1", record="202300000002 (2023.01.01)"), row("b2", record="202300000001 (2023.01.01)")]
+    rows = [
+        row("b2", record="202300000002 (2023.01.01)"),
+        row("a1", record="202300000001 (2023.01.01)"),
+    ]
+    assert ids(group_rows(rows, s(folder_search_basis="model"))) == [
+        ["a1", "b2"]
+    ]  # 모델 순(A1 < B2)
+    rows2 = [
+        row("a1", record="202300000002 (2023.01.01)"),
+        row("b2", record="202300000001 (2023.01.01)"),
+    ]
     assert ids(group_rows(rows2, s(folder_search_basis="record"))) == [["b2", "a1"]]  # 실적번호 순
 
 
 def test_explicit_sort_by_wins_over_basis():
-    rows = [row("b2", record="202300000001 (2023.01.01)"), row("a1", record="202300000002 (2023.01.01)")]
-    assert ids(group_rows(rows, s(folder_search_basis="record", sort_by=["model"]))) == [["a1", "b2"]]
+    rows = [
+        row("b2", record="202300000001 (2023.01.01)"),
+        row("a1", record="202300000002 (2023.01.01)"),
+    ]
+    assert ids(group_rows(rows, s(folder_search_basis="record", sort_by=["model"]))) == [
+        ["a1", "b2"]
+    ]

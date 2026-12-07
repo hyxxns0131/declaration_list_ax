@@ -17,7 +17,9 @@ SORT_KEYS: dict[str, Callable[[HistoryRow], str]] = {
     "name_ko": lambda r: r.text(C_NAME_KO),
     "bl": lambda r: r.text(C_BL).upper(),
     "material": lambda r: r.text(C_MATERIAL),
-    "record": lambda r: r.text(C_RECORD).split(" (")[0].strip(),  # 실적번호만(승인일 괄호 뺌), 12/07
+    "record": lambda r: (
+        r.text(C_RECORD).split(" (")[0].strip()
+    ),  # 실적번호만(승인일 괄호 뺌), 12/07
     "name_en": lambda r: r.text(C_NAME_EN).upper(),
 }
 

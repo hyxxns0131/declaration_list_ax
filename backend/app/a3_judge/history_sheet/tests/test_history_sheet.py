@@ -109,7 +109,7 @@ def test_sheet_note_one_line():
     assert sv[2][-1] == "⚠️ 가: 하나 ⚠️ 나: 둘"
 
 
-def test_header_gray_bold():
+def test_header_ui_blue_bold():
     from app.a3_judge.item_sheet.fit import sheet_requests
 
     reqs = sheet_requests(0, [["안내"], ["B/L", "비고"], ["x", "y"]], skip_rows=1, header_row=1)
@@ -117,4 +117,7 @@ def test_header_gray_bold():
         r for r in reqs if "repeatCell" in r and r["repeatCell"]["range"].get("startRowIndex") == 1
     ]
     fmt = head[0]["repeatCell"]["cell"]["userEnteredFormat"]
-    assert fmt["textFormat"]["bold"] and fmt["backgroundColor"]["red"] > 0.9
+    # 화면 연한 하늘(#E7F2FD) 바탕 + 남색 굵은 글자(12/07)
+    assert fmt["textFormat"]["bold"]
+    assert fmt["backgroundColor"]["blue"] > fmt["backgroundColor"]["red"]
+    assert fmt["textFormat"]["foregroundColor"]["red"] < 0.2

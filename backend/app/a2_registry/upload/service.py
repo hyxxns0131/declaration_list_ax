@@ -86,7 +86,9 @@ def read_file(
         kind = "시험성적서" if ("시험성적서" in text or "검사성적서" in text) else "수입신고서"
     schema = TestReport if kind == "시험성적서" else ImportDecl
     prompt = PROMPT_REPORT if kind == "시험성적서" else PROMPT_DECL
-    got = call_structured(prompt, 1, {"text": text[:MAX_CHARS]}, schema)  # type: ignore[type-var]
+    got = call_structured(
+        prompt, 2 if kind == "시험성적서" else 1, {"text": text[:MAX_CHARS]}, schema
+    )  # type: ignore[type-var]
     if got is None:
         return kind, None, "none", [W_AI_OFF if text.strip() else W_READ_FAIL]
     return kind, got, "llm", warnings
@@ -161,6 +163,7 @@ def make_candidate(
     else:
         c.receipt_no = data.receipt_no
         c.sample_parts = dedupe_samples(data.samples)
+        attach_test_units(c.sample_parts, data.tests)
         # '검체(1)'은 검체 번호지 재질이 아니다 → 재질에서 빼고 비고로 옮긴다(LSY 12/04). 재질은 수입신고서 기준
         for s in c.sample_parts:
             if is_sample_no(s.material):
@@ -205,7 +208,38 @@ REMARK_SPEC_RE = re.compile(
 )
 
 
-def part_with_remark_spec(part: str, remark: str) -> str:
+_SAMPLE_NO = re.compile(r"검체\s*\(?\s*(\d+)")
+
+
+def attach_test_units(samples: list, tests: list) -> None:
+    """시험 항목(납·카드뮴) 단위를 검체에 붙인다(12/07 LSY). 비고의 '검체(n)'가 같은 줄끼리,
+    검체가 하나뿐이면 모든 줄. 단위가 여러 개로 갈리면 붙이지 않는다(짐작하지 않음)."""
+    for s in samples:
+        if s.unit:
+            continue
+        m = _SAMPLE_NO.search(s.remark or "")
+        mine = [
+            t
+            for t in tests
+            if t.unit
+            and (
+                len(samples) == 1
+                or (m and (n := _SAMPLE_NO.search(t.remark or "")) and n.group(1) == m.group(1))
+            )
+        ]
+        units = {re.sub(r"\s", "", t.unit) for t in mine}
+        if len(units) == 1:
+            s.unit = mine[0].unit.strip()
+        # 기준 수치(납 8 이하 → '납 8')도 남긴다 → 공전 표에서 같은 기준 행으로 용량 구간까지 짐작(12/07)
+        lims = []
+        for t in mine if len(units) == 1 else []:
+            if (n := re.search(r"[\d.]+", t.limit or "")) and t.item.strip():
+                lims.append(f"{t.item.strip()} {n.group(0)}")
+        if lims:
+            s.unit = " | ".join([s.unit, *lims])
+
+
+def part_with_remark_spec(part: str, remark: str, unit: str = "") -> str:
     """부위 칸에 깊이가 없고 비고에만 있으면('검체(1) BRIGE BOWL(2.5 이상)') 부위 뒤에 붙인다(12/05 B사).
     실적에는 비고를 따로 저장하지 않아 판단(재질 구분)에 쓰려면 부위에 남겨야 한다."""
     part = (part or "").strip()
@@ -213,7 +247,8 @@ def part_with_remark_spec(part: str, remark: str) -> str:
         return part
     m = REMARK_SPEC_RE.search(remark or "")
     if not m:
-        return part
+        # 깊이 글자가 없으면 시험 기준 단위를 남긴다 → 판단이 공전 표로 깊이를 짐작(12/07 LSY)
+        return f"{part} [단위 {unit.strip()}]".strip() if unit.strip() else part
     spec = re.sub(r"\s+", " ", m.group(0).strip(" ()"))
     return f"{part} ({spec})".strip()
 
@@ -339,14 +374,20 @@ def _merge_record(
         rec.sample_parts = [
             SamplePart(
                 material="" if is_sample_no(s.material) else s.material,
-                part=part_with_remark_spec(s.part, s.remark),
+                part=part_with_remark_spec(s.part, s.remark, s.unit),
                 color=s.color,
             )
             for s in c.sample_parts
         ]
         # 실적 재질은 같은 접수번호 수입신고서 재질을 우선한다. 성적서 검체는 '검체(1)'처럼 부실할 때가 있다(LSY 12/04)
         if not any(e.source == "IMPORT_DECL" for e in rec.evidence):
-            rec.materials = decl_materials or rec.materials or c.materials
+            # 빈 '정밀 실적' 폴더로만 만든 실적(근거 RULE뿐)의 재질은 같은 모델 신고서에서 빌린 추정값이다.
+            # 담당자가 만든 시험성적서 JSON이 오면 그 재질로 바꾼다(LSY 12/07).
+            from_folder = bool(rec.evidence) and all(e.source == "RULE" for e in rec.evidence)
+            if from_folder and c.materials and not decl_materials:
+                rec.materials = list(c.materials)
+            else:
+                rec.materials = decl_materials or rec.materials or c.materials
         rec.approved_on = c.approved_on or rec.approved_on
         rec.applied_on = c.applied_on or rec.applied_on
     else:

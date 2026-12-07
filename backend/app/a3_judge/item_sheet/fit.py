@@ -10,7 +10,9 @@ NOTE_HEADER = "비고"
 MIN_CHARS = 6
 MAX_CHARS = 60
 NOTE_CHARS = 40  # 비고: 고정 너비(줄바꿈 없이 한 줄, 마우스·셀 클릭으로 전체 보기)
-HEADER_FILL = "EFEFEF"  # 머리글 행: 연한 회색 + 굵게(12/04 LSY, 재질 10색과 겹치지 않게)
+# 머리글 행: 화면 연한 하늘(frontend tokens colors.primarySoft) + 진한 남색 굵은 글자(colors.text), 12/07 LSY.
+HEADER_FILL = "E7F2FD"
+HEADER_TEXT = "1E2A44"
 PX_PER_CHAR = 8  # 구글 시트 픽셀 어림(기본 글꼴 10pt)
 
 
@@ -54,7 +56,7 @@ def fit_xlsx(ws, skip_rows: int = 0, header_row: int | None = None) -> None:
         fill = PatternFill("solid", fgColor=HEADER_FILL)
         for cell in ws[header_row + 1]:
             if cell.value is not None:
-                cell.font = Font(bold=True)
+                cell.font = Font(bold=True, color=HEADER_TEXT)
                 cell.fill = fill
 
 
@@ -74,8 +76,13 @@ def sheet_requests(
         }
     ]
     if header_row is not None and header_row < len(values):
-        h = HEADER_FILL
-        rgb = {k: int(h[i : i + 2], 16) / 255 for k, i in (("red", 0), ("green", 2), ("blue", 4))}
+
+        def _rgb(h: str) -> dict:
+            return {
+                k: int(h[i : i + 2], 16) / 255 for k, i in (("red", 0), ("green", 2), ("blue", 4))
+            }
+
+        rgb = _rgb(HEADER_FILL)
         reqs.append(
             {
                 "repeatCell": {
@@ -87,9 +94,13 @@ def sheet_requests(
                         "endColumnIndex": len(values[header_row]),
                     },
                     "cell": {
-                        "userEnteredFormat": {"backgroundColor": rgb, "textFormat": {"bold": True}}
+                        "userEnteredFormat": {
+                            "backgroundColor": rgb,
+                            "textFormat": {"bold": True, "foregroundColor": _rgb(HEADER_TEXT)},
+                        }
                     },
-                    "fields": "userEnteredFormat.backgroundColor,userEnteredFormat.textFormat.bold",
+                    "fields": "userEnteredFormat.backgroundColor,userEnteredFormat.textFormat.bold,"
+                    "userEnteredFormat.textFormat.foregroundColor",
                 }
             }
         )

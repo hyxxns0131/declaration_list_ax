@@ -386,6 +386,20 @@ class ProductLinkBody(BaseModel):
     key: str = ""  # 비우면 연결 해제
 
 
+@router.get("/spec-options")
+def spec_options(shipper_id: str = "") -> dict:
+    """재질 구분 드롭다운 목록(12/07 LSY, JUJ 기업 설정 '실적별 재질 구분 고정'용).
+    화주 설정 구분표(spec_class_table)가 있으면 그것, 없으면 공전 원문 표. '직접 입력'은 화면에서 둔다."""
+    from app.a3_judge.spec_class import law_table
+
+    table = getattr(get_rules(shipper_id), "spec_class_table", None) if shipper_id else None
+    source = "기업 설정 구분표"
+    if not (isinstance(table, dict) and table):
+        table = law_table.law_spec_table()
+        source = str(table.get("_source") or "") if table else ""
+    return {"source": source, "options": law_table.spec_options(table or {})}
+
+
 @router.get("/products")
 def product_list(shipper_id: str) -> dict:
     """[근거] 창 '수입신고서 연결' 목록(탭 2 등록 자료). 12/04"""
