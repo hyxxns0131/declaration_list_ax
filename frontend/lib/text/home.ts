@@ -75,7 +75,7 @@ export const HOME = {
     refresh: "새로고침 (유니패스·대조)",
     driveToggle: "구글 드라이브·DB에서 선적서류 고르기",
     cards: (n: number, todo: number) => `선적 건 카드 ${n}건 (할 일 있는 건 ${todo})`,
-    oldTable: "행·신고건 고치기 (행 추가·삭제·이동, 신고건 옮기기·나누기·합치기, 서류끼리 다른 칸 고르기, 등록 정보 채우기) — 예전 검역 리스트 표",
+    oldTable: "예전 검역 리스트 표",
     oldTitle: "예전 검역 리스트 표",
     drawerTitle: "서류 대조",
   },
