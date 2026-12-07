@@ -10,10 +10,9 @@ NOTE_HEADER = "비고"
 MIN_CHARS = 6
 MAX_CHARS = 60
 NOTE_CHARS = 40  # 비고: 고정 너비(줄바꿈 없이 한 줄, 마우스·셀 클릭으로 전체 보기)
-# 머리글 행: 화면 강조색(하늘, frontend tokens colors.primary) + 흰 굵은 글자(12/07 LSY).
-# 재질 10색은 모두 연한 색이라 진한 하늘과 겹치지 않는다.
-HEADER_FILL = "3A9BE8"
-HEADER_TEXT = "FFFFFF"
+# 머리글 행: 화면 연한 하늘(frontend tokens colors.primarySoft) + 진한 남색 굵은 글자(colors.text), 12/07 LSY.
+HEADER_FILL = "E7F2FD"
+HEADER_TEXT = "1E2A44"
 PX_PER_CHAR = 8  # 구글 시트 픽셀 어림(기본 글꼴 10pt)
 
 

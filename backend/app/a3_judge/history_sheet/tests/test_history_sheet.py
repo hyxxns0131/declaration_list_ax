@@ -117,7 +117,7 @@ def test_header_ui_blue_bold():
         r for r in reqs if "repeatCell" in r and r["repeatCell"]["range"].get("startRowIndex") == 1
     ]
     fmt = head[0]["repeatCell"]["cell"]["userEnteredFormat"]
-    # 화면 강조색(하늘 #3A9BE8) 바탕 + 흰 굵은 글자(12/07)
+    # 화면 연한 하늘(#E7F2FD) 바탕 + 남색 굵은 글자(12/07)
     assert fmt["textFormat"]["bold"]
     assert fmt["backgroundColor"]["blue"] > fmt["backgroundColor"]["red"]
-    assert fmt["textFormat"]["foregroundColor"] == {"red": 1.0, "green": 1.0, "blue": 1.0}
+    assert fmt["textFormat"]["foregroundColor"]["red"] < 0.2
