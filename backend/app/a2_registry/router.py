@@ -2,13 +2,16 @@
 
 POST /registry/upload, POST /registry/upload/{upload_id}/commit
 GET /registry/records, GET·PATCH /registry/records/{record_no}, POST /registry/records/{no}/approval
+GET /registry/records/table · /records/xlsx, POST /registry/records/cells · /records/sheet-sync (실적 관리 엑셀처럼, 12/07)
 GET /registry/alerts, GET /registry/alerts/preview, POST /registry/alerts/send
 GET /registry/factories, PATCH /registry/factories/{code} (A2-5, factory_codes/router.py)
 """
 
 from datetime import date
+from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, UploadFile
+from fastapi.responses import Response
 from pydantic import BaseModel
 from pydantic import Field as PField
 
@@ -17,6 +20,7 @@ from app.a1_history.rows import service as rows_service
 from app.a2_registry.alerts import service as alerts
 from app.a2_registry.factory_codes.router import router as factory_codes_router
 from app.a2_registry.records import service as records
+from app.a2_registry.records_sheet import service as records_sheet
 from app.a2_registry.upload import service as upload
 from app.a3_judge.material.codes import load_known_names
 from app.a4_settings.engine.service import get_rules
@@ -152,6 +156,55 @@ def undo_model_record(shipper_id: str, model: str, record_no: str) -> Record:
     rec = undo(shipper_id, model, record_no)
     fill_service.fill(shipper_id)  # 취소도 다시 판단(12/05)
     return rec
+
+
+class CellIn(BaseModel):
+    record_no: str
+    column: str
+    value: str = ""
+
+
+class CellsIn(BaseModel):
+    shipper_id: str
+    cells: list[CellIn]
+
+
+@router.get("/records/table")
+def records_table(shipper_id: str) -> dict:
+    """실적 관리 표(엑셀처럼): 머리글·행 값·고칠 수 있는 칸. 복사·xlsx·구글 시트와 같은 칸."""
+    return records_sheet.table(shipper_id)
+
+
+@router.get("/records/xlsx")
+def records_xlsx(shipper_id: str) -> Response:
+    filename, data = records_sheet.export_xlsx(shipper_id)
+    return Response(
+        data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
+
+
+@router.post("/records/cells")
+def records_cells(body: CellsIn) -> dict:
+    """표에서 고친 칸(붙여넣기 여러 칸 포함)을 한 번에 저장 → 검역이력 한 번 다시 판단."""
+    by_no: dict[str, dict] = {}
+    for c in body.cells:
+        by_no.setdefault(c.record_no, {}).update(records_sheet.to_change(c.column, c.value))
+    for no, changes in by_no.items():
+        got = store.get_record(no)
+        if not got or got[1] != body.shipper_id:
+            raise AppError("not_found", f"이 화주의 실적 {no}이(가) 없습니다.", 404)
+        records.update_record(no, changes)
+    if by_no:
+        fill_service.fill(body.shipper_id)
+    return {"saved": len(by_no)}
+
+
+@router.post("/records/sheet-sync")
+def records_sheet_sync(shipper_id: str) -> dict:
+    """결과물 드라이브 '실적관리_{화주}사' 구글 시트에 반영(한 방향, 값이 그대로면 쓰지 않음)."""
+    return records_sheet.sync(shipper_id)
 
 
 @router.get("/records/{record_no}")

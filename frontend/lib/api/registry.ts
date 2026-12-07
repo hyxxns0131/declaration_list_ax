@@ -1,5 +1,5 @@
 // 실적·서류 등록·만료 알림 API (A2). 담당: YHS
-import { api, qs } from "@/lib/api/client";
+import { api, apiBlob, qs, saveBlob } from "@/lib/api/client";
 import type {
   AlertsOut,
   Candidate,
@@ -149,3 +149,26 @@ export const undoModelRecord = (shipperId: string, model: string, recordNo: stri
   api<PreciseRecord>(`/registry/overview/confirm${qs({ shipper_id: shipperId, model, record_no: recordNo })}`, {
     method: "DELETE",
   });
+
+// 실적 관리(엑셀처럼, HS 요청 12/07): 표·칸 저장·xlsx·구글 시트 반영. 칸 순서는 백엔드 records_sheet.COLUMNS 한 곳
+export type RecordTableRow = { record_no: string; status: string; values: string[] };
+export type RecordTableOut = {
+  columns: string[];
+  editable: Record<string, string>;
+  list_columns: string[];
+  rows: RecordTableRow[];
+};
+export const getRecordTable = (shipperId: string) =>
+  api<RecordTableOut>(`/registry/records/table${qs({ shipper_id: shipperId })}`);
+export type RecordCell = { record_no: string; column: string; value: string };
+export const saveRecordCells = (shipperId: string, cells: RecordCell[]) =>
+  api<{ saved: number }>("/registry/records/cells", {
+    method: "POST",
+    body: JSON.stringify({ shipper_id: shipperId, cells }),
+  });
+export async function downloadRecordXlsx(shipperId: string, filename: string): Promise<void> {
+  saveBlob(await apiBlob(`/registry/records/xlsx${qs({ shipper_id: shipperId })}`), filename);
+}
+export type RecordSheetOut = { ok: boolean; reason?: string; title?: string; url?: string; rows?: number; at?: string; unchanged?: boolean };
+export const syncRecordSheet = (shipperId: string) =>
+  api<RecordSheetOut>(`/registry/records/sheet-sync${qs({ shipper_id: shipperId })}`, { method: "POST" });
