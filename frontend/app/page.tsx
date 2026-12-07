@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, PageHeader } from "@/components/ui/Card";
 import { EmptyState, Notice } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
-import { driveImportRegistry, refreshFactories } from "@/lib/api/registry";
+import { driveImportRegistry, fillRecordBlanks, refreshFactories } from "@/lib/api/registry";
 import type { DriveImportOut } from "@/lib/api/registry";
 import { useShipper } from "@/lib/hooks/useShipper";
 import { REGISTRY } from "@/lib/text/registry";
@@ -48,7 +48,10 @@ function useDriveImport(onDone: () => void): { run: () => void; busy: boolean; s
         const mfds = await refreshFactories()
           .then((o) => H.mfdsDone(o.filled.length, o.failed.length))
           .catch(() => H.mfdsFail);
-        setStatus(`${drive} · ${mfds}`);
+        // 실적 빈 칸(신청일 = 유니패스, 검체 재질·색상 = 검역이력)도 같이 채운다(HS 12/07). 실패해도 가져오기는 끝난 것
+        const fills = await Promise.all(ids.map((id) => fillRecordBlanks(id).catch(() => null)));
+        const n = fills.reduce((k, o) => k + (o ? Object.keys(o.filled).length : 0), 0);
+        setStatus([drive, mfds, n ? REGISTRY.recordSheet.filled(n) : ""].filter(Boolean).join(" · "));
       })
       .finally(() => {
         setBusy(false);

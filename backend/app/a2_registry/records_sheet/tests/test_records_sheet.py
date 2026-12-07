@@ -176,3 +176,23 @@ def test_sample_part_edits():
     many = rs.to_change("색상", "흰색, 검정, 빨강", rec)["sample_parts"]
     assert [p.color for p in many] == ["흰색", "검정", "빨강"]
     assert rs.to_change("부품", "뚜껑", Record(record_no="2"))["sample_parts"][0].part == "뚜껑"
+
+
+def test_need_marks_empty_check_columns(monkeypatch):
+    monkeypatch.setattr(rs, "alias_values", lambda v: v)
+    ls = rs.lines([Record(record_no="1", applied_on="2024-01-01")])
+    row = next(x for x in ls if x["kind"] == "row")
+    need = {rs.HEADERS[i] for i in row["need"]}
+    assert need == {"검체 재질", "부품", "색상"}
+    vals = rs.sheet_values(ls, "now")
+    assert rs.NEED_TEXT in vals[-1]
+
+
+def test_unit_tag_hidden_and_kept_on_edit():
+    tag = "[단위 µg/cm2 | 납 8 | 카드뮴 0.7]"
+    rec = Record(
+        record_no="1", sample_parts=[SamplePart(material="유리제", part=f"바스켓 전면 {tag}")]
+    )
+    assert dict(zip(rs.HEADERS, rs.row_values(rec), strict=True))["부품"] == "바스켓 전면"
+    got = rs.to_change("부품", "뚜껑", rec)["sample_parts"][0].part
+    assert got == f"뚜껑 {tag}"

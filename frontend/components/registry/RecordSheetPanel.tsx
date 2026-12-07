@@ -10,6 +10,7 @@ import { EmptyState, ErrorLine, Notice, Skeleton } from "@/components/ui/StateBo
 import { colors, font, space } from "@/components/ui/tokens";
 import {
   downloadRecordXlsx,
+  fillRecordBlanks,
   getRecordTable,
   saveRecordCells,
   syncRecordSheet,
@@ -67,11 +68,23 @@ export function RecordSheetPanel({
     setTable(null);
     setSheet(null);
     load();
-    sync(); // 열 때 한 번(값이 그대로면 시트를 다시 쓰지 않음)
+    // 열 때 빈 칸 채우기(신청일 = 유니패스, 검체 재질·색상 = 검역이력, HS 12/07) → 채웠으면 다시 읽기 → 시트 반영(값이 그대로면 쓰지 않음)
+    let alive = true;
+    fillRecordBlanks(shipperId)
+      .then((out) => {
+        const n = Object.keys(out.filled).length;
+        if (alive && n > 0) {
+          setMsg(S.filled(n));
+          load();
+        }
+      })
+      .catch(() => undefined)
+      .finally(() => alive && sync());
     return () => {
+      alive = false;
       if (timer.current) window.clearTimeout(timer.current);
     };
-  }, [load, sync, reloadKey]);
+  }, [load, sync, reloadKey, shipperId]);
 
   // 찾기: 맞는 실적 줄만 남기고, 그 줄이 속한 업소·재질 띠·머리글은 같이 둔다
   const lines = useMemo(() => (table ? filterLines(table.lines, q, pick) : []), [table, q, pick]);
