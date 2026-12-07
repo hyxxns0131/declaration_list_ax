@@ -9,6 +9,7 @@
   "inbox": true,
   "merge_spare_parts": false,
   "product_name_with_model": false,
+  "history_diff_column": null,
   "spare_same_as_model": false,
   "split_record_by_part": false,
   "same_record_same_spec": true,

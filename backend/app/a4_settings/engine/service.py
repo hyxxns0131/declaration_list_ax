@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from app.a4_settings.shippers import overrides
 from app.core.config import REPO_ROOT
+from app.core.schema.history import C_NAME_EN, C_NAME_KO, C_RECORD
 from app.core.schema.shipper import ShipperSettings
 
 if TYPE_CHECKING:
@@ -140,6 +141,22 @@ def folder_search_basis(shipper_id: str, rules_dir: Path = RULES_DIR) -> str | N
     '실적 구분 기준'(사용 가능한 실적 비교 조건)과 다른 설정이다. 모르는 값은 None으로 돌려준다."""
     v = rule(get_rules(shipper_id, rules_dir), "folder_search_basis")
     return v if v in FOLDER_SEARCH_BASES else None
+
+
+# 표의 구분 칸(LSY 요청, JUJ 12/07): 검역이력·판단 수정 표 맨 앞에 보여줄 검역이력 칸 이름.
+# 값은 core/schema/history.py 열 이름 그대로(모델명만 뽑은 값 같은 새 칸이 아니다). 고를 수 있는 값은 rules/catalog.json과 같게.
+HISTORY_DIFF_COLUMNS = (C_NAME_KO, C_NAME_EN, C_RECORD)
+
+
+def history_diff_column(shipper_id: str, rules_dir: Path = RULES_DIR) -> str | None:
+    """공개(LSY 읽기용): 표의 구분 칸 = 검역이력 열 이름('한글 제품명(모델넘버)'·'영문 제품명'·'실적접수번호 (승인일)') | None.
+
+    None = '기본값 사용'(설정 비움·모르는 값). 이때의 기존 방식은 **LSY가 표 쪽에서** 적용한다:
+    folder_search_basis가 'model'이면 한글 제품명(모델넘버), 'record'면 영문 제품명.
+    이 함수는 저장된 값만 돌려주고 기존 방식을 대신 계산하지 않는다(표 연결은 LSY FinalEditTable·groupDiff,
+    docs/notes/JUJ/history-diff-column.md)."""
+    v = rule(get_rules(shipper_id, rules_dir), "history_diff_column")
+    return v if v in HISTORY_DIFF_COLUMNS else None
 
 
 def rule(settings: ShipperSettings, key: str, fallback: object = None) -> object:
