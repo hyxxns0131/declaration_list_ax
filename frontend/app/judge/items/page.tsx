@@ -7,9 +7,10 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
-import { ItemSheetPanel } from "@/components/judge/ItemSheetPanel";
+import { ACTION_BORDER, ItemSheetPanel } from "@/components/judge/ItemSheetPanel";
+import { SavedItemSheets } from "@/components/judge/SavedItemSheets";
 import { scheduleHistorySync } from "@/components/judge/historySync";
-import { createItemGoogleSheet } from "@/lib/api/judge";
+import { createItemGoogleSheet, saveItemSheet } from "@/lib/api/judge";
 import { PageHeader } from "@/components/ui/Card";
 import { colors, font, space } from "@/components/ui/tokens";
 import { useShipper } from "@/lib/hooks/useShipper";
@@ -24,6 +25,14 @@ export default function JudgeItemsPage() {
   const [ids, setIds] = useState<string[] | null>(null);
   const [decl, setDecl] = useState("");
   const [sheet, setSheet] = useState<{ text: string; url?: string } | null>(null);
+  const [savedKey, setSavedKey] = useState(0);
+  // 열면 이전 품목사항 목록에 저장(같은 신고건·같은 행이면 시각만 바뀜, 12/07)
+  useEffect(() => {
+    if (!shipperId || !decl || !ids || ids.length === 0) return;
+    saveItemSheet(shipperId, decl, ids)
+      .then(() => setSavedKey((k) => k + 1))
+      .catch(() => undefined);
+  }, [shipperId, decl, ids]);
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     setIds((q.get("rows") ?? "").split(",").map((x) => x.trim()).filter(Boolean));
@@ -70,15 +79,16 @@ export default function JudgeItemsPage() {
               {/* 자리를 늘 잡아 둔다 — 주소가 늦게 와도 버튼이 중간에 튀어나오지 않게(12/07) */}
               {sheet?.url ? (
                 <a href={sheet.url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
-                  <Button>{I.openSheet}</Button>
+                  <Button style={{ borderColor: ACTION_BORDER }}>{I.openSheet}</Button>
                 </a>
               ) : (
-                <Button disabled>{I.openSheet}</Button>
+                <Button disabled style={{ borderColor: ACTION_BORDER }}>{I.openSheet}</Button>
               )}
             </>
           }
         />
       )}
+      {shipperId && <SavedItemSheets shipperId={shipperId} reloadKey={savedKey} onRowChanged={onRowChanged} />}
     </div>
   );
 }

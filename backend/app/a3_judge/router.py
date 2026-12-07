@@ -140,6 +140,35 @@ def saved_declarations(shipper_id: str) -> list[Declaration]:
     return work_db_more.list_declarations(shipper_id)
 
 
+class SavedIn(BaseModel):
+    shipper_id: str
+    declaration_id: str
+    row_ids: list[str]
+
+
+@router.get("/item-sheet/saved")
+def item_sheet_saved(shipper_id: str) -> list[dict]:
+    """한번 만든 품목사항 목록(새것부터, 12/07)."""
+    from app.a3_judge.item_sheet import saved
+
+    return saved.list_saved(shipper_id)
+
+
+@router.post("/item-sheet/saved")
+def item_sheet_save(body: SavedIn) -> dict:
+    from app.a3_judge.item_sheet import saved
+
+    return saved.save(body.shipper_id, body.declaration_id, body.row_ids)
+
+
+@router.delete("/item-sheet/saved/{item_id}")
+def item_sheet_saved_delete(item_id: str) -> dict:
+    """목록에서만 지운다(검역이력·구글 시트는 그대로)."""
+    from app.a3_judge.item_sheet import saved
+
+    return {"ok": saved.delete(item_id)}
+
+
 @router.post("/item-sheet/preview")
 def item_sheet_preview(request: Request, body: RowIds) -> dict:
     return item_sheet.preview(body.row_ids, _token(request))

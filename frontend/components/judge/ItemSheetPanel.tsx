@@ -66,6 +66,9 @@ function CopyChip({ label, value }: { label: string; value: string }) {
   );
 }
 
+/** 시트 열기·전체 복사 버튼 테두리: 기본보다 살짝 진하게(12/07) */
+export const ACTION_BORDER = "#c3cedc";
+
 export function ItemSheetPanel({
   title,
   rowIds,
@@ -176,7 +179,7 @@ export function ItemSheetPanel({
         {saving && <span style={{ color: colors.muted, fontSize: font.sm }}>{P.saving}</span>}
         <span style={{ marginLeft: "auto", display: "flex", gap: space.xs, alignItems: "center", flexWrap: "wrap" }}>
           {actions}
-          <Button onClick={copyAll} disabled={!data}>
+          <Button onClick={copyAll} disabled={!data} style={{ borderColor: ACTION_BORDER }}>
             {copiedAll ? P.copied : `📋 ${P.copyAll}`}
           </Button>
           <Button variant="ghost" onClick={onClose}>
