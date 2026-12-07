@@ -30,3 +30,11 @@ def test_glass_rows_from_law_text():
 
 def test_no_table_in_text():
     assert parse_law_table("관계없는 글") == {}
+
+
+def test_source_label_notice_number() -> None:
+    from app.a3_judge.spec_class.law_table import source_label
+
+    body = "기구 및 용기·포장의 기준 및 규격 (식품의약품안전처 고시 제2026 - 72호)\n가. 유리제 | 구분 | 납"
+    assert source_label(body, {"doc_no": "03", "title": "공전"}) == "공전 구분 표(제2026-72호)"
+    assert "03" in source_label("가. 유리제 | 구분", {"doc_no": "03", "title": "공전"})

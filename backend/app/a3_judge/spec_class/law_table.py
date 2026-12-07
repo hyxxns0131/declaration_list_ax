@@ -96,6 +96,21 @@ def parse_law_table(text: str) -> dict:
     return found
 
 
+_NOTICE = re.compile(r"제\s*(\d{4})\s*[-–]\s*(\d+)\s*호")
+
+
+def source_label(body: str, doc: dict) -> str:
+    """근거에 보일 기준 이름: 본문의 고시 번호(예: 제2026-72호)가 있으면 그것, 없으면 법령자료 번호·제목(12/07).
+    구분 표 바로 앞 고시 번호를 먼저 찾고, 없으면 본문 처음 것."""
+    at = _SECTION.search(body)
+    before = body[: at.start()] if at else ""
+    hits = list(_NOTICE.finditer(before)) or list(_NOTICE.finditer(body))
+    if hits:
+        m = hits[-1] if before and _NOTICE.search(before) else hits[0]
+        return f"공전 구분 표(제{m.group(1)}-{m.group(2)}호)"
+    return f"{SOURCE} — {doc.get('doc_no') or ''} {doc.get('title') or ''}".strip()
+
+
 _CACHE: dict[str, dict] = {}
 
 
@@ -112,7 +127,7 @@ def law_spec_table() -> dict:
             if "공전" in str(d.get("title") or ""):
                 table = parse_law_table(str(d.get("body") or ""))
                 if table:
-                    table["_source"] = f"{SOURCE} — {d.get('doc_no')} {d.get('title')}"  # type: ignore[assignment]
+                    table["_source"] = source_label(str(d.get("body") or ""), d)  # type: ignore[assignment]
                     break
     except Exception:  # noqa: BLE001 — 법령자료를 못 읽어도 판단은 계속(입력값만 정리)
         table = {}

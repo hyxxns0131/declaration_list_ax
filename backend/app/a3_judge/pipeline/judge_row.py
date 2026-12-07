@@ -690,17 +690,21 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
     mats = material_list(row.text(C_MATERIAL))
     cell = row.cells.get(C_SPEC)
     table = ctx.rule(RULE_KEY_SPEC) if ctx else None
+    basis = "기업 설정 구분표" if isinstance(table, dict) and table else ""
     if ctx and not (isinstance(table, dict) and table):
         # 화주 설정 구분표가 없으면 법령자료(공전 원문)의 구분 표(12/04 LSY: 하드코딩 대신 법령에서)
         from app.a3_judge.spec_class.law_table import law_spec_table
 
         table = law_spec_table() or None
+        basis = str((table or {}).get("_source") or "")
     j = judge_spec(mats, row.text(C_SPEC), table if isinstance(table, dict) else None)
+    # 어느 기준으로 판단했는지 근거에 보인다(고시 번호, 12/07 LSY) — 개정되면 바로 알 수 있게
+    spec_note = f"{j.evidence} · 기준: {basis}" if basis and j.evidence else j.evidence
     if not j.families:
         row.set_note(TAG_SPEC, None)
         return
     if j.ai_value:
-        row.set_ai(C_SPEC, j.ai_value, [ev("RULE", "spec_class", j.evidence)])
+        row.set_ai(C_SPEC, j.ai_value, [ev("RULE", "spec_class", spec_note)])
         row.set_note(TAG_SPEC, None)
         return
     got = _spec_from_reports(row, ctx) if ctx and not (cell and cell.value) else None
@@ -728,7 +732,7 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
         row.set_ai(
             C_SPEC,
             None,
-            [ev("RULE", "spec_class", j.evidence)],
+            [ev("RULE", "spec_class", spec_note)],
             flag="need_input",
             memo=need,
         )
