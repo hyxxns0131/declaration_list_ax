@@ -46,6 +46,9 @@ export const HOME = {
   },
   // 12/06 탭 간소화: 검역 신고 리스트 › ① 전체 등록 사항 맨 위 '서류 불러오기' 줄
   importBar: {
+    shipNone: "선적서류: 새로 가져올 폴더 없음(이미 가져옴)",
+    shipFail: "선적서류를 가져오지 못함:",
+    shipDone: (n: number, failed: number) => `선적서류 폴더 ${n}개 가져옴${failed ? ` · ${failed}개 실패(하나씩 고르기에서 확인)` : ""}`,
     progress: {
       title: "드라이브에서 가져오는 중이에요. 다른 화면에 다녀와도 서버에서는 계속됩니다",
       steps: { inbox: "선적서류", decl: "수입신고서·성적서" },

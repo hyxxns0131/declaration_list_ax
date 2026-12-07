@@ -16,7 +16,7 @@ import { Card } from "@/components/ui/Card";
 import { ErrorLine, Notice } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { getShipments, refreshHistory } from "@/lib/api/history";
-import { scanInbox } from "@/lib/api/reader";
+import { importSource, listSource, scanInbox } from "@/lib/api/reader";
 import { getShipper } from "@/lib/api/settings";
 import { T } from "@/lib/text/common";
 import { HOME } from "@/lib/text/home";
@@ -77,7 +77,8 @@ export function DocImportBar({
     setBusy("inbox");
     try {
       const out = await scanInbox(shipperId);
-      setNote(out.ok ? U.inboxDone(out.imported.length) : out.reason);
+      const msg = out.ok ? U.inboxDone(out.imported.length) : out.reason;
+      setNote((prev) => (prev ? `${prev} · ${msg}` : msg)); // 선적서류 결과 뒤에 이어 붙임
       changed();
     } catch (e) {
       setError(e);
@@ -100,8 +101,33 @@ export function DocImportBar({
   const reg = useRegistryImport({ shipperId, shipperName, onChanged: () => changed() });
   // 드라이브 한 번에: 접수 폴더(inbox 켜진 화주만) → 수입신고서·성적서 → 선적서류 수입신고서(품목코드), 12/07
   const [driveDone, setDriveDone] = useState(false);
+  // 1단계 선적서류: 기능1 '드라이브 선적서류 폴더'에서 아직 안 가져온 폴더를 모두 가져온다(화주 설정과 상관없이 A·B 똑같이, 12/07).
+  // 같은 파일은 백엔드가 다시 가져오지 않는다. 접수 폴더 자동 처리(inbox)가 켜진 화주는 그것도 이어서.
+  const fromShipFolders = async () => {
+    setBusy("inbox");
+    try {
+      const list = await listSource("drive", shipperId, false, shipperName);
+      const todo = list.shipments.filter((x) => !x.imported);
+      if (!list.ok || todo.length === 0) {
+        setNote(list.ok ? B.shipNone : `${B.shipFail} ${list.reason}`);
+        return;
+      }
+      const labels = Object.fromEntries(todo.map((x) => [x.key, x.label]));
+      const res = await importSource("drive", shipperId, todo.map((x) => x.key), labels);
+      const got = res.results.filter((r) => r.status === "imported" || r.status === "added").length;
+      const failed = res.results.filter((r) => r.status === "failed").length;
+      setNote(res.ok ? B.shipDone(got, failed) : `${B.shipFail} ${res.reason}`);
+      changed();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy("");
+    }
+  };
   const fromDriveAll = async () => {
     setDriveDone(false);
+    setNote("");
+    await fromShipFolders();
     if (inboxOn) await scan();
     await reg.fromDrive();
     setDriveDone(true); // 끝나면 '다 됐어요'(기다리지 않게, 12/07). 판단 다시 하기는 onImported
@@ -143,7 +169,7 @@ export function DocImportBar({
       <DriveProgress
         shipperId={shipperId}
         steps={[
-          ...(inboxOn ? [{ key: "inbox", label: B.progress.steps.inbox }] : []),
+          { key: "inbox", label: B.progress.steps.inbox },
           { key: "decl", label: B.progress.steps.decl },
         ]}
         // 품목코드 읽기는 따로 단계로 보이지 않고 '수입신고서' 단계 안 진행 바로만(12/07)
