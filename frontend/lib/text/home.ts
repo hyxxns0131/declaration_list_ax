@@ -56,6 +56,7 @@ export const HOME = {
       state: { done: " (끝남)", now: " (진행 중)", next: " (대기)" },
       preparing: "파일 목록을 확인하는 중…",
       shipping: "선적서류 폴더를 확인하고 가져오는 중…",
+      folders: "선적서류 폴더",
       finished: "다 됐어요",
       close: "닫기",
       count: (label: string, done: number, total: number) => `${label} ${done} / ${total}`,

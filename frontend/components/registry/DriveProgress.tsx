@@ -17,6 +17,7 @@ export function DriveProgress({
   current,
   done: finished = false,
   onClose,
+  local = null,
 }: {
   shipperId: string;
   steps: DriveStep[];
@@ -24,6 +25,8 @@ export function DriveProgress({
   /** 모두 끝남 → 단계 모두 ✓ + '다 됐어요' (12/07) */
   done?: boolean;
   onClose?: () => void;
+  /** 화면이 직접 세는 진행(선적서류 폴더 n/m, 12/07) — 있으면 서버 숫자 대신 */
+  local?: { done: number; total: number } | null;
 }) {
   const [prog, setProg] = useState<Prog | null>(null);
   // 화면을 옮겼다 돌아오면 이 화면은 진행 중인 줄 모른다 → 서버에 아직 돌고 있으면 그 단계로 보여 준다(12/07)
@@ -71,10 +74,10 @@ export function DriveProgress({
   const now = current || fromServer;
   if (!now && !finished) return null;
   const at = finished ? steps.length : steps.findIndex((s) => s.key === now);
-  const total = prog?.stage ? prog.total : 0;
-  const done = prog?.stage ? Math.min(prog.done, total) : 0;
+  const total = local ? local.total : prog?.stage ? prog.total : 0;
+  const done = local ? local.done : prog?.stage ? Math.min(prog.done, total) : 0;
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-  const label = prog?.stage ? P.stage[prog.stage] : "";
+  const label = local ? P.folders : prog?.stage ? P.stage[prog.stage] : "";
 
   return (
     <div

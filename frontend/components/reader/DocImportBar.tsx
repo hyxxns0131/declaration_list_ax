@@ -101,6 +101,7 @@ export function DocImportBar({
   const reg = useRegistryImport({ shipperId, shipperName, onChanged: () => changed() });
   // 드라이브 한 번에: 접수 폴더(inbox 켜진 화주만) → 수입신고서·성적서 → 선적서류 수입신고서(품목코드), 12/07
   const [driveDone, setDriveDone] = useState(false);
+  const [shipProg, setShipProg] = useState<{ done: number; total: number } | null>(null);
   // 1단계 선적서류: 기능1 '드라이브 선적서류 폴더'에서 아직 안 가져온 폴더를 모두 가져온다(화주 설정과 상관없이 A·B 똑같이, 12/07).
   // 같은 파일은 백엔드가 다시 가져오지 않는다. 접수 폴더 자동 처리(inbox)가 켜진 화주는 그것도 이어서.
   const fromShipFolders = async () => {
@@ -112,15 +113,25 @@ export function DocImportBar({
         setNote(list.ok ? B.shipNone : `${B.shipFail} ${list.reason}`);
         return;
       }
-      const labels = Object.fromEntries(todo.map((x) => [x.key, x.label]));
-      const res = await importSource("drive", shipperId, todo.map((x) => x.key), labels);
-      const got = res.results.filter((r) => r.status === "imported" || r.status === "added").length;
-      const failed = res.results.filter((r) => r.status === "failed").length;
-      setNote(res.ok ? B.shipDone(got, failed) : `${B.shipFail} ${res.reason}`);
+      // 폴더 하나씩 가져와서 진행 바에 n/m을 보인다(12/07)
+      let got = 0;
+      let failed = 0;
+      for (const [i, x] of todo.entries()) {
+        setShipProg({ done: i, total: todo.length });
+        try {
+          const res = await importSource("drive", shipperId, [x.key], { [x.key]: x.label });
+          got += res.results.filter((r) => r.status === "imported" || r.status === "added").length;
+          failed += res.ok ? res.results.filter((r) => r.status === "failed").length : 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      setNote(B.shipDone(got, failed));
       changed();
     } catch (e) {
       setError(e);
     } finally {
+      setShipProg(null);
       setBusy("");
     }
   };
@@ -175,6 +186,7 @@ export function DocImportBar({
         // 품목코드 읽기는 따로 단계로 보이지 않고 '수입신고서' 단계 안 진행 바로만(12/07)
         current={busy === "inbox" ? "inbox" : reg.phase === "codes" ? "decl" : reg.phase}
         done={driveDone && busy === "" && !reg.busy}
+        local={busy === "inbox" ? shipProg : null}
         onClose={() => setDriveDone(false)}
       />
       {note && <Notice>{note}</Notice>}
