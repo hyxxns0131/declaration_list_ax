@@ -44,6 +44,9 @@ export const REGISTRY = {
   approvalLookup: "승인일 조회",
   approvalHint: "유니패스 검사검역내역으로 승인일(결정일)을 찾습니다(live 모드)",
   edit: "수정",
+  // 만료 알림 표는 번호·상태만, 나머지는 [자세히 보기]로 펼침(HS 요청 12/07)
+  detailOpen: "자세히 보기",
+  detailClose: "접기",
   products: "실적 인정 모델",
   samples: "시험성적서 검체",
   memo: "메모",
