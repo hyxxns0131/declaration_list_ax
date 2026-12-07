@@ -222,7 +222,12 @@ def register_record_folders(shipper_id: str, found: list[tuple[str, str, str]]) 
         prod = latest_for_model(shipper_id, model.upper()) if model else None
         if prod:
             # 실적 재질 = 같은 모델 수입신고서 재질(이 실적을 빌려 쓴 서류 신고) — 확인 필요
-            rec.materials = rec.materials or list(prod.get("materials") or [])
+            # 12/07 LSY: 자기 수입신고서가 없는 실적이면 성적서 재질이 있어도 합친다(성적서 JSON에 일부 검체만 있을 수 있음)
+            own_decl = any(e.source == "IMPORT_DECL" for e in rec.evidence)
+            if own_decl:
+                rec.materials = rec.materials or list(prod.get("materials") or [])
+            else:
+                rec.materials = sorted({*rec.materials, *(prod.get("materials") or [])})
             rec.factory_code = rec.factory_code or prod.get("maker_code") or ""
             rec.factory_name = rec.factory_name or prod.get("maker_name") or ""
             rec.factory_address = rec.factory_address or prod.get("maker_address") or ""

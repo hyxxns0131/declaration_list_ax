@@ -214,3 +214,17 @@ def test_test_report_keeps_import_decl_materials() -> None:
     c = Candidate(cand_id="c", kind="시험성적서", filename="R2 시험성적서.json", receipt_no="R2",
                   materials=["알루미늄"])  # fmt: skip
     assert _merge_record(rec, c).materials == ["고무제"]
+
+
+def test_partial_test_report_keeps_folder_materials() -> None:
+    """12/07: 성적서 JSON에 검체가 일부(유리)만 있어도 폴더 실적의 다른 재질은 남긴다(합집합)."""
+    from app.a2_registry.upload.models import Candidate
+    from app.a2_registry.upload.service import _merge_record
+    from app.core.schema.fields import Evidence
+    from app.core.schema.record import Record
+
+    rec = Record(record_no="R3", materials=["고무제", "스테인레스"])
+    rec.evidence.append(Evidence(source="RULE", ref="drive-folder:R3", note="정밀 실적 폴더"))
+    c = Candidate(cand_id="c", kind="시험성적서", filename="R3 시험성적서.json", receipt_no="R3",
+                  materials=["무착색유리제(가열조리용)"])  # fmt: skip
+    assert _merge_record(rec, c).materials == ["고무제", "무착색유리제(가열조리용)", "스테인레스"]
