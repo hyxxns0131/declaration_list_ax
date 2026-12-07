@@ -67,10 +67,13 @@ export default function JudgeItemsPage() {
           actions={
             <>
               {shipperId && <ItemSheetButton shipperId={shipperId} selectedRowIds={ids} onCreated={noop} lazy />}
-              {sheet?.url && (
+              {/* 자리를 늘 잡아 둔다 — 주소가 늦게 와도 버튼이 중간에 튀어나오지 않게(12/07) */}
+              {sheet?.url ? (
                 <a href={sheet.url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
                   <Button>{I.openSheet}</Button>
                 </a>
+              ) : (
+                <Button disabled>{I.openSheet}</Button>
               )}
             </>
           }
