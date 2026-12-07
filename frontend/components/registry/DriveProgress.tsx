@@ -26,6 +26,29 @@ export function DriveProgress({
   onClose?: () => void;
 }) {
   const [prog, setProg] = useState<Prog | null>(null);
+  // 화면을 옮겼다 돌아오면 이 화면은 진행 중인 줄 모른다 → 서버에 아직 돌고 있으면 그 단계로 보여 준다(12/07)
+  const [serverStage, setServerStage] = useState("");
+  useEffect(() => {
+    if (current || finished) {
+      setServerStage("");
+      return;
+    }
+    let stop = false;
+    const tick = () =>
+      getDriveProgress(shipperId)
+        .then((p) => {
+          if (stop) return;
+          setServerStage(p.stage);
+          setProg(p.stage ? p : null);
+        })
+        .catch(() => undefined);
+    void tick();
+    const id = window.setInterval(() => void tick(), 2000);
+    return () => {
+      stop = true;
+      window.clearInterval(id);
+    };
+  }, [shipperId, current, finished]);
   useEffect(() => {
     if (!current || current === "inbox") {
       setProg(null);
@@ -44,8 +67,10 @@ export function DriveProgress({
     };
   }, [shipperId, current]);
 
-  if (!current && !finished) return null;
-  const at = finished ? steps.length : steps.findIndex((s) => s.key === current);
+  const fromServer = !current && serverStage ? (serverStage === "item_codes" ? "codes" : "decl") : "";
+  const now = current || fromServer;
+  if (!now && !finished) return null;
+  const at = finished ? steps.length : steps.findIndex((s) => s.key === now);
   const total = prog?.stage ? prog.total : 0;
   const done = prog?.stage ? Math.min(prog.done, total) : 0;
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
@@ -93,7 +118,7 @@ export function DriveProgress({
           ×
         </button>
       )}
-      {!finished && current !== "inbox" && (
+      {!finished && now !== "inbox" && (
         <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
           <div style={{ width: 160, height: 6, background: colors.border, borderRadius: 999, overflow: "hidden" }}>
             <div

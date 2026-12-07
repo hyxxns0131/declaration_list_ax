@@ -63,7 +63,7 @@ export default function JudgeItemsPage() {
 
   return (
     <div style={{ display: "grid", gap: space.md }}>
-      <PageHeader title={I.title} sub={I.sub} />
+      <PageHeader title={I.titleOf(shipperId)} />
       <Link href="/judge/item-sheet/" style={{ fontSize: font.sm }}>
         {I.back}
       </Link>

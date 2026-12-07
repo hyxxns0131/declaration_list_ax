@@ -204,7 +204,8 @@ export const JUDGE = {
   },
   itemsPage: {
     title: "품목사항",
-    sub: "검역이력에서 체크한 같은 신고건 행을 유니패스 품목사항 양식 순서로 보여 줍니다. 칸을 끌어 고르고 Ctrl+C로 여러 행을 한 번에 복사하세요.",
+    // 화주 가명: 'A' → '품목사항 A사'(이미 '사'로 끝나면 그대로), 12/07
+    titleOf: (shipperId: string) => (shipperId ? `품목사항 ${shipperId.endsWith("사") ? shipperId : `${shipperId}사`}` : "품목사항"),
     openSheet: "시트 열기 ↗",
     back: "← 검역이력에서 다시 고르기",
     saved: {
