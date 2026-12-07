@@ -185,6 +185,19 @@ export default function JudgePage() {
           reloadKey={importKey}
           onChanged={() => void load()}
           onOpenReview={(rowId) => rowId && setDrawerRow(rowId)}
+          onImported={() => {
+            // 가져오기가 끝나면 새로고침 없이 다시 판단 → 표 다시 읽기(12/07)
+            setBusy(true);
+            rejudgeShipper(shipperId, true)
+              .catch(() => undefined)
+              .then((r) => {
+                if (r?.rejudged) scheduleHistorySync(shipperId);
+              })
+              .finally(() => {
+                setBusy(false);
+                void load();
+              });
+          }}
         />
       )}
       {fillMsg && <Notice>{fillMsg}</Notice>}

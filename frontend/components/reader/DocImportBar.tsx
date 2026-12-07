@@ -32,6 +32,7 @@ export function DocImportBar({
   reloadKey,
   onChanged,
   onOpenReview,
+  onImported,
 }: {
   shipperId: string;
   shipperName: string;
@@ -40,6 +41,8 @@ export function DocImportBar({
   onChanged: () => void;
   /** 서류 대조 서랍 열기(행 id가 있으면 그 행) */
   onOpenReview: (rowId?: string) => void;
+  /** 드라이브 가져오기가 모두 끝남 → 화면이 다시 판단하게(12/07) */
+  onImported?: () => void;
 }) {
   const [ships, setShips] = useState<Shipment[] | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -96,9 +99,13 @@ export function DocImportBar({
   };
   const reg = useRegistryImport({ shipperId, shipperName, onChanged: () => changed() });
   // 드라이브 한 번에: 접수 폴더(inbox 켜진 화주만) → 수입신고서·성적서 → 선적서류 수입신고서(품목코드), 12/07
+  const [driveDone, setDriveDone] = useState(false);
   const fromDriveAll = async () => {
+    setDriveDone(false);
     if (inboxOn) await scan();
     await reg.fromDrive();
+    setDriveDone(true); // 끝나면 '다 됐어요'(기다리지 않게, 12/07). 판단 다시 하기는 onImported
+    onImported?.();
   };
   const openUpload = (fid?: string) => {
     setFolderId(fid);
@@ -141,6 +148,8 @@ export function DocImportBar({
           { key: "codes", label: B.progress.steps.codes },
         ]}
         current={busy === "inbox" ? "inbox" : reg.phase}
+        done={driveDone && busy === "" && !reg.busy}
+        onClose={() => setDriveDone(false)}
       />
       {note && <Notice>{note}</Notice>}
       {reg.messages}

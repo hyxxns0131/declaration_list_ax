@@ -11,7 +11,20 @@ const P = HOME.importBar.progress;
 
 export type DriveStep = { key: string; label: string };
 
-export function DriveProgress({ shipperId, steps, current }: { shipperId: string; steps: DriveStep[]; current: string }) {
+export function DriveProgress({
+  shipperId,
+  steps,
+  current,
+  done: finished = false,
+  onClose,
+}: {
+  shipperId: string;
+  steps: DriveStep[];
+  current: string;
+  /** 모두 끝남 → 단계 모두 ✓ + '다 됐어요' (12/07) */
+  done?: boolean;
+  onClose?: () => void;
+}) {
   const [prog, setProg] = useState<Prog | null>(null);
   useEffect(() => {
     if (!current || current === "inbox") {
@@ -31,8 +44,8 @@ export function DriveProgress({ shipperId, steps, current }: { shipperId: string
     };
   }, [shipperId, current]);
 
-  if (!current) return null;
-  const at = steps.findIndex((s) => s.key === current);
+  if (!current && !finished) return null;
+  const at = finished ? steps.length : steps.findIndex((s) => s.key === current);
   const total = prog?.stage ? prog.total : 0;
   const done = prog?.stage ? Math.min(prog.done, total) : 0;
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
@@ -42,9 +55,9 @@ export function DriveProgress({ shipperId, steps, current }: { shipperId: string
     <div
       role="status"
       aria-live="polite"
-      style={{ marginTop: space.sm, padding: space.sm, background: colors.bgSubtle, border: `1px solid ${colors.border}`, borderRadius: 10, display: "grid", gap: space.xs }}
+      title={finished ? undefined : P.title}
+      style={{ marginTop: space.sm, padding: `6px ${space.sm}px`, background: colors.bgSubtle, border: `1px solid ${colors.border}`, borderRadius: 10, display: "flex", alignItems: "center", gap: space.md, flexWrap: "wrap" }}
     >
-      <div style={{ fontSize: font.sm, color: colors.muted }}>{P.title}</div>
       <ol style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", alignItems: "center", gap: space.xs, flexWrap: "wrap" }}>
         {steps.map((s, i) => {
           const state = i < at ? "done" : i === at ? "now" : "next";
@@ -70,14 +83,24 @@ export function DriveProgress({ shipperId, steps, current }: { shipperId: string
           );
         })}
       </ol>
-      {current !== "inbox" && (
-        <div style={{ display: "grid", gap: 2 }}>
-          <div style={{ height: 6, background: colors.border, borderRadius: 999, overflow: "hidden" }}>
+      {finished && (
+        <span style={{ fontSize: font.sm, color: colors.ok, fontWeight: 600 }}>
+          ✓ {P.finished}
+        </span>
+      )}
+      {finished && onClose && (
+        <button type="button" onClick={onClose} aria-label={P.close} style={{ marginLeft: "auto", border: 0, background: "none", color: colors.muted, cursor: "pointer", fontSize: font.md }}>
+          ×
+        </button>
+      )}
+      {!finished && current !== "inbox" && (
+        <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
+          <div style={{ width: 160, height: 6, background: colors.border, borderRadius: 999, overflow: "hidden" }}>
             <div
               style={{ width: total > 0 ? `${pct}%` : "30%", height: "100%", background: colors.primary, borderRadius: 999, transition: "width .4s" }}
             />
           </div>
-          <div style={{ fontSize: font.sm, color: colors.muted }}>{total > 0 ? P.count(label, done, total) : P.preparing}</div>
+          <div style={{ fontSize: font.sm, color: colors.muted, whiteSpace: "nowrap" }}>{total > 0 ? P.count(label, done, total) : P.preparing}</div>
         </div>
       )}
     </div>
