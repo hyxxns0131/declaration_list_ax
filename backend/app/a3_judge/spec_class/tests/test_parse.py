@@ -33,3 +33,16 @@ def test_missing_inputs():
 
 def test_unreadable_text_kept():
     assert canonical("  잘   모름 ") == "잘 모름"
+
+
+def test_depth_compare_words():
+    """12/07: '이상'·'미만'을 구분하고 '액체를 채웠을 때' 같은 앞말은 무시."""
+    from app.a3_judge.spec_class.parse import canonical, same_spec
+
+    assert canonical("액체를 채웠을 때 깊이 2.5 cm 이상") == "깊이 2.5cm 이상"
+    assert same_spec("액체를 채웠을 때 깊이 2.5 cm 이상", "깊이 2.5cm 이상")
+    assert not same_spec("깊이 2.5cm 이상", "깊이 2.5cm 미만")
+    assert (
+        canonical("깊이 2.5cm 이상, 용량 600mL 이상 3L 미만")
+        == "깊이 2.5cm 이상, 용량 600mL 이상 3L 미만"
+    )

@@ -72,3 +72,13 @@ def test_spec_from_test_limits():
     assert unit_conditions("컵 [단위 mg/L | 납 1.5 | 카드뮴 0.5]", mats, t) == [
         "깊이 2.5cm 이상, 용량 600mL 미만"
     ]
+
+
+def test_lookup_with_compare_words():
+    from app.a3_judge.spec_class.parse import parse_spec
+
+    t = parse_law_table(TEXT)
+    label, _ = lookup("유리제", parse_spec("깊이 2.5cm 미만"), t)
+    assert label and "미만" in label
+    label, _ = lookup("유리제", parse_spec("깊이 2.5cm 이상, 가열조리용"), t)
+    assert label and label.endswith("가열조리용")
