@@ -85,7 +85,7 @@ export const JUDGE = {
       title: "라벨 읽기",
       button: "라벨",
       buttonHint: "이 모델 현품 라벨에서 재질 표기 읽기(참고용 — 재질 칸은 누를 때만 바뀜)",
-      modalTitle: (model: string) => `라벨 읽기 — ${model || "모델 코드 없음"}`,
+      modalTitle: (model: string) => `라벨 읽기 · ${model || "모델 코드 없음"}`,
       open: "라벨 읽기 ▶",
       back: "← 뒤로",
       read: "라벨 읽기",

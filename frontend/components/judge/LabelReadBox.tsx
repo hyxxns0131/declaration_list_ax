@@ -230,6 +230,7 @@ export function LabelReadBox({
   shipperId,
   onChanged,
   autoRead = false,
+  showTitle = true,
 }: {
   rowId: string;
   model: string;
@@ -237,6 +238,8 @@ export function LabelReadBox({
   onChanged?: () => void;
   /** true면 열자마자 라벨을 읽는다(버튼 두 번 누르지 않게, 12/07) */
   autoRead?: boolean;
+  /** false면 제목을 그리지 않음(창 제목이 이미 같을 때, 12/07) */
+  showTitle?: boolean;
 }) {
   const [view, setView] = useState<LabelView | null>(null);
   const [busy, setBusy] = useState(false);
@@ -296,7 +299,7 @@ export function LabelReadBox({
     return (
       <div style={{ display: "grid", gap: space.sm }}>
         <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
-          <b style={{ fontSize: font.lg }}>{`${L.title} · ${model}`}</b>
+          {showTitle && <b style={{ fontSize: font.lg }}>{L.modalTitle(model)}</b>}
           <Button small onClick={read} disabled={busy} style={{ marginLeft: "auto" }}>
             {busy ? L.reading : s ? L.reread : L.read}
           </Button>
