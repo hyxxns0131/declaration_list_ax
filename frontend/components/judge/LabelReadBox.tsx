@@ -228,8 +228,15 @@ export function LabelReadBox({
     setView(null);
     setError(null);
     setOpen(false);
-    if (autoRead) void read();
-    else getLabel(rowId).then(setView).catch(setError);
+    // 이미 읽은 결과가 있으면 그걸 바로 보여 주고 AI를 다시 부르지 않는다. 없을 때만 바로 읽기(12/07)
+    getLabel(rowId)
+      .then((v) => {
+        setView(v);
+        if (!autoRead) return;
+        if (v.stored) setOpen(true);
+        else void read();
+      })
+      .catch(setError);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowId]);
 
