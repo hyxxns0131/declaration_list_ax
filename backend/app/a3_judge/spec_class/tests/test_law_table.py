@@ -52,3 +52,23 @@ def test_depth_from_lead_unit():
     mats = ["무착색유리제(가열조리용)"]
     assert unit_conditions("바스켓 전면 [단위 µg/cm2]", mats, t) == ["깊이 2.5cm 미만"]
     assert unit_conditions("바스켓 전면", mats, t) == []
+
+
+def test_spec_from_test_limits():
+    """성적서 기준 수치(납·카드뮴)와 같은 공전 표 행 → 용량 구간까지(12/07)."""
+    from app.a3_judge.pipeline.judge_row import unit_conditions
+    from app.a3_judge.spec_class.law_table import spec_for_test
+
+    t = parse_law_table(TEXT)
+    assert spec_for_test("유리제", "area", t, True, {"납": 8, "카드뮴": 0.7}) == "깊이 2.5cm 미만"
+    assert (
+        spec_for_test("유리제", "volume", t, False, {"납": 0.75, "카드뮴": 0.25})
+        == "깊이 2.5cm 이상, 용량 600mL 이상 3L 미만"
+    )
+    assert (
+        spec_for_test("유리제", "volume", t, None, {"납": 0.5}) == "깊이 2.5cm 이상"
+    )  # 겹치면 깊이만
+    mats = ["유리제"]
+    assert unit_conditions("컵 [단위 mg/L | 납 1.5 | 카드뮴 0.5]", mats, t) == [
+        "깊이 2.5cm 이상, 용량 600mL 미만"
+    ]

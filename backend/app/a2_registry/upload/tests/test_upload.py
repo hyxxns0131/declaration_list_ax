@@ -22,11 +22,14 @@ def test_test_units_to_part():
                 }
             ],
             "tests": [
-                {"item": "납", "unit": "µg/cm2", "remark": "검체(1)"},
-                {"item": "카드뮴", "unit": "µg/cm2", "remark": "검체(1)"},
+                {"item": "납", "unit": "µg/cm2", "limit": "8 이하", "remark": "검체(1)"},
+                {"item": "카드뮴", "unit": "µg/cm2", "limit": "0.7 이하", "remark": "검체(1)"},
             ],
         }
     )
     attach_test_units(r.samples, r.tests)
     s = r.samples[0]
-    assert part_with_remark_spec(s.part, s.remark, s.unit) == "바스켓 전면 [단위 µg/cm2]"
+    assert (
+        part_with_remark_spec(s.part, s.remark, s.unit)
+        == "바스켓 전면 [단위 µg/cm2 | 납 8 | 카드뮴 0.7]"
+    )

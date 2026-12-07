@@ -549,17 +549,22 @@ def unit_conditions(sample_text: str, materials: list[str], table: dict | None) 
     """검체 부위에 남긴 시험 기준 단위('[단위 µg/cm2]') → 공전 표에서 그 단위를 쓰는 깊이 조건(12/07 LSY).
     예: 유리제 납·카드뮴이 ㎍/㎠(면적당)면 표의 '깊이 2.5cm 미만' 행. 표가 없거나 갈리면 []."""
     from app.a3_judge.spec_class.family import families_in
-    from app.a3_judge.spec_class.law_table import depth_for_unit, unit_kind
+    from app.a3_judge.spec_class.law_table import spec_for_test, unit_kind
 
     m = _UNIT_TAG.search(sample_text or "")
     fams = families_in(materials)
     if not m or not table or len(fams) != 1:
         return []
-    kind = unit_kind(m.group(1))
+    unit, *lim_txt = [x.strip() for x in m.group(1).split("|")]
+    kind = unit_kind(unit)
+    limits = {}
+    for x in lim_txt:  # '납 8' → {'납': 8.0}
+        if (p := re.match(r"(\S+)\s+([\d.]+)", x)) is not None:
+            limits[p.group(1)] = float(p.group(2))
     heat = None
     if fams[0] == "유리제":
         heat = any("가열조리용" in x and "이외" not in x for x in materials) or None
-    cond = depth_for_unit(fams[0], kind, table, heat) if kind else ""
+    cond = spec_for_test(fams[0], kind, table, heat, limits) if kind else ""
     return [cond] if cond else []
 
 
@@ -577,7 +582,7 @@ def _spec_from_reports(
         for sp in rec.sample_parts if rec else []:
             part = re.split(r"[*:\d]", _UNIT_TAG.sub("", sp.part or ""))[0].strip()
             if u := _UNIT_TAG.search(sp.part or ""):
-                part = f"{part} · 납·카드뮴 기준 단위 {u.group(1).strip()}".strip(" ·")
+                part = f"{part} · 기준 {u.group(1).replace('|', '·').strip()}".strip(" ·")
             conds = (
                 spec_conditions(f"{sp.part} {sp.material}")
                 or spec_conditions(rec.spec_class)

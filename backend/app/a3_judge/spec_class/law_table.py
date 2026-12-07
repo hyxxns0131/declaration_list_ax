@@ -33,6 +33,52 @@ def unit_kind(text: str) -> str:
     return ""
 
 
+def _ml_txt(v: float) -> str:
+    return f"{v / 1000:g}L" if v >= 1000 else f"{v:g}mL"
+
+
+def _cond_text(r: dict) -> str:
+    """표 행 → '깊이 2.5cm 이상, 용량 600mL 이상 3L 미만'(RULES 11-5 적는 법에 맞춤)."""
+    out = []
+    if r.get("depth_max_cm") is not None:
+        out.append(f"깊이 {r['depth_max_cm']:g}cm 미만")
+    elif r.get("depth_min_cm") is not None:
+        out.append(f"깊이 {r['depth_min_cm']:g}cm 이상")
+    lo, hi = r.get("volume_min_ml"), r.get("volume_max_ml")
+    if lo is not None and hi is not None:
+        out.append(f"용량 {_ml_txt(lo)} 이상 {_ml_txt(hi)} 미만")
+    elif lo is not None:
+        out.append(f"용량 {_ml_txt(lo)} 이상")
+    elif hi is not None:
+        out.append(f"용량 {_ml_txt(hi)} 미만")
+    return ", ".join(out)
+
+
+def spec_for_test(
+    family: str, kind: str, table: dict, heat: bool | None = None, limits: dict | None = None
+) -> str:
+    """성적서 기준 단위(+ 기준 수치)와 같은 공전 표 행의 구분 글자(12/07 LSY).
+    수치가 있으면 수치까지 같은 행만 → 용량 구간까지. 행이 갈리면 공통인 깊이만, 그것도 갈리면 ''."""
+    rows = [
+        r
+        for r in table.get(family) or []
+        if isinstance(r, dict) and r.get("unit") == kind and not r.get("flat")
+    ]
+    if heat is not None:
+        rows = [r for r in rows if r.get("heat") in (None, heat)] or rows
+    if limits:
+        hit = [
+            r
+            for r in rows
+            if (common := set(limits) & set(r.get("limits") or {}))
+            and all(abs(float(limits[k]) - r["limits"][k]) < 1e-9 for k in common)
+        ]
+        if len({_cond_text(r) for r in hit}) == 1:
+            return _cond_text(hit[0])
+        rows = hit or rows
+    return depth_for_unit(family, kind, {family: rows}, None)
+
+
 def depth_for_unit(family: str, kind: str, table: dict, heat: bool | None = None) -> str:
     """공전 표에서 이 단위(면적당/용량당)를 쓰는 행들의 깊이 조건이 하나로 모이면 '깊이 2.5cm 미만' 같은 글자(12/07 LSY).
     수치는 표에서 읽는다(하드코딩 없음). 표에 단위가 없거나 조건이 갈리면 ''."""
@@ -72,11 +118,20 @@ def _rows(cells: list[str]) -> list[dict]:
     labels: dict[str, str] = {}
     flat_alt = False
     in_values = False
+    items: list[str] = []  # 머리 칸 순서(납·카드뮴 …) — 수치 칸을 항목에 맞춘다(12/07)
+    cur: list[dict] = []  # 지금 수치를 받는 행
+    vi = 0
     for c in cells:
         cc = c.replace(" ", "")
-        if not cc or cc in _HEADER:
+        if not cc:
+            continue
+        if cc in _HEADER:
+            if cc != "구분" and cc not in items:
+                items.append(cc)
             continue
         if _VALUE.search(c):
+            if not in_values:
+                cur, vi = [], 0
             if not in_values and (depth or heat or vol or flat_alt):
                 label = " · ".join(v for k, v in labels.items() if v)
                 unit = {"unit": k} if (k := unit_kind(c)) else {}
@@ -87,6 +142,13 @@ def _rows(cells: list[str]) -> list[dict]:
                 for r in [*new, base]:
                     if r not in out:
                         out.append(r)
+                        cur.append(r)
+            # 수치 칸 = 머리 칸 순서(납 → 카드뮴 …)의 기준값. 성적서 기준과 맞춰 구분을 거꾸로 찾는 데 쓴다(12/07)
+            if num := re.match(r"\s*([\d.]+)", c):
+                item = items[vi] if vi < len(items) else f"항목{vi + 1}"
+                for r in cur:
+                    r.setdefault("limits", {})[item] = float(num.group(1))
+                vi += 1
             in_values = True
             continue
         in_values = False

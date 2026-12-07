@@ -230,6 +230,13 @@ def attach_test_units(samples: list, tests: list) -> None:
         units = {re.sub(r"\s", "", t.unit) for t in mine}
         if len(units) == 1:
             s.unit = mine[0].unit.strip()
+        # 기준 수치(납 8 이하 → '납 8')도 남긴다 → 공전 표에서 같은 기준 행으로 용량 구간까지 짐작(12/07)
+        lims = []
+        for t in mine if len(units) == 1 else []:
+            if (n := re.search(r"[\d.]+", t.limit or "")) and t.item.strip():
+                lims.append(f"{t.item.strip()} {n.group(0)}")
+        if lims:
+            s.unit = " | ".join([s.unit, *lims])
 
 
 def part_with_remark_spec(part: str, remark: str, unit: str = "") -> str:
