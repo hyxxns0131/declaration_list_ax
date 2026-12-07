@@ -2,7 +2,7 @@
 
 POST /registry/upload, POST /registry/upload/{upload_id}/commit
 GET /registry/records, GET·PATCH /registry/records/{record_no}, POST /registry/records/{no}/approval
-GET /registry/records/table · /records/xlsx, POST /registry/records/cells · /records/sheet-sync (실적 관리 엑셀처럼, 12/07)
+GET /registry/records/table · /records/xlsx, POST /registry/records/cells · /records/sheet-sync · /records/fill-blanks (실적 관리 엑셀처럼, 12/07)
 GET /registry/alerts, GET /registry/alerts/preview, POST /registry/alerts/send
 GET /registry/factories, PATCH /registry/factories/{code} (A2-5, factory_codes/router.py)
 """
@@ -20,6 +20,7 @@ from app.a1_history.rows import service as rows_service
 from app.a2_registry.alerts import service as alerts
 from app.a2_registry.factory_codes.router import router as factory_codes_router
 from app.a2_registry.records import service as records
+from app.a2_registry.records_sheet import fill as records_fill
 from app.a2_registry.records_sheet import service as records_sheet
 from app.a2_registry.upload import service as upload
 from app.a3_judge.material.codes import load_known_names
@@ -213,6 +214,12 @@ def records_cells(body: CellsIn) -> dict:
     if by_no:
         fill_service.fill(body.shipper_id)
     return {"saved": len(by_no)}
+
+
+@router.post("/records/fill-blanks")
+def records_fill_blanks(shipper_id: str) -> dict:
+    """빈 신청일(유니패스)·검체 재질·색상(검역이력)만 채운다. 있는 값은 덮지 않는다(HS 12/07)."""
+    return records_fill.fill_blanks(shipper_id)
 
 
 @router.post("/records/sheet-sync")

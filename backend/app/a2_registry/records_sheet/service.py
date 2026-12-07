@@ -14,6 +14,7 @@
 import hashlib
 import io
 import json
+import re
 from datetime import date, datetime
 
 import httpx
@@ -48,6 +49,11 @@ COLUMNS: list[tuple[str, str | None, bool]] = [
     ("비고", "memo", False),
 ]
 HEADERS = [c[0] for c in COLUMNS]
+# 비어 있으면 화면·엑셀에 회색 '확인 필요'(근거를 못 찾은 칸, 채우기는 fill.py). HS 12/07
+NEED_HEADS = ("검체 재질", "부품", "색상", "신청일")
+NEED_TEXT = "확인 필요"
+# 시험성적서 기준 단위 태그(LSY PR #58: 부위 뒤 '[단위 µg/cm2 | 납 8]', 재질 구분 짐작용). 표에는 숨기고, 부품을 고쳐도 지키게 한다
+UNIT_TAG = re.compile(r"\s*\[단위[^\]]*\]")
 # 재질 띠 색(재질마다 돌려 씀) · 만료 임박 만료일 칸 · 만료 줄
 BAND_COLORS = ["FFE699", "F4CCCC", "D9EAD3", "CFE2F3", "D9D2E9", "FCE5CD"]
 HEAD_FILL = "CCCCCC"
@@ -70,7 +76,7 @@ def _cell(rec: Record, head: str) -> str:
     if head == "검체 재질":
         return _uniq([p.material for p in parts if "검체" not in p.material])
     if head == "부품":
-        return _uniq([p.part for p in parts])
+        return _uniq([UNIT_TAG.sub("", p.part) for p in parts])
     if head == "색상":
         return _uniq([p.color for p in parts])
     if head == "실적접수번호":
@@ -144,12 +150,15 @@ def lines(recs: list[Record]) -> list[dict]:
             band += 1
             out.append({"kind": "header", "values": HEADERS})
             for r in m["records"]:
+                vals = row_values(r)
+                need = [i for i, h in enumerate(HEADERS) if h in NEED_HEADS and not vals[i]]
                 out.append(
                     {
                         "kind": "row",
                         "record_no": r.record_no,
                         "status": r.status,
-                        "values": row_values(r),
+                        "values": vals,
+                        "need": need,  # 빈 칸 중 '확인 필요'로 보일 칸 번호
                     }
                 )
     return _mask(out)
@@ -209,6 +218,14 @@ def _items(text: str) -> list[str]:
     return list(dict.fromkeys(x.strip() for x in text.replace("\n", ",").split(",") if x.strip()))
 
 
+def _set_part(p: SamplePart, attr: str, value: str) -> None:
+    """부품을 고칠 때는 숨긴 단위 태그를 그대로 붙여 둔다(재질 구분 짐작이 사라지지 않게)."""
+    if attr == "part":
+        tag = "".join(UNIT_TAG.findall(p.part)).strip()
+        value = f"{UNIT_TAG.sub('', value).strip()} {tag}".strip()
+    setattr(p, attr, value)
+
+
 def _parts_change(rec: Record | None, attr: str, text: str) -> dict:
     """검체 칸 고치기: 값 1개면 모든 검체에, 여러 개면 검체 순서대로(모자라면 검체를 늘림). 비우면 그 칸만 비움."""
     parts = [p.model_copy() for p in (rec.sample_parts if rec else [])]
@@ -217,12 +234,12 @@ def _parts_change(rec: Record | None, attr: str, text: str) -> dict:
         if not parts and items:
             parts = [SamplePart()]
         for p in parts:
-            setattr(p, attr, items[0] if items else "")
+            _set_part(p, attr, items[0] if items else "")
     else:
         while len(parts) < len(items):
             parts.append(SamplePart())
         for i, p in enumerate(parts):
-            setattr(p, attr, items[i] if i < len(items) else "")
+            _set_part(p, attr, items[i] if i < len(items) else "")
     return {"sample_parts": parts}
 
 
@@ -295,11 +312,14 @@ def export_xlsx(shipper_id: str) -> tuple[str, bytes]:
                 c.alignment = Alignment(horizontal="center", vertical="center")
                 c.border = box
         elif k == "row":
+            need = set(x.get("need", []))
             for col, v in enumerate(x["values"], start=1):
-                c = ws.cell(i, col, v)
+                c = ws.cell(i, col, v or (NEED_TEXT if col - 1 in need else v))
                 c.number_format = "@"  # 번호·날짜가 숫자로 바뀌지 않게
                 c.border = box
                 c.alignment = Alignment(vertical="center", wrap_text=True)
+                if col - 1 in need:
+                    c.font = Font(italic=True, color="999999")
                 if x["status"] == "만료":
                     c.fill = PatternFill("solid", fgColor=EXPIRED_FILL)
                     c.font = Font(strike=True, color="808080")
@@ -397,7 +417,11 @@ def _find_or_create(shipper_id: str, folder: str, h: dict[str, str]) -> tuple[st
 
 def sheet_values(ls: list[dict], now: str) -> list[list[str]]:
     """1행 안내(반영 시각) · 2행 빈 줄 · 3행부터 lines()."""
-    return [[f"{NOTICE} (반영 {now})"], [""], *plain_rows(ls)]
+    rows = plain_rows(ls)
+    for x, row in zip(ls, rows, strict=True):
+        for i in x.get("need", []):
+            row[i] = row[i] or NEED_TEXT
+    return [[f"{NOTICE} (반영 {now})"], [""], *rows]
 
 
 TOP = 2  # 시트에서 lines()가 시작하는 행(0부터)

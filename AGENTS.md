@@ -1,7 +1,7 @@
 # AGENTS.md — 기구·용기·포장 검역 신고 리스트 자동 작성 및 이력 관리 프로그램
 
 > 상태: 초안 · 작성일: 2026-11-24 · 작성: KHS(PM)
-> 기준 자료: ① 기업 제안서(hwpx, 첨부 화면 2장) ② SAMC 발표자료 PDF(기구·용기 검역 실무와 프로그램 구현 현황) ③ 11/24 SAMC 미팅 정리 ④ Leafn 저장소 구조 ⑤ SAMC 기존 도구 공유본(SAMC_CUSTOMS_share: 코드, AGENTS.md, MAINTENANCE.md, 프로그램 초기 세팅.md, 검역 이력·품목사항 양식, 검역 데이터 JSON, 법령자료 00~12)
+> 기준 자료: ① 기업 제안서(hwpx, 첨부 화면 2장) ② SAMC 발표자료 PDF(기구·용기 검역 실무와 프로그램 구현 현황) ③ 11/24 SAMC 미팅 정리 ④ SAMC 기존 도구 공유본(SAMC_CUSTOMS_share: 코드, AGENTS.md, MAINTENANCE.md, 프로그램 초기 세팅.md, 검역 이력·품목사항 양식, 검역 데이터 JSON, 법령자료 00~12)
 > 자료가 충돌하면 ③ 미팅 > ① 제안서 > ② PDF 순서로 따른다. 제안서와 달라진 점은 "제안서와 다름: 미팅 11/24 합의"로 표시한다.
 > 팀 변경(HS 12/04): YHS가 팀에서 빠져 2번 영역(`a2_registry/`, 탭 2 서류 등록·만료 알림, `components/registry/`, `lib/api/registry.ts`)은 KHS가 맡는다. 아래 표의 담당도 KHS로 바꿨다(개인 브랜치 YHS는 기록으로만 남김).
 

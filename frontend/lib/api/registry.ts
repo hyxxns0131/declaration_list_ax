@@ -156,7 +156,8 @@ export const undoModelRecord = (shipperId: string, model: string, recordNo: stri
   });
 
 // 실적 관리(엑셀처럼, HS 요청 12/07): 표·칸 저장·xlsx·구글 시트 반영. 칸 순서는 백엔드 records_sheet.COLUMNS 한 곳
-export type RecordTableRow = { record_no: string; status: string; values: string[] };
+/** need = 비어 있어 회색 '확인 필요'로 보일 칸 번호(근거를 못 찾은 칸) */
+export type RecordTableRow = { record_no: string; status: string; values: string[]; need?: number[] };
 /** 줄 모양(12/07, 회사 실적관리 시트와 같게): 업소 → ■ 재질 띠 → 머리글 → 실적(최신이 위) → 빈 줄 */
 export type RecordLine =
   | { kind: "factory"; text: string }
@@ -183,5 +184,9 @@ export async function downloadRecordXlsx(shipperId: string, filename: string): P
   saveBlob(await apiBlob(`/registry/records/xlsx${qs({ shipper_id: shipperId })}`), filename);
 }
 export type RecordSheetOut = { ok: boolean; reason?: string; title?: string; url?: string; rows?: number; at?: string; unchanged?: boolean };
+/** 빈 신청일(유니패스)·검체 재질·색상(검역이력)만 채운다. 있는 값은 덮지 않는다(HS 12/07) */
+export type RecordFillOut = { filled: Record<string, string[]>; checked: number };
+export const fillRecordBlanks = (shipperId: string) =>
+  api<RecordFillOut>(`/registry/records/fill-blanks${qs({ shipper_id: shipperId })}`, { method: "POST" });
 export const syncRecordSheet = (shipperId: string) =>
   api<RecordSheetOut>(`/registry/records/sheet-sync${qs({ shipper_id: shipperId })}`, { method: "POST" });

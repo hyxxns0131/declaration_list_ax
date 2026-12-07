@@ -10,6 +10,9 @@ import type { ClipboardEvent, KeyboardEvent } from "react";
 
 import { colors, font, space } from "@/components/ui/tokens";
 import type { RecordCell, RecordLine, RecordTableOut, RecordTableRow } from "@/lib/api/registry";
+import { REGISTRY } from "@/lib/text/registry";
+
+const S = REGISTRY.recordSheet;
 
 type Pos = { r: number; c: number };
 type Edit = Pos & { text: string };
@@ -458,7 +461,7 @@ export function RecordGrid({
                       }}
                       style={cellStyle(r, c, row)}
                     >
-                      {v}
+                      {v || (row.need?.includes(c) ? <span style={{ color: colors.muted, fontStyle: "italic" }}>{S.needCheck}</span> : null)}
                     </td>
                   );
                 })}
