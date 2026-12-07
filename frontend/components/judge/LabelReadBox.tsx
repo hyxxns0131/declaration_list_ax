@@ -160,8 +160,27 @@ function DocPicker({ rowId, onRead, busy }: { rowId: string; onRead: () => void;
   if (!docs) return <div style={muted}>{L.docsLoading}</div>;
   // 드라이브 폴더 열기 — 화면에 경로(화주 폴더 이름)를 쓰지 않고 링크만 둔다(12/07)
   const link = docs.folder_url ? (
-    <a href={docs.folder_url} target="_blank" rel="noreferrer" style={{ fontSize: font.sm, color: colors.primary }}>
-      {L.openFolder}
+    <a
+      href={docs.folder_url}
+      target="_blank"
+      rel="noreferrer"
+      style={{
+        justifySelf: "start",
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        padding: "6px 12px",
+        borderRadius: 999,
+        border: `1px solid ${colors.primary}`,
+        background: colors.primarySoft,
+        color: colors.brand,
+        fontWeight: 600,
+        fontSize: font.sm,
+        textDecoration: "none",
+        width: "fit-content",
+      }}
+    >
+      📂 {L.openFolder}
     </a>
   ) : null;
   if (docs.basis !== "record") return link; // 모델명 폴더는 그 모델 자료뿐이라 고를 필요 없음
@@ -233,8 +252,7 @@ export function LabelReadBox({
       .then((v) => {
         setView(v);
         if (!autoRead) return;
-        if (v.stored) setOpen(true);
-        else void read();
+        if (!v.stored) void read();
       })
       .catch(setError);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -246,7 +264,7 @@ export function LabelReadBox({
     try {
       const v = await readLabel(rowId);
       setView(v);
-      setOpen(true); // 읽은 결과는 바로 모달로
+      if (!autoRead) setOpen(true); // 읽은 결과는 바로 모달로(바로 읽기 모드는 그 자리에)
       if (v.ok) onChanged?.();
     } catch (e) {
       setError(e);
@@ -256,6 +274,38 @@ export function LabelReadBox({
   }
 
   const s = view?.stored;
+  const detail = view && (
+    <>
+      {/* 실적번호 폴더라 자료를 못 정했을 때, 또는 실적번호 폴더에서 읽었을 때: 고를 목록 */}
+      <DocPicker rowId={rowId} onRead={() => void read()} busy={busy} />
+      <LabelDetail
+        view={view}
+        rowId={rowId}
+        model={model}
+        shipperId={shipperId}
+        onSaved={() => getLabel(rowId).then(setView).catch(setError)}
+        onApplied={() => {
+          getLabel(rowId).then(setView).catch(setError);
+          onChanged?.();
+        }}
+      />
+    </>
+  );
+  // 바로 읽기(창 안): 결과 창을 한 번 더 띄우지 않고 이 자리에 다 보인다(12/07)
+  if (autoRead)
+    return (
+      <div style={{ display: "grid", gap: space.sm }}>
+        <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+          <b style={{ fontSize: font.lg }}>{`${L.title} · ${model}`}</b>
+          <Button small onClick={read} disabled={busy} style={{ marginLeft: "auto" }}>
+            {busy ? L.reading : s ? L.reread : L.read}
+          </Button>
+        </div>
+        {error !== null && <ErrorLine error={error} />}
+        {busy && !view && <div style={muted}>{L.reading}</div>}
+        {detail}
+      </div>
+    );
   return (
     <div style={{ marginTop: space.xs, borderTop: `1px solid ${colors.border}`, paddingTop: space.xs, display: "grid", gap: 4 }}>
       <b>{L.title}</b>
@@ -283,19 +333,7 @@ export function LabelReadBox({
       </div>
       {open && view && (
         <Modal title={`${L.title} · ${model}`} onClose={() => setOpen(false)} width={560}>
-          {/* 실적번호 폴더라 자료를 못 정했을 때, 또는 실적번호 폴더에서 읽었을 때: 고를 목록 */}
-          <DocPicker rowId={rowId} onRead={() => void read()} busy={busy} />
-          <LabelDetail
-            view={view}
-            rowId={rowId}
-            model={model}
-            shipperId={shipperId}
-            onSaved={() => getLabel(rowId).then(setView).catch(setError)}
-            onApplied={() => {
-              getLabel(rowId).then(setView).catch(setError);
-              onChanged?.();
-            }}
-          />
+          {detail}
         </Modal>
       )}
     </div>
