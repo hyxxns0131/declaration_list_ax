@@ -177,6 +177,8 @@ def find_model_docs(shipper_id: str, model: str, record_no: str = "", name_en: s
                 base, out["basis"] = where, basis
                 break
         out["path"] = f"{base}/{hit['name'] if hit else (model or rec)}"
+        if hit:  # 드라이브에서 그 폴더 열기 링크(화면에 화주명 없이 폴더만 열게, 12/07)
+            out["folder_url"] = f"https://drive.google.com/drive/folders/{hit['id']}"
         if not hit:
             out["reason"] = "이 모델의 자료 폴더 없음" + (
                 f"(실적번호 {rec} 폴더도 없음)" if rec else ""

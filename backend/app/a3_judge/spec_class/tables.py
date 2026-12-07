@@ -9,7 +9,7 @@
 행마다 적힌 조건만 본다(없는 조건은 상관없음). 위에서부터 처음 맞는 행의 label.
 """
 
-from app.a3_judge.spec_class.parse import SpecInput
+from app.a3_judge.spec_class.parse import SpecInput, effective
 
 RULE_KEY = "spec_class_table"
 
@@ -21,10 +21,10 @@ def _hit(cond: dict, s: SpecInput) -> bool | None:
         if cond.get(key) is not None and cond[key] != got:
             return False
     for key, value, op in (
-        ("depth_min_cm", s.depth_cm, "min"),
-        ("depth_max_cm", s.depth_cm, "max"),
-        ("volume_min_ml", s.volume_ml, "min"),
-        ("volume_max_ml", s.volume_ml, "max"),
+        ("depth_min_cm", effective(s.depth_cm, s.depth_cmp), "min"),
+        ("depth_max_cm", effective(s.depth_cm, s.depth_cmp), "max"),
+        ("volume_min_ml", effective(s.volume_ml, s.volume_cmp), "min"),
+        ("volume_max_ml", effective(s.volume_ml, s.volume_cmp), "max"),
     ):
         if key not in cond or cond[key] is None:
             continue

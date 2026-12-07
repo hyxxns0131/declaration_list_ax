@@ -65,13 +65,13 @@ GROUP_FN: dict[str, Callable[[Declaration, list[HistoryRow]], str]] = {
 
 
 def _declarations(shipper_id: str) -> list[tuple[int, Declaration, list[HistoryRow]]]:
-    """(화면 번호 1부터, 신고건, 표 순서 행)."""
+    """(화면 번호 1부터, 신고건, 신고건 안 순서 행). 12/07: 신고건 정렬(sort_by·자료 폴더 검색 기준)을 그대로 따른다."""
     decls = work_db_more.list_declarations(shipper_id)
-    order = {r.row_id: i for i, r in enumerate(work_db.list_rows(shipper_id))}
     out = []
     for no, d in enumerate(decls, start=1):
         rows = work_db.get_rows(d.row_ids) if d.row_ids else []
-        rows.sort(key=lambda r: order.get(r.row_id, 0))
+        pos = {rid: i for i, rid in enumerate(d.row_ids)}
+        rows.sort(key=lambda r: pos.get(r.row_id, 0))
         out.append((no, d, rows))
     return out
 

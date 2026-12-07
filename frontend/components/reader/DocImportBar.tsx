@@ -1,21 +1,22 @@
 "use client";
-// 검역 신고 리스트 › ① 전체 등록 사항 맨 위 '서류 불러오기' 줄(12/06 탭 간소화). 예전 화면의 버튼을 한 줄로 옮겼다. 동작은 그대로.
-// 선적서류: 내 PC 올리기(UploadDialog) · 드라이브 접수 폴더(화주 설정 inbox 켜진 화주만) · 구글 드라이브/DB에서 고르기(SourcePicker, 접힘)
-// 수입신고서·성적서: 드라이브에서 가져오기 · 다른 가져오기 ▾ · 올리기(RegistryImport, 예전 탭 2)
-// 새로고침(유니패스·서류 대조), 선적 건 카드(접힘, 카드의 [대조 결과 보기]는 서류 대조 서랍을 연다). 담당: KHS
-import { useCallback, useEffect, useState } from "react";
+// 검역 신고 리스트 › ① 전체 등록 사항 맨 위 '서류 불러오기' 줄(12/06 탭 간소화). 동작은 그대로.
+// 12/07 LSY 간소화(PM 위임): [⇪ 내 PC에서 올리기 ▾](선적서류 / 수입신고서·성적서) · [드라이브 아이콘 + 드라이브에서 가져오기](접수 폴더 → 수입신고서·성적서 → 품목코드 차례로)
+// · [⋯](처음부터 다시 · 유니패스 모델 연결 · 드라이브에서 하나씩 고르기) · [⟳ 새로고침]. 선적 건 카드(접힘)는 그대로. 담당: KHS · LSY
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { ShipmentCards } from "@/components/reader/ShipmentCards";
 import { SourcePicker } from "@/components/reader/SourcePicker";
 import { UploadDialog } from "@/components/reader/UploadDialog";
-import { RegistryImport } from "@/components/registry/RegistryImport";
+import { DriveProgress } from "@/components/registry/DriveProgress";
+import { useRegistryImport } from "@/components/registry/RegistryImport";
 import { pillPrimary, pillSecondary } from "@/components/review/listUi";
 import { notifyListChanged } from "@/components/review/useListSteps";
 import { Card } from "@/components/ui/Card";
 import { ErrorLine, Notice } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { getShipments, refreshHistory } from "@/lib/api/history";
-import { scanInbox } from "@/lib/api/reader";
+import { importSource, listSource, scanInbox } from "@/lib/api/reader";
 import { getShipper } from "@/lib/api/settings";
 import { T } from "@/lib/text/common";
 import { HOME } from "@/lib/text/home";
@@ -31,6 +32,7 @@ export function DocImportBar({
   reloadKey,
   onChanged,
   onOpenReview,
+  onImported,
 }: {
   shipperId: string;
   shipperName: string;
@@ -39,6 +41,8 @@ export function DocImportBar({
   onChanged: () => void;
   /** 서류 대조 서랍 열기(행 id가 있으면 그 행) */
   onOpenReview: (rowId?: string) => void;
+  /** 드라이브 가져오기가 모두 끝남 → 화면이 다시 판단하게(12/07) */
+  onImported?: () => void;
 }) {
   const [ships, setShips] = useState<Shipment[] | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -47,6 +51,7 @@ export function DocImportBar({
   const [busy, setBusy] = useState<"" | "inbox" | "refresh">("");
   const [inboxOn, setInboxOn] = useState(false);
   const [note, setNote] = useState("");
+  const [picker, setPicker] = useState(false); // 드라이브에서 하나씩 고르기(⋯ 메뉴)
 
   const load = useCallback(() => {
     if (!shipperId) return;
@@ -72,7 +77,8 @@ export function DocImportBar({
     setBusy("inbox");
     try {
       const out = await scanInbox(shipperId);
-      setNote(out.ok ? U.inboxDone(out.imported.length) : out.reason);
+      const msg = out.ok ? U.inboxDone(out.imported.length) : out.reason;
+      setNote((prev) => (prev ? `${prev} · ${msg}` : msg)); // 선적서류 결과 뒤에 이어 붙임
       changed();
     } catch (e) {
       setError(e);
@@ -92,45 +98,101 @@ export function DocImportBar({
       setBusy("");
     }
   };
+  const reg = useRegistryImport({ shipperId, shipperName, onChanged: () => changed() });
+  // 드라이브 한 번에: 접수 폴더(inbox 켜진 화주만) → 수입신고서·성적서 → 선적서류 수입신고서(품목코드), 12/07
+  const [driveDone, setDriveDone] = useState(false);
+  const [shipProg, setShipProg] = useState<{ done: number; total: number } | null>(null);
+  // 1단계 선적서류: 기능1 '드라이브 선적서류 폴더'에서 아직 안 가져온 폴더를 모두 가져온다(화주 설정과 상관없이 A·B 똑같이, 12/07).
+  // 같은 파일은 백엔드가 다시 가져오지 않는다. 접수 폴더 자동 처리(inbox)가 켜진 화주는 그것도 이어서.
+  const fromShipFolders = async () => {
+    setBusy("inbox");
+    try {
+      const list = await listSource("drive", shipperId, false, shipperName);
+      const todo = list.shipments.filter((x) => !x.imported);
+      if (!list.ok || todo.length === 0) {
+        setNote(list.ok ? B.shipNone : `${B.shipFail} ${list.reason}`);
+        return;
+      }
+      // 폴더 하나씩 가져와서 진행 바에 n/m을 보인다(12/07)
+      let got = 0;
+      let failed = 0;
+      for (const [i, x] of todo.entries()) {
+        setShipProg({ done: i, total: todo.length });
+        try {
+          const res = await importSource("drive", shipperId, [x.key], { [x.key]: x.label });
+          got += res.results.filter((r) => r.status === "imported" || r.status === "added").length;
+          failed += res.ok ? res.results.filter((r) => r.status === "failed").length : 1;
+        } catch {
+          failed += 1;
+        }
+      }
+      setNote(B.shipDone(got, failed));
+      changed();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setShipProg(null);
+      setBusy("");
+    }
+  };
+  const fromDriveAll = async () => {
+    setDriveDone(false);
+    setNote("");
+    await fromShipFolders();
+    if (inboxOn) await scan();
+    await reg.fromDrive();
+    setDriveDone(true); // 끝나면 '다 됐어요'(기다리지 않게, 12/07). 판단 다시 하기는 onImported
+    onImported?.();
+  };
   const openUpload = (fid?: string) => {
     setFolderId(fid);
     setOpen(true);
   };
   const todo = ships?.filter((s) => s.next !== "done") ?? [];
-  const group = { display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" } as const;
-  const tag = { fontSize: font.sm, color: colors.muted, fontWeight: 700 } as const;
   const summary = { cursor: "pointer", color: colors.primary, fontSize: font.sm, fontWeight: 600, marginTop: space.sm } as const;
 
   return (
     <Card>
       <div style={{ display: "flex", alignItems: "center", gap: space.md, flexWrap: "wrap" }}>
         <strong style={{ fontSize: font.md }}>{B.title}</strong>
-        <span style={group}>
-          <span style={tag}>{B.ship}</span>
-          <button type="button" style={pillPrimary} disabled={!shipperId} onClick={() => openUpload()}>
-            ⇪ {B.shipPc}
-          </button>
-          {inboxOn && (
-            <button type="button" style={pillSecondary} disabled={!shipperId || busy !== ""} onClick={scan} title={U.inboxHint}>
-              {busy === "inbox" ? U.inboxBusy : U.inbox}
-            </button>
-          )}
-        </span>
-        <span style={{ ...group, borderLeft: `1px solid ${colors.border}`, paddingLeft: space.md }}>
-          <span style={tag}>{B.registry}</span>
-          <RegistryImport shipperId={shipperId} shipperName={shipperName} onChanged={changed} />
-        </span>
+        <Menu label={`⇪ ${B.pc} ▾`} primary disabled={!shipperId}>
+          <MenuItem onClick={() => openUpload()}>{B.pcShip}</MenuItem>
+          <MenuItem onClick={reg.openUpload}>{B.pcRegistry}</MenuItem>
+        </Menu>
+        <button
+          type="button"
+          style={pillSecondary}
+          disabled={!shipperId || busy !== "" || reg.busy}
+          onClick={() => void fromDriveAll()}
+          title={B.driveHint}
+        >
+          <DriveIcon /> {busy === "inbox" || reg.busy ? B.driveBusy : B.drive}
+        </button>
+        <Menu label="⋯" disabled={!shipperId || busy !== "" || reg.busy} title={B.moreHint}>
+          <MenuItem onClick={() => void reg.fromDrive(true)}>{B.again}</MenuItem>
+          <MenuItem onClick={reg.fromRounds}>{B.rounds}</MenuItem>
+          <MenuItem onClick={() => setPicker((v) => !v)}>{picker ? B.pickClose : B.pick}</MenuItem>
+        </Menu>
         <button type="button" style={{ ...pillSecondary, marginLeft: "auto" }} disabled={!shipperId || busy !== ""} onClick={refresh}>
           ⟳ {busy === "refresh" ? T.loading : B.refresh}
         </button>
       </div>
+      <DriveProgress
+        shipperId={shipperId}
+        steps={[
+          { key: "inbox", label: B.progress.steps.inbox },
+          { key: "decl", label: B.progress.steps.decl },
+        ]}
+        // 품목코드 읽기는 따로 단계로 보이지 않고 '수입신고서' 단계 안 진행 바로만(12/07)
+        current={busy === "inbox" ? "inbox" : reg.phase === "codes" ? "decl" : reg.phase}
+        done={driveDone && busy === "" && !reg.busy}
+        local={busy === "inbox" ? shipProg : null}
+        onClose={() => setDriveDone(false)}
+      />
       {note && <Notice>{note}</Notice>}
+      {reg.messages}
       {error !== null && <ErrorLine error={error} onRetry={load} />}
-
-      <details>
-        <summary style={summary}>{B.driveToggle}</summary>
-        <SourcePicker shipperId={shipperId} shipperName={shipperName} onUploadPc={() => openUpload()} onImported={changed} />
-      </details>
+      {picker && <SourcePicker shipperId={shipperId} shipperName={shipperName} onUploadPc={() => openUpload()} onImported={changed} driveOnly />}
       {ships && ships.length > 0 && (
         <details>
           <summary style={summary}>
@@ -150,6 +212,7 @@ export function DocImportBar({
         </details>
       )}
 
+      {reg.dialog}
       {open && (
         <UploadDialog
           shipperId={shipperId}
@@ -163,5 +226,64 @@ export function DocImportBar({
         />
       )}
     </Card>
+  );
+}
+
+// 작은 펼침 메뉴(버튼처럼 보이는 summary). 항목을 누르면 닫힌다(12/07 LSY)
+function Menu({ label, primary, disabled, title, children }: { label: ReactNode; primary?: boolean; disabled?: boolean; title?: string; children: ReactNode }) {
+  // 12/07 LSY: 버튼을 다시 누르거나 바깥을 누르면 닫힘, 항목을 누르면 닫힘
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, [open]);
+  const base = primary ? pillPrimary : pillSecondary;
+  return (
+    <div ref={ref} style={{ position: "relative" }}>
+      <button
+        type="button"
+        title={title}
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => setOpen((v) => !v)}
+        style={{ ...base, cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.5 : 1 }}
+      >
+        {label}
+      </button>
+      {open && (
+        <div
+          onClick={(e) => {
+            if ((e.target as HTMLElement).closest("[data-menu-item]")) setOpen(false);
+          }}
+          style={{ position: "absolute", left: 0, top: "calc(100% + 4px)", zIndex: 20, display: "flex", flexDirection: "column", gap: 2, background: colors.bg, padding: 6, borderRadius: 10, border: `1px solid ${colors.border}`, boxShadow: "0 6px 16px rgba(0,0,0,.12)", whiteSpace: "nowrap", minWidth: 220 }}
+        >
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MenuItem({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" data-menu-item onClick={onClick} style={{ textAlign: "left", border: "none", background: "none", padding: "8px 10px", borderRadius: 6, cursor: "pointer", fontSize: font.md, color: colors.text }}>
+      {children}
+    </button>
+  );
+}
+
+/** 드라이브 모양 아이콘(삼각형 세 조각, 한 색) — 글자 색을 따른다 (12/07) */
+function DriveIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style={{ verticalAlign: "-2px" }} fill="currentColor">
+      <path d="M8.2 2h7.6l7.4 12.8h-7.6z" />
+      <path d="M7.3 3.6 11.1 10.2 4.6 21.4.8 14.8z" />
+      <path d="M6.4 22l3.8-6.6h13l-3.8 6.6z" />
+    </svg>
   );
 }

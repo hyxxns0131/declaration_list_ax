@@ -3,6 +3,7 @@
 // 위: 공통사항 — UNIPASS 수입신고서 입력 순서(매뉴얼 2020.8): 해외제조업소(공통사항) → 접수번호(실적, 여러 개면 콤마) → B/L번호(품목사항 공통정보) → 재질(성분·재질 탭) 칸을 누르면 복사. 아래: 유니패스 품목사항 15칸 순서 표.
 // 표는 엑셀처럼 — 칸 고르기·방향키·Tab·Enter 이동, Shift 범위, Ctrl+C 복사, F2·더블클릭·바로 입력으로 수정(제품명·한글명·수량·순중량만).
 // 고친 값은 검역이력 같은 칸의 확정 값(final_value)이 된다 → 검역이력 표·엑셀·드라이브 시트에 같은 값. 담당: LSY
+import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
@@ -65,16 +66,22 @@ function CopyChip({ label, value }: { label: string; value: string }) {
   );
 }
 
+/** 시트 열기·전체 복사 버튼 테두리: 기본보다 살짝 진하게(12/07) */
+export const ACTION_BORDER = "#c3cedc";
+
 export function ItemSheetPanel({
   title,
   rowIds,
   onRowChanged,
   onClose,
+  actions,
 }: {
   title: string;
   rowIds: string[];
   onRowChanged: (row: HistoryRow) => void;
   onClose: () => void;
+  /** 버튼 줄 앞에 같이 둘 버튼(품목사항 만들기·시트 열기 등, 12/07 LSY: 버튼 한 줄로) */
+  actions?: ReactNode;
 }) {
   const [data, setData] = useState<ItemSheetPreview | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -170,11 +177,12 @@ export function ItemSheetPanel({
           </span>
         )}
         {saving && <span style={{ color: colors.muted, fontSize: font.sm }}>{P.saving}</span>}
-        <span style={{ marginLeft: "auto", display: "flex", gap: space.xs }}>
-          <Button small onClick={copyAll} disabled={!data}>
-            {copiedAll ? P.copied : P.copyAll}
+        <span style={{ marginLeft: "auto", display: "flex", gap: space.xs, alignItems: "center", flexWrap: "wrap" }}>
+          {actions}
+          <Button onClick={copyAll} disabled={!data} style={{ borderColor: ACTION_BORDER }}>
+            {copiedAll ? P.copied : `📋 ${P.copyAll}`}
           </Button>
-          <Button small onClick={onClose}>
+          <Button variant="ghost" onClick={onClose}>
             {P.close}
           </Button>
         </span>

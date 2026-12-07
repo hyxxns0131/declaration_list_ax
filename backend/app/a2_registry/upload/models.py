@@ -49,11 +49,24 @@ class TestSample(_NullToEmpty):
     part: str = ""
     color: str = ""
     remark: str = ""
+    unit: str = ""  # 이 검체 시험 항목(납·카드뮴)의 기준 단위(예: µg/cm2) — tests에서 채움(12/07)
+
+
+class TestItem(_NullToEmpty):
+    """성적서 시험 결과 한 줄(납·카드뮴 등). 단위로 재질 구분(깊이)을 짐작한다(12/07 LSY)."""
+
+    item: str = ""  # 납·카드뮴
+    unit: str = ""  # µg/cm2 · mg/L
+    limit: str = ""  # 8 이하
+    result: str = ""
+    verdict: str = ""  # 적합
+    remark: str = ""  # 무착색유리제(가열조리용) 검체(1)/바스켓 전면
 
 
 class TestReport(_NullToEmpty):
     receipt_no: str = ""  # = 실적접수번호
     samples: list[TestSample] = PField(default_factory=list)
+    tests: list[TestItem] = PField(default_factory=list)
     approval_date: str | None = None
     applied_date: str | None = None
     maker_code: str | None = None

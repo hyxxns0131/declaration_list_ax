@@ -140,6 +140,35 @@ def saved_declarations(shipper_id: str) -> list[Declaration]:
     return work_db_more.list_declarations(shipper_id)
 
 
+class SavedIn(BaseModel):
+    shipper_id: str
+    declaration_id: str
+    row_ids: list[str]
+
+
+@router.get("/item-sheet/saved")
+def item_sheet_saved(shipper_id: str) -> list[dict]:
+    """한번 만든 품목사항 목록(새것부터, 12/07)."""
+    from app.a3_judge.item_sheet import saved
+
+    return saved.list_saved(shipper_id)
+
+
+@router.post("/item-sheet/saved")
+def item_sheet_save(body: SavedIn) -> dict:
+    from app.a3_judge.item_sheet import saved
+
+    return saved.save(body.shipper_id, body.declaration_id, body.row_ids)
+
+
+@router.delete("/item-sheet/saved/{item_id}")
+def item_sheet_saved_delete(item_id: str) -> dict:
+    """목록에서만 지운다(검역이력·구글 시트는 그대로)."""
+    from app.a3_judge.item_sheet import saved
+
+    return {"ok": saved.delete(item_id)}
+
+
 @router.post("/item-sheet/preview")
 def item_sheet_preview(request: Request, body: RowIds) -> dict:
     return item_sheet.preview(body.row_ids, _token(request))
@@ -355,6 +384,20 @@ def label_memory_forget(shipper_id: str, term: str) -> dict:
 
 class ProductLinkBody(BaseModel):
     key: str = ""  # 비우면 연결 해제
+
+
+@router.get("/spec-options")
+def spec_options(shipper_id: str = "") -> dict:
+    """재질 구분 드롭다운 목록(12/07 LSY, JUJ 기업 설정 '실적별 재질 구분 고정'용).
+    화주 설정 구분표(spec_class_table)가 있으면 그것, 없으면 공전 원문 표. '직접 입력'은 화면에서 둔다."""
+    from app.a3_judge.spec_class import law_table
+
+    table = getattr(get_rules(shipper_id), "spec_class_table", None) if shipper_id else None
+    source = "기업 설정 구분표"
+    if not (isinstance(table, dict) and table):
+        table = law_table.law_spec_table()
+        source = str(table.get("_source") or "") if table else ""
+    return {"source": source, "options": law_table.spec_options(table or {})}
 
 
 @router.get("/products")

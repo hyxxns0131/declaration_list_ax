@@ -1,10 +1,13 @@
 "use client";
 // 해외제조업소 코드 표 (DESIGN 6장, A2-5): 코드·업소명·만료일·상태. 담당: LSY(12/04부터)
+// 12/07(HS 요청): 표는 코드·상태만, [자세히 보기]를 누르면 업소명·만료일(입력·찾기)·출처를 팝업으로 띄운다. 위에 숫자 한 줄(전체·유효·만료).
 // 12/04: 등록일은 안 씀 — 만료일만(사이트 값). 못 찾으면 만료일 직접 입력 또는 업소명으로 사이트 찾기 → 고르기.
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { Badge, type Tone } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
 import { ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { fmtDate } from "@/lib/format";
@@ -35,6 +38,7 @@ export function FactoryCodeTable({
   const [msg, setMsg] = useState("");
   const [missing, setMissing] = useState<MissingFactory[] | null>(null);
   const [found, setFound] = useState<{ code: string; items: SiteFactory[] } | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
 
   const load = useCallback(() => {
     if (!shipperId) return;
@@ -78,6 +82,20 @@ export function FactoryCodeTable({
     <section style={{ marginTop: space.lg }}>
       <strong>{F.title}</strong>
       <p style={{ color: colors.muted, fontSize: font.sm, margin: `${space.xs}px 0` }}>{F.note}</p>
+      {/* 숫자는 한 줄로 작게(12/07 HS 요청, 정밀검사 실적과 같게) */}
+      {rows && (
+        <div style={{ display: "flex", gap: space.md, alignItems: "baseline", flexWrap: "wrap", fontSize: font.sm, color: colors.muted, margin: `0 0 ${space.sm}px` }}>
+          {[
+            { label: REGISTRY.factoryStats.all, value: rows.length, color: colors.primary },
+            { label: REGISTRY.stats.valid, value: rows.filter((f) => f.status === "유효").length, color: colors.ok },
+            { label: REGISTRY.stats.expired, value: rows.filter((f) => f.status === "만료").length, color: colors.expired },
+          ].map((x) => (
+            <span key={x.label}>
+              {x.label} <b style={{ fontSize: font.md, color: x.color }}>{x.value}</b>
+            </span>
+          ))}
+        </div>
+      )}
       {msg && <Notice>{msg}</Notice>}
       {error !== null && <ErrorLine error={error} onRetry={load} />}
       {rows === null && error === null && <Skeleton lines={3} />}
@@ -87,79 +105,102 @@ export function FactoryCodeTable({
           <thead>
             <tr>
               <th style={th}>{F.cols.code}</th>
-              <th style={th}>{F.cols.name}</th>
-              <th style={th}>{F.cols.expires}</th>
               <th style={th}>{F.cols.status}</th>
-              <th style={th}>{F.cols.source}</th>
+              <th style={th} />
             </tr>
           </thead>
           <tbody>
-            {rows.map((f) => (
-              <tr key={f.code} style={{ color: f.status === "만료" ? colors.expired : colors.text }}>
-                <td style={td}>{f.code}</td>
-                <td style={td}>{f.name || "-"}</td>
-                <td style={{ ...td, textDecoration: f.status === "만료" ? "line-through" : "none" }}>
-                  {editing === f.code ? (
-                    <span style={{ display: "inline-flex", gap: space.xs }}>
-                      <input type="date" value={value} onChange={(e) => setValue(e.target.value)} />
-                      <Button small variant="primary" disabled={busy || !value} onClick={() => save(f.code, value)}>
-                        {F.save}
+            {rows.map((f) => {
+              const expired = f.status === "만료";
+              const isOpen = open === f.code;
+              return (
+                <Fragment key={f.code}>
+                  <tr style={{ color: expired ? colors.expired : colors.text }}>
+                    <td style={{ ...td, textDecoration: expired ? "line-through" : "none" }}>{f.code}</td>
+                    <td style={td}>
+                      <Badge tone={TONE[f.status]}>
+                        {f.status === "만료 임박" && f.days_left !== null ? F.soon(f.days_left) : f.status}
+                      </Badge>
+                    </td>
+                    <td style={{ ...td, textAlign: "right" }}>
+                      <Button small variant="ghost" aria-haspopup="dialog" onClick={() => setOpen(f.code)}>
+                        {REGISTRY.detailOpen}
                       </Button>
-                      <Button small disabled={busy} onClick={() => save(f.code, null)}>
-                        {F.clear}
-                      </Button>
-                      <Button small variant="ghost" onClick={() => setEditing(null)}>
-                        {F.cancel}
-                      </Button>
-                    </span>
-                  ) : (
-                    <span style={{ display: "inline-flex", gap: space.xs, alignItems: "baseline", flexWrap: "wrap" }}>
-                      {f.expires_on ? fmtDate(f.expires_on) : <span style={{ color: colors.needCheck }}>? {F.unknown}</span>}
-                      {/* 12/04: 만료일을 불러온 줄은 입력 버튼 숨김 — 못 불러온 줄만 직접 입력(사이트·가명 이름 대비) */}
-                      {!f.expires_on && (
-                        <Button
-                          small
-                          variant="ghost"
-                          onClick={() => {
-                            setEditing(f.code);
-                            setValue("");
-                          }}
-                        >
-                          {F.edit}
-                        </Button>
-                      )}
-                      {!f.expires_on && f.name && (
-                        <Button small variant="ghost" disabled={busy} onClick={() => search(f)}>
-                          {F.search}
-                        </Button>
-                      )}
-                    </span>
-                  )}
-                  {found?.code === f.code && (
-                    <div style={{ marginTop: space.xs, fontSize: font.sm }}>
-                      {found.items.length === 0 && <span style={{ color: colors.muted }}>{F.searchEmpty}</span>}
-                      {found.items.map((it) => (
-                        <div key={it.code} style={{ display: "flex", gap: space.xs, alignItems: "baseline", flexWrap: "wrap" }}>
-                          <b>{it.code}</b> {it.name} {it.country && `(${it.country})`} · {F.cols.expires} {it.expires_on || "—"}
-                          {it.address && <span style={{ color: colors.muted }}>{it.address}</span>}
-                          {it.expires_on && (
-                            <Button small variant="primary" disabled={busy} onClick={() => save(f.code, it.expires_on, it.name)}>
-                              {F.pick}
-                            </Button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </td>
-                <td style={td}>
-                  <Badge tone={TONE[f.status]}>
-                    {f.status === "만료 임박" && f.days_left !== null ? F.soon(f.days_left) : f.status}
-                  </Badge>
-                </td>
-                <td style={{ ...td, color: colors.muted, fontSize: font.sm }}>{f.source}</td>
-              </tr>
-            ))}
+                    </td>
+                  </tr>
+                  {/* [자세히 보기]는 팝업(HS 요청 12/07: 아래로 펼치기 대신) */}
+                  {isOpen &&
+                    createPortal(
+                      <Modal title={`${F.cols.code} ${f.code}`} onClose={() => setOpen(null)}>
+                      <div>
+                        <dl style={{ display: "grid", gridTemplateColumns: "auto 1fr", gap: `${space.xs}px ${space.md}px`, margin: 0 }}>
+                          <dt style={{ color: colors.muted, fontSize: font.sm }}>{F.cols.name}</dt>
+                          <dd style={{ margin: 0 }}>{f.name || "-"}</dd>
+                          <dt style={{ color: colors.muted, fontSize: font.sm }}>{F.cols.expires}</dt>
+                          <dd style={{ margin: 0, textDecoration: expired ? "line-through" : "none" }}>
+                            {editing === f.code ? (
+                              <span style={{ display: "inline-flex", gap: space.xs }}>
+                                <input type="date" value={value} onChange={(e) => setValue(e.target.value)} />
+                                <Button small variant="primary" disabled={busy || !value} onClick={() => save(f.code, value)}>
+                                  {F.save}
+                                </Button>
+                                <Button small disabled={busy} onClick={() => save(f.code, null)}>
+                                  {F.clear}
+                                </Button>
+                                <Button small variant="ghost" onClick={() => setEditing(null)}>
+                                  {F.cancel}
+                                </Button>
+                              </span>
+                            ) : (
+                              <span style={{ display: "inline-flex", gap: space.xs, alignItems: "baseline", flexWrap: "wrap" }}>
+                                {f.expires_on ? fmtDate(f.expires_on) : <span style={{ color: colors.needCheck }}>? {F.unknown}</span>}
+                                {/* 12/04: 만료일을 불러온 줄은 입력 버튼 숨김 — 못 불러온 줄만 직접 입력(사이트·가명 이름 대비) */}
+                                {!f.expires_on && (
+                                  <Button
+                                    small
+                                    variant="ghost"
+                                    onClick={() => {
+                                      setEditing(f.code);
+                                      setValue("");
+                                    }}
+                                  >
+                                    {F.edit}
+                                  </Button>
+                                )}
+                                {!f.expires_on && f.name && (
+                                  <Button small variant="ghost" disabled={busy} onClick={() => search(f)}>
+                                    {F.search}
+                                  </Button>
+                                )}
+                              </span>
+                            )}
+                            {found?.code === f.code && (
+                              <div style={{ marginTop: space.xs, fontSize: font.sm }}>
+                                {found.items.length === 0 && <span style={{ color: colors.muted }}>{F.searchEmpty}</span>}
+                                {found.items.map((it) => (
+                                  <div key={it.code} style={{ display: "flex", gap: space.xs, alignItems: "baseline", flexWrap: "wrap" }}>
+                                    <b>{it.code}</b> {it.name} {it.country && `(${it.country})`} · {F.cols.expires} {it.expires_on || "—"}
+                                    {it.address && <span style={{ color: colors.muted }}>{it.address}</span>}
+                                    {it.expires_on && (
+                                      <Button small variant="primary" disabled={busy} onClick={() => save(f.code, it.expires_on, it.name)}>
+                                        {F.pick}
+                                      </Button>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </dd>
+                          <dt style={{ color: colors.muted, fontSize: font.sm }}>{F.cols.source}</dt>
+                          <dd style={{ margin: 0, color: colors.muted, fontSize: font.sm }}>{f.source}</dd>
+                        </dl>
+                      </div>
+                      </Modal>,
+                      document.body,
+                    )}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
       )}

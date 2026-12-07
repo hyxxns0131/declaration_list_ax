@@ -159,10 +159,13 @@ export const readLabel = (rowId: string) =>
 /** 모델 자료 목록(드라이브 읽기만). 드라이브가 연결되지 않았으면 ok=false + 이유 */
 /** 실적번호 폴더(B사)에서 '이 모델 자료' 고르기/빼기 — 파일 id만 PC 안에 기억(12/02) */
 export const pickModelDoc = (rowId: string, fileId: string, keep: boolean) =>
-  api<{ chosen: string[] }>(`/judge/${encodeURIComponent(rowId)}/model-docs/pick`, {
-    method: "POST",
-    body: JSON.stringify({ file_id: fileId, keep }),
-  });
+  api<{ chosen: string[] }>(
+    `/judge/${encodeURIComponent(rowId)}/model-docs/pick`,
+    {
+      method: "POST",
+      body: JSON.stringify({ file_id: fileId, keep }),
+    },
+  );
 
 export const getModelDocs = (rowId: string) =>
   api<ModelDocs>(`/judge/${encodeURIComponent(rowId)}/model-docs`);
@@ -192,19 +195,41 @@ export type HistorySheetOut = {
   unchanged?: boolean;
 };
 export const syncHistorySheet = (shipperId: string) =>
-  api<HistorySheetOut>(`/judge/history-sheet/sync${qs({ shipper_id: shipperId })}`, { method: "POST" });
+  api<HistorySheetOut>(
+    `/judge/history-sheet/sync${qs({ shipper_id: shipperId })}`,
+    { method: "POST" },
+  );
 
 /** 시트 체크박스(A1) 확인: 눌렸으면 체크한 행으로 품목사항 시트를 만들고 체크를 푼다(12/04 LSY). */
-export type HistoryChecksOut = { ok: boolean; reason?: string; trigger?: boolean; made?: number; failed?: string[] };
+export type HistoryChecksOut = {
+  ok: boolean;
+  reason?: string;
+  trigger?: boolean;
+  made?: number;
+  failed?: string[];
+};
 export const checkHistorySheet = (shipperId: string) =>
-  api<HistoryChecksOut>(`/judge/history-sheet/checks${qs({ shipper_id: shipperId })}`, { method: "POST" });
+  api<HistoryChecksOut>(
+    `/judge/history-sheet/checks${qs({ shipper_id: shipperId })}`,
+    { method: "POST" },
+  );
 
 /** 신고용 ZIP을 받을 때: 들어간 신고건마다 구글 시트(같은 신고건은 덮어씀, 12/01). */
-export type GoogleBulkOut = { ok: boolean; made: number; failed: { declaration_id: string; reason: string }[] };
-export const createItemGoogleSheets = (shipperId: string, declarationIds: string[]) =>
+export type GoogleBulkOut = {
+  ok: boolean;
+  made: number;
+  failed: { declaration_id: string; reason: string }[];
+};
+export const createItemGoogleSheets = (
+  shipperId: string,
+  declarationIds: string[],
+) =>
   api<GoogleBulkOut>(`/judge/item-sheet/google-bulk`, {
     method: "POST",
-    body: JSON.stringify({ shipper_id: shipperId, declaration_ids: declarationIds }),
+    body: JSON.stringify({
+      shipper_id: shipperId,
+      declaration_ids: declarationIds,
+    }),
   });
 
 /** 라벨에서 못 맞춘 표기 → 후보(전에 고른 값, useAi면 AI 후보). 재질 칸은 안 바꿈(12/01) */
@@ -214,18 +239,29 @@ export type TermSuggest = {
   candidates: { code_name: string; reason: string; how: string }[];
   note: string;
 };
-export const suggestLabelTerm = (shipperId: string, term: string, useAi = false) =>
+export const suggestLabelTerm = (
+  shipperId: string,
+  term: string,
+  useAi = false,
+) =>
   api<TermSuggest>(`/judge/label-term/suggest`, {
     method: "POST",
     body: JSON.stringify({ shipper_id: shipperId, term, use_ai: useAi }),
   });
-export const rememberLabelTerm = (shipperId: string, term: string, codeName: string) =>
+export const rememberLabelTerm = (
+  shipperId: string,
+  term: string,
+  codeName: string,
+) =>
   api<{ ok: boolean }>(`/judge/label-memory`, {
     method: "POST",
     body: JSON.stringify({ shipper_id: shipperId, term, code_name: codeName }),
   });
 export const forgetLabelTerm = (shipperId: string, term: string) =>
-  api<{ ok: boolean }>(`/judge/label-memory${qs({ shipper_id: shipperId, term })}`, { method: "DELETE" });
+  api<{ ok: boolean }>(
+    `/judge/label-memory${qs({ shipper_id: shipperId, term })}`,
+    { method: "DELETE" },
+  );
 
 /** 공식 재질 코드명 목록(라벨 표기를 담당자가 직접 고를 때, 12/01) */
 export const getMaterialNames = () => api<string[]>(`/judge/material-names`);
@@ -250,3 +286,49 @@ export const linkProduct = (rowId: string, key: string) =>
     method: "POST",
     body: JSON.stringify({ key }),
   });
+
+/** 한번 만든 품목사항 목록(프로그램 안 저장·삭제, 12/07) */
+export interface SavedItemSheet {
+  id: string;
+  shipper_id: string;
+  declaration_id: string;
+  row_ids: string[];
+  name: string;
+  saved_at: string;
+}
+export const listSavedItemSheets = (shipperId: string) =>
+  api<SavedItemSheet[]>(
+    `/judge/item-sheet/saved?shipper_id=${encodeURIComponent(shipperId)}`,
+  );
+export const saveItemSheet = (
+  shipperId: string,
+  declarationId: string,
+  rowIds: string[],
+) =>
+  api<SavedItemSheet>("/judge/item-sheet/saved", {
+    method: "POST",
+    body: JSON.stringify({
+      shipper_id: shipperId,
+      declaration_id: declarationId,
+      row_ids: rowIds,
+    }),
+  });
+export const deleteSavedItemSheet = (id: string) =>
+  api<{ ok: boolean }>(`/judge/item-sheet/saved/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+
+/** 재질 구분 드롭다운 한 항목(12/07 LSY). value = 칸에 넣을 글자, label = 공전 원문 구분. */
+export type SpecOption = {
+  family: string;
+  value: string;
+  label: string;
+  unit: string;
+};
+
+/** 재질 구분 드롭다운 목록: 화주 설정 구분표 또는 공전 원문 표. JUJ 기업 설정 '실적별 재질 구분 고정'용. */
+export function getSpecOptions(
+  shipperId: string,
+): Promise<{ source: string; options: SpecOption[] }> {
+  return api(`/judge/spec-options${qs({ shipper_id: shipperId })}`);
+}

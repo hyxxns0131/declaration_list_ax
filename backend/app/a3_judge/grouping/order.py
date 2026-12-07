@@ -10,14 +10,28 @@ sort_by는 정렬 기준 목록(앞이 우선). 비우면 서류(표) 순서 그
 
 from collections.abc import Callable
 
-from app.core.schema.history import C_BL, C_MATERIAL, C_NAME_KO, HistoryRow
+from app.core.schema.history import C_BL, C_MATERIAL, C_NAME_EN, C_NAME_KO, C_RECORD, HistoryRow
 
 SORT_KEYS: dict[str, Callable[[HistoryRow], str]] = {
     "model": lambda r: r.model.upper(),
     "name_ko": lambda r: r.text(C_NAME_KO),
     "bl": lambda r: r.text(C_BL).upper(),
     "material": lambda r: r.text(C_MATERIAL),
+    "record": lambda r: (
+        r.text(C_RECORD).split(" (")[0].strip()
+    ),  # 실적번호만(승인일 괄호 뺌), 12/07
+    "name_en": lambda r: r.text(C_NAME_EN).upper(),
 }
+
+# sort_by가 비었을 때 기본 행 순서(12/07 LSY): 화주 설정 '자료 폴더 검색 기준'(folder_search_basis, JUJ)을 따른다.
+# 모델번호 화주 → 모델 순, 실적번호 화주 → 실적번호 → 영문 제품명 순. 설정도 없으면 표 순서.
+DEFAULT_SORT_BY_BASIS: dict[str, list[str]] = {"model": ["model"], "record": ["record", "name_en"]}
+
+
+def effective_sort_by(sort_by: list[str] | None, basis: object) -> list[str]:
+    if sort_by:
+        return list(sort_by)
+    return list(DEFAULT_SORT_BY_BASIS.get(basis, [])) if isinstance(basis, str) else []
 
 
 def sort_rows(rows: list[HistoryRow], sort_by: list[str] | None) -> list[HistoryRow]:

@@ -34,7 +34,11 @@ export const TABS: readonly Tab[] = [
     href: "/",
     label: T.tabs.alerts,
     owner: "KHS",
-    side: [],
+    // 실적 관리(HS 요청 12/07): 실적을 엑셀처럼 보고 고침 + 복사·엑셀·구글 시트
+    side: [
+      { href: "/", label: T.side.alerts.home, icon: "⏰" },
+      { href: "/registry/", label: T.side.alerts.records, icon: "▤" },
+    ],
   },
   {
     // 탭 2. 검역 신고 리스트: ① 전체 등록 사항(서류 불러오기·대조·판단·근거) ② 검역이력 ③ 품목사항
@@ -59,7 +63,7 @@ const norm = (p: string) => (p.endsWith("/") ? p : `${p}/`);
 /** 지금 경로가 속한 탭. 만료 알림은 "/"만. 탭에 없는 화면은 NO_TAB */
 export function currentTab(pathname: string): Tab {
   const p = norm(pathname);
-  if (p === "/") return TABS[0];
+  if (p === "/" || p.startsWith("/registry/")) return TABS[0];
   return TABS.find((t) => t.href !== "/" && p.startsWith(t.href)) ?? NO_TAB;
 }
 

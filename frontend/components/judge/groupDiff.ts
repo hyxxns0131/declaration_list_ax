@@ -54,6 +54,15 @@ export function shipperDiffColumn(groups: HistoryRow[][], extra: string[] = []):
   return best;
 }
 
+/** 화주 설정 '자료 폴더 검색 기준'(folder_search_basis, JUJ 12/05)으로 구분 칸을 고정(12/07 LSY).
+ *  행 값으로 세면 PC마다 데이터가 달라 칸이 달라졌다 → 설정이 있으면 설정으로, 없을 때만 자동.
+ *  model → 모델, record → 영문 제품명(실적번호 기준 화주는 같은 실적 안에서 제품명이 갈림, 확인 필요). */
+export const DIFF_BY_BASIS: Record<string, string> = { model: MODEL, record: "영문 제품명" };
+
+export function fixedDiffColumn(basis: unknown): string | null {
+  return typeof basis === "string" ? (DIFF_BY_BASIS[basis] ?? null) : null;
+}
+
 /** 구분 칸에 보일 값(칸 이름은 머리글에, 값만). */
 export function diffValue(r: HistoryRow, col: string): string {
   return col ? val(r, col) || "(빈 칸)" : "";

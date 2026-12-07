@@ -76,14 +76,20 @@ def resolve_material(
     (value, uncertain), _ = norm[0]
     evidence = [ev for _, ev in norm]
     others = []
-    for (v, _), _ev in norm[1:]:
+    conflict = False
+    mine = _mat_set(value)
+    for (v, _), ev in norm[1:]:
         if v != value and v not in others:
             others.append(v)
+            # 시험성적서는 실적 단위(여러 모델을 함께 검사)라 제품 재질보다 많을 수 있다 →
+            # 성적서 재질이 이 값을 모두 포함하면 다름으로 보지 않는다(12/07 LSY). 후보에는 남김.
+            covered = ev.source == "TEST_REPORT" and mine and mine <= _mat_set(v)
+            conflict = conflict or not covered
     flag: Flag = "ok"
     memo = ""
     if uncertain:
         flag, memo = "need_check", "재질 코드명 확인 필요"
-    if others:
+    if conflict:
         flag = "need_check"
         memo = (memo + " / " if memo else "") + "근거마다 재질이 다름: 후보에서 고르세요"
     if photo:
@@ -91,3 +97,8 @@ def resolve_material(
     return MaterialResult(
         value=value, evidence=evidence, flag=flag, memo=memo, candidates=[value, *others]
     )
+
+
+def _mat_set(value: str | None) -> set[str]:
+    """'고무제, 스테인레스' → {'고무제', '스테인레스'}(재질 비교용)."""
+    return {m.strip() for m in str(value or "").split(",") if m.strip()}

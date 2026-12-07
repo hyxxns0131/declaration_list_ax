@@ -105,9 +105,10 @@ def test_rows_without_material_kept_apart():
         row("r4"),
     ]
     decls = group_rows(rows, s())
-    assert ids(decls) == [["r1"], ["r2"], ["r3"], ["r4"]]
-    assert all(W_NO_MATERIAL in d.warnings for d in decls[:3])
-    assert W_NO_MATERIAL not in decls[3].warnings
+    # 12/07: 재질 있는 신고건이 먼저, 재질 없는 행은 뒤(빈 값은 뒤로)
+    assert ids(decls) == [["r4"], ["r1"], ["r2"], ["r3"]]
+    assert all(W_NO_MATERIAL in d.warnings for d in decls[1:])
+    assert W_NO_MATERIAL not in decls[0].warnings
 
 
 # --- 최대 행 수 ---
@@ -143,3 +144,40 @@ def test_multi_record_warning_by_setting():
 def test_declaration_ids_in_order():
     decls = group_rows([row("r1"), row("r2", cargo=CARGO2)], s())
     assert [d.declaration_id for d in decls] == ["T-D001", "T-D002"]
+
+
+# --- 12/07 LSY: 신고건 순서(모선 → 제조업소 → 재질), 행 순서(자료 폴더 검색 기준) ---
+def test_declarations_ordered_by_vessel_factory_material():
+    rows = [
+        row("r1", mat="유리제"),
+        row("r2", maker="나공장 (CN900000002)"),
+        row("r3", mat="금속제"),
+    ]
+    decls = group_rows(rows, s())
+    # 같은 모선 · 가상공장(CN900000001) 먼저(코드 순) · 재질 가나다(금속제 → 유리제)
+    assert ids(decls) == [["r3"], ["r1"], ["r2"]]
+
+
+def test_row_order_follows_folder_search_basis():
+    rows = [
+        row("b2", record="202300000002 (2023.01.01)"),
+        row("a1", record="202300000001 (2023.01.01)"),
+    ]
+    assert ids(group_rows(rows, s(folder_search_basis="model"))) == [
+        ["a1", "b2"]
+    ]  # 모델 순(A1 < B2)
+    rows2 = [
+        row("a1", record="202300000002 (2023.01.01)"),
+        row("b2", record="202300000001 (2023.01.01)"),
+    ]
+    assert ids(group_rows(rows2, s(folder_search_basis="record"))) == [["b2", "a1"]]  # 실적번호 순
+
+
+def test_explicit_sort_by_wins_over_basis():
+    rows = [
+        row("b2", record="202300000001 (2023.01.01)"),
+        row("a1", record="202300000002 (2023.01.01)"),
+    ]
+    assert ids(group_rows(rows, s(folder_search_basis="record", sort_by=["model"]))) == [
+        ["a1", "b2"]
+    ]

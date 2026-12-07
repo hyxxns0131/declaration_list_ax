@@ -1,10 +1,10 @@
 # RULES.md — 협업·코드·데이터·업무 규칙
 
 > 상태: 초안 · 작성일: 2026-11-24 · 작성: KHS(PM)
-> 기준 자료: ① 기업 제안서 ② SAMC 발표자료 PDF ③ 11/24 SAMC 미팅 정리 ④ Leafn 저장소 구조 ⑤ SAMC 기존 도구 공유본(AGENTS.md, MAINTENANCE.md, `customs/companies/company_a.py`, 검역 이력 양식)
+> 기준 자료: ① 기업 제안서 ② SAMC 발표자료 PDF ③ 11/24 SAMC 미팅 정리 ④ SAMC 기존 도구 공유본(AGENTS.md, MAINTENANCE.md, `customs/companies/company_a.py`, 검역 이력 양식)
 > 자료가 충돌하면 ③ > ① > ② 순서로 따른다. 기술 판단 기준은 [AGENTS.md](AGENTS.md), 화면은 [DESIGN.md](DESIGN.md)에 있다.
 
-**이 문서의 역할:** 팀원 4명과 AI 도구가 같은 방식으로 일하게 하는 규칙이다(Leafn CODING_RULES·DB_RULES·PR 템플릿 역할). 0~10장은 협업·코드·DB 규칙, 11장은 업무(도메인) 규칙이다. 11장은 코드가 지켜야 할 업무 사실이므로, 코드와 11장이 다르면 코드를 고친다.
+**이 문서의 역할:** 팀원 4명과 AI 도구가 같은 방식으로 일하게 하는 규칙이다(코딩 규칙·DB 규칙·PR 양식을 한곳에 모음). 0~10장은 협업·코드·DB 규칙, 11장은 업무(도메인) 규칙이다. 11장은 코드가 지켜야 할 업무 사실이므로, 코드와 11장이 다르면 코드를 고친다.
 
 ---
 

@@ -1,13 +1,14 @@
 "use client";
 // 정밀검사 실적 자세히(예전 탭 2 실적 현황 본문을 옮김, 12/06 탭 간소화): 숫자 카드 4개 · 거르기 · 실적 표 · 모델별 수입신고서(접힘).
 // 동작은 그대로. 만료 알림 화면 아래 오른쪽에 둔다. 담당: KHS(12/04까지 YHS) · LSY
+// 12/07 HS 요청: 숫자는 카드 대신 한 줄(전체·유효·만료), 표는 실적번호·상태 + [자세히 보기](RecordTable).
+//   엑셀식 표·복사·엑셀·구글 시트는 사이드바 › 실적 관리(RecordSheetPanel)에만 둔다.
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { DeclOverview } from "@/components/registry/DeclOverview";
 import { RecordFilter, emptyRecordFilter, passesRecord, recordOptions } from "@/components/registry/RecordFilter";
 import type { RecordFilterState } from "@/components/registry/RecordFilter";
 import { RecordTable } from "@/components/registry/RecordTable";
-import { StatCard, StatGrid } from "@/components/ui/Card";
 import { EmptyState, ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { getRecords } from "@/lib/api/registry";
@@ -39,12 +40,17 @@ export function RecordsPanel({ shipperId, reloadKey }: { shipperId: string; relo
 
   return (
     <div>
-      <StatGrid>
-        <StatCard label={REGISTRY.stats.all} value={all?.length ?? null} tone="info" />
-        <StatCard label={REGISTRY.stats.valid} value={count("유효")} tone="ok" />
-        <StatCard label={REGISTRY.stats.soon} value={count("만료 임박")} tone="warn" />
-        <StatCard label={REGISTRY.stats.expired} value={count("만료")} tone="neutral" />
-      </StatGrid>
+      <div style={{ display: "flex", gap: space.md, alignItems: "baseline", flexWrap: "wrap", fontSize: font.sm, color: colors.muted, margin: `0 0 ${space.sm}px` }}>
+        {[
+          { label: REGISTRY.stats.all, value: all?.length ?? null, color: colors.primary },
+          { label: REGISTRY.stats.valid, value: count("유효"), color: colors.ok },
+          { label: REGISTRY.stats.expired, value: count("만료"), color: colors.expired },
+        ].map((x) => (
+          <span key={x.label}>
+            {x.label} <b style={{ fontSize: font.md, color: x.color }}>{x.value ?? "…"}</b>
+          </span>
+        ))}
+      </div>
       <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap", margin: `${space.sm}px 0` }}>
         <RecordFilter
           value={filter}

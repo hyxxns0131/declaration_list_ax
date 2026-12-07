@@ -1,15 +1,14 @@
 "use client";
 // 수입신고서·성적서 불러오기 버튼 묶음(예전 탭 2 실적 현황 머리의 버튼을 옮김, 12/06 탭 간소화).
-// [드라이브에서 가져오기] · [다른 가져오기 ▾](처음부터 다시 · 유니패스 모델 연결) · [수입신고서·성적서 올리기]. 동작은 그대로. 담당: KHS(12/04까지 YHS) · LSY
+// 12/07 LSY: 버튼은 DocImportBar 한 줄([내 PC에서 올리기 ▾] [드라이브에서 가져오기] [⋯])로 옮기고, 여기는 동작(훅)만. 담당: KHS(12/04까지 YHS) · LSY
 import { useState } from "react";
 
 import { RecordUpload } from "@/components/registry/RecordUpload";
-import { Button } from "@/components/ui/Button";
-import { colors, space } from "@/components/ui/tokens";
+import { space } from "@/components/ui/tokens";
 import { driveImportRegistry, driveItemCodes, linkRounds } from "@/lib/api/registry";
-import { REGISTRY } from "@/lib/text/registry";
 
-export function RegistryImport({
+/** 수입신고서·성적서 가져오기 동작만(버튼은 DocImportBar가 그림, 12/07 LSY 서류 불러오기 간소화). */
+export function useRegistryImport({
   shipperId,
   shipperName,
   onChanged,
@@ -24,12 +23,15 @@ export function RegistryImport({
   const [driveMsg, setDriveMsg] = useState("");
   const [shipMsg, setShipMsg] = useState(""); // 선적서류 수입신고서(품목코드) 결과는 따로 한 줄
   const [driveBusy, setDriveBusy] = useState(false);
+  // 지금 단계(진행 표시용, 12/07): decl = 수입신고서·성적서, codes = 선적서류 수입신고서(품목코드)
+  const [phase, setPhase] = useState<"" | "decl" | "codes">("");
 
   // 드라이브 '현품 사진 및 라벨' → 등록(google-test 전용, 12/04)
-  const fromDrive = (force = false) => {
+  const fromDrive = (force = false): Promise<void> => {
     setDriveBusy(true);
-    setDriveMsg("드라이브에서 가져오는 중…");
-    driveImportRegistry(shipperId, force)
+    setPhase("decl");
+    setDriveMsg("");
+    return driveImportRegistry(shipperId, force)
       .then((o) => {
         setDriveMsg(
           o.ok
@@ -55,18 +57,20 @@ export function RegistryImport({
             : `가져오지 못함: ${o.reason ?? ""}`,
         );
         onChanged();
-        if (o.ok) window.setTimeout(fromShipDecl, 0); // 12/04: 버튼 하나로 — 품목코드도 이어서(이미 읽은 파일은 건너뜀)
+        return o.ok ? fromShipDecl() : undefined; // 12/04: 버튼 하나로 — 품목코드도 이어서(이미 읽은 파일은 건너뜀)
       })
       .catch(() => setDriveMsg("가져오지 못함: 서버 오류"))
-      .finally(() => setDriveBusy(false));
+      .finally(() => {
+        setDriveBusy(false);
+        setPhase("");
+      });
   };
   // 선적서류 폴더 '수입신고서' PDF → 품목코드·업소번호(오래 걸려 따로, 12/04). 이미 읽은 파일은 건너뜀
-  const fromShipDecl = () => {
+  const fromShipDecl = (): Promise<void> => {
     setDriveBusy(true);
-    setShipMsg(
-      "선적서류 폴더의 수입신고서를 읽는 중… (처음엔 스캔본 글자 읽기로 오래 걸림, 다음부턴 새 파일만)",
-    );
-    driveItemCodes(shipperId)
+    setPhase("codes");
+    setShipMsg("");
+    return driveItemCodes(shipperId)
       .then((o) =>
         setShipMsg(
           o.ok
@@ -78,7 +82,10 @@ export function RegistryImport({
         onChanged();
       })
       .catch(() => setShipMsg("선적서류 수입신고서 읽지 못함: 서버 오류"))
-      .finally(() => setDriveBusy(false));
+      .finally(() => {
+        setDriveBusy(false);
+        setPhase("");
+      });
   };
   // 정밀실적마다 유니패스 차수 조회 → 같이 신고된 모델 연결(google-test 전용, 12/04)
   const fromRounds = () => {
@@ -108,72 +115,14 @@ export function RegistryImport({
       .catch(() => setDriveMsg("조회하지 못함: 서버 오류"))
       .finally(() => setDriveBusy(false));
   };
-  return (
+  const messages = (
     <>
-      <span style={{ display: "inline-flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
-            <Button
-              disabled={!shipperId || driveBusy}
-              onClick={() => fromDrive()}
-              title="수입신고서·성적서·정밀 실적 폴더·선적서류 수입신고서(품목코드)를 한 번에"
-            >
-              드라이브에서 가져오기
-            </Button>
-            {/* 가끔 쓰는 것은 접어 둔다(12/04 버튼 정리) */}
-            <details style={{ position: "relative" }}>
-              {/* 글자가 아니라 버튼처럼 보이게(12/05 LSY: '더보기'가 설명 글자 같음) */}
-              <summary
-                style={{
-                  cursor: "pointer",
-                  listStyle: "none",
-                  fontSize: 13,
-                  padding: "6px 12px",
-                  border: `1px solid ${colors.border}`,
-                  borderRadius: 8,
-                  background: colors.bg,
-                  whiteSpace: "nowrap",
-                }}
-              >
-                다른 가져오기 ▾
-              </summary>
-              <div
-                style={{
-                  position: "absolute",
-                  right: 0,
-                  zIndex: 5,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 4,
-                  background: "#fff",
-                  padding: 6,
-                  borderRadius: 8,
-                  boxShadow: "0 4px 12px rgba(0,0,0,.12)",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                <Button
-                  disabled={!shipperId || driveBusy}
-                  onClick={() => fromDrive(true)}
-                >
-                  처음부터 다시 가져오기
-                </Button>
-                <Button disabled={!shipperId || driveBusy} onClick={fromRounds}>
-                  유니패스로 같이 신고된 모델 연결
-                </Button>
-              </div>
-            </details>
-            <Button
-              variant="primary"
-              disabled={!shipperId}
-              onClick={() => setUpload(true)}
-            >
-              {REGISTRY.upload}
-            </Button>
-      </span>
-      {driveMsg && <p style={{ margin: `${space.xs}px 0`, fontSize: 13, flexBasis: "100%" }}>{driveMsg}</p>}
-      {shipMsg && <p style={{ margin: `${space.xs}px 0`, fontSize: 13, flexBasis: "100%" }}>{shipMsg}</p>}
-      {upload && (
-        <RecordUpload shipperId={shipperId} shipperName={name} onClose={() => setUpload(false)} onDone={onChanged} />
-      )}
+      {driveMsg && <p style={{ margin: `${space.xs}px 0`, fontSize: 13 }}>{driveMsg}</p>}
+      {shipMsg && <p style={{ margin: `${space.xs}px 0`, fontSize: 13 }}>{shipMsg}</p>}
     </>
   );
+  const dialog = upload ? (
+    <RecordUpload shipperId={shipperId} shipperName={name} onClose={() => setUpload(false)} onDone={onChanged} />
+  ) : null;
+  return { busy: driveBusy, phase, fromDrive, fromRounds, openUpload: () => setUpload(true), messages, dialog };
 }

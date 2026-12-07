@@ -1,8 +1,20 @@
 "use client";
-// 옛 주소(12/06 탭 간소화): 예전 탭 2 서류 등록·만료 알림 → 첫 화면 만료 알림(/). 실적·해외제조업소 코드 자세히는 그 아래에,
-// 수입신고서·성적서 올리기·드라이브 가져오기는 검역 신고 리스트 › ① 전체 등록 사항 맨 위에 있다. 담당: KHS
-import { Redirect } from "@/components/ui/Redirect";
+// 만료 알림 탭 › 실적 관리(HS 요청 12/07): 정밀검사 실적을 엑셀처럼 보고 고친다(첫 화면 '정밀검사 실적 자세히'와 같은 부품). 담당: KHS
+// 예전(12/06까지) 이 주소는 만료 알림(/)으로 넘겼다.
+import { RecordSheetPanel } from "@/components/registry/RecordSheetPanel";
+import { Card, PageHeader } from "@/components/ui/Card";
+import { EmptyState } from "@/components/ui/StateBox";
+import { useShipper } from "@/lib/hooks/useShipper";
+import { REGISTRY } from "@/lib/text/registry";
 
-export default function RegistryMoved() {
-  return <Redirect to="/" />;
+const S = REGISTRY.recordSheet;
+
+export default function RecordManagePage() {
+  const { shipperId, chosen } = useShipper();
+  return (
+    <div>
+      <PageHeader title={S.title} sub={S.sub} />
+      <Card>{!chosen || !shipperId ? <EmptyState text={S.pick} /> : <RecordSheetPanel shipperId={shipperId} />}</Card>
+    </div>
+  );
 }

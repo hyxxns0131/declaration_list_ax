@@ -11,6 +11,8 @@ export const T = {
   // 탭별 사이드바 메뉴 (DESIGN 2장 사이드바 표). 경로는 lib/nav.ts
   side: {
     home: { overview: "전체 현황" },
+    // 만료 알림 탭 사이드바(HS 요청 12/07): 만료 알림 · 실적 관리(엑셀처럼)
+    alerts: { home: "만료 알림", records: "실적 관리" },
     registry: { records: "실적 현황", factories: "해외제조업소 코드", alerts: "만료 알림" },
     // 검역 리스트 탭 사이드바 = 업무 순서 3단계 (검역 리스트 탭 0단계, HS 요청 11/26)
     list: { upload: "서류 올리기·추출", review: "서류 대조·검수", table: "완성된 검역 리스트" },
