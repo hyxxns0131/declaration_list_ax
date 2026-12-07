@@ -55,6 +55,7 @@ export const HOME = {
       stage: { download: "파일 내려받기", register: "등록", item_codes: "수입신고서 PDF 읽기" } as Record<string, string>,
       state: { done: " (끝남)", now: " (진행 중)", next: " (대기)" },
       preparing: "파일 목록을 확인하는 중…",
+      shipping: "선적서류 폴더를 확인하고 가져오는 중…",
       finished: "다 됐어요",
       close: "닫기",
       count: (label: string, done: number, total: number) => `${label} ${done} / ${total}`,

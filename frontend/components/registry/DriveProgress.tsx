@@ -92,7 +92,7 @@ export function DriveProgress({
             next: { bg: colors.bg, fg: colors.muted, bd: colors.border },
           }[state];
           return (
-            <li key={s.key} style={{ display: "flex", alignItems: "center", gap: space.xs }}>
+            <li key={s.key} aria-label={`${s.label}${P.state[state]}`} style={{ display: "flex", alignItems: "center", gap: space.xs }}>
               {i > 0 && <span aria-hidden style={{ width: 24, height: 2, background: i <= at ? colors.primary : colors.border }} />}
               <span
                 aria-hidden
@@ -102,7 +102,6 @@ export function DriveProgress({
               </span>
               <span style={{ fontSize: font.sm, color: state === "next" ? colors.muted : colors.text, fontWeight: state === "now" ? 600 : 400 }}>
                 {s.label}
-                <span style={{ position: "absolute", left: -9999 }}>{P.state[state]}</span>
               </span>
             </li>
           );
@@ -118,14 +117,23 @@ export function DriveProgress({
           ×
         </button>
       )}
-      {!finished && now !== "inbox" && (
+      {!finished && (
         <div style={{ display: "flex", alignItems: "center", gap: space.sm }}>
           <div style={{ width: 160, height: 6, background: colors.border, borderRadius: 999, overflow: "hidden" }}>
             <div
-              style={{ width: total > 0 ? `${pct}%` : "30%", height: "100%", background: colors.primary, borderRadius: 999, transition: "width .4s" }}
+              // 숫자를 모를 때(선적서류 단계·목록 확인 중)는 왔다 갔다 하는 바(12/07)
+              style={{
+                width: total > 0 ? `${pct}%` : "30%",
+                height: "100%",
+                background: colors.primary,
+                borderRadius: 999,
+                transition: "width .4s",
+                animation: total > 0 ? undefined : "driveProgressSlide 1.2s ease-in-out infinite alternate",
+              }}
             />
           </div>
-          <div style={{ fontSize: font.sm, color: colors.muted, whiteSpace: "nowrap" }}>{total > 0 ? P.count(label, done, total) : P.preparing}</div>
+          <div style={{ fontSize: font.sm, color: colors.muted, whiteSpace: "nowrap" }}>{total > 0 ? P.count(label, done, total) : now === "inbox" ? P.shipping : P.preparing}</div>
+          <style>{"@keyframes driveProgressSlide{from{margin-left:0}to{margin-left:70%}}"}</style>
         </div>
       )}
     </div>
