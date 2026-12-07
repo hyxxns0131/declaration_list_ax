@@ -53,7 +53,7 @@ export function LabelReadButton({
       {open &&
         createPortal(
           <Modal title={L.modalTitle(model)} onClose={() => setOpen(false)} width={720}>
-            <LabelReadBox rowId={rowId} model={model} shipperId={shipperId} onChanged={onChanged} />
+            <LabelReadBox rowId={rowId} model={model} shipperId={shipperId} onChanged={onChanged} autoRead />
           </Modal>,
           document.body,
         )}

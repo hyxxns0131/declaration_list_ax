@@ -199,11 +199,14 @@ export function LabelReadBox({
   model,
   shipperId,
   onChanged,
+  autoRead = false,
 }: {
   rowId: string;
   model: string;
   shipperId: string;
   onChanged?: () => void;
+  /** true면 열자마자 라벨을 읽는다(버튼 두 번 누르지 않게, 12/07) */
+  autoRead?: boolean;
 }) {
   const [view, setView] = useState<LabelView | null>(null);
   const [busy, setBusy] = useState(false);
@@ -214,10 +217,12 @@ export function LabelReadBox({
     setView(null);
     setError(null);
     setOpen(false);
-    getLabel(rowId).then(setView).catch(setError);
+    if (autoRead) void read();
+    else getLabel(rowId).then(setView).catch(setError);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowId]);
 
-  const read = async () => {
+  async function read() {
     setBusy(true);
     setError(null);
     try {
@@ -230,7 +235,7 @@ export function LabelReadBox({
     } finally {
       setBusy(false);
     }
-  };
+  }
 
   const s = view?.stored;
   return (
