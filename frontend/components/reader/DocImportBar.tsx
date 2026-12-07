@@ -145,9 +145,9 @@ export function DocImportBar({
         steps={[
           ...(inboxOn ? [{ key: "inbox", label: B.progress.steps.inbox }] : []),
           { key: "decl", label: B.progress.steps.decl },
-          { key: "codes", label: B.progress.steps.codes },
         ]}
-        current={busy === "inbox" ? "inbox" : reg.phase}
+        // 품목코드 읽기는 따로 단계로 보이지 않고 '수입신고서' 단계 안 진행 바로만(12/07)
+        current={busy === "inbox" ? "inbox" : reg.phase === "codes" ? "decl" : reg.phase}
         done={driveDone && busy === "" && !reg.busy}
         onClose={() => setDriveDone(false)}
       />

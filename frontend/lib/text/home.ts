@@ -48,8 +48,8 @@ export const HOME = {
   importBar: {
     progress: {
       title: "드라이브에서 가져오는 중이에요. 다른 화면에 다녀와도 서버에서는 계속됩니다",
-      steps: { inbox: "접수 폴더", decl: "수입신고서·성적서", codes: "품목코드" },
-      stage: { download: "파일 내려받기", register: "등록", item_codes: "선적서류 수입신고서 읽기" } as Record<string, string>,
+      steps: { inbox: "선적서류", decl: "수입신고서·성적서" },
+      stage: { download: "파일 내려받기", register: "등록", item_codes: "수입신고서 PDF 읽기" } as Record<string, string>,
       state: { done: " (끝남)", now: " (진행 중)", next: " (대기)" },
       preparing: "파일 목록을 확인하는 중…",
       finished: "다 됐어요",

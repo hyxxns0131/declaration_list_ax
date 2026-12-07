@@ -67,7 +67,7 @@ export function DriveProgress({
     };
   }, [shipperId, current]);
 
-  const fromServer = !current && serverStage ? (serverStage === "item_codes" ? "codes" : "decl") : "";
+  const fromServer = !current && serverStage ? "decl" : "";
   const now = current || fromServer;
   if (!now && !finished) return null;
   const at = finished ? steps.length : steps.findIndex((s) => s.key === now);
