@@ -4,7 +4,7 @@ import re
 
 from app.a3_judge.grouping.arrival import latest_arrival
 from app.a3_judge.grouping.keys import NO_CARGO_PREFIX, key_tuple, material_key, row_key
-from app.a3_judge.grouping.order import sort_rows
+from app.a3_judge.grouping.order import effective_sort_by, sort_rows
 from app.a3_judge.grouping.period import row_since, with_since
 from app.a3_judge.history_lookup.model_key import norm_company, split_maker
 from app.core.schema.declaration import Declaration, DeclarationKey
@@ -53,7 +53,8 @@ def group_rows(rows: list[HistoryRow], settings: ShipperSettings) -> list[Declar
     """
     buckets: dict[tuple[str, ...], tuple[DeclarationKey, list[HistoryRow]]] = {}
     codes = _name_codes(rows)
-    for r in sort_rows(rows, list(getattr(settings, "sort_by", []) or [])):
+    sort_by = effective_sort_by(list(getattr(settings, "sort_by", []) or []), getattr(settings, "folder_search_basis", None))
+    for r in sort_rows(rows, sort_by):
         k = _same_factory(row_key(r, settings), codes)
         bucket = (*key_tuple(k), row_since(r))
         if not material_key(r):
@@ -64,7 +65,11 @@ def group_rows(rows: list[HistoryRow], settings: ShipperSettings) -> list[Declar
     max_rows = settings.max_rows_per_declaration
     one_record = getattr(settings, "one_record_per_declaration", True)
     out: list[Declaration] = []
-    for k, members in buckets.values():
+    # 신고건 순서(12/07 LSY): 모선 → 제조업소 → 재질 → 색상 → 규칙 기간. 빈 값은 뒤로. 같은 키 안 행 순서는 위 sort_by
+    def bucket_order(item: tuple[tuple[str, ...], tuple[DeclarationKey, list[HistoryRow]]]) -> tuple[tuple[bool, str], ...]:
+        return tuple((v == "", v) for v in item[0][:5])
+
+    for _, (k, members) in sorted(buckets.items(), key=bucket_order):
         size = max_rows if max_rows and max_rows > 0 else len(members) or 1
         for i in range(0, len(members), size):
             chunk = members[i : i + size]
