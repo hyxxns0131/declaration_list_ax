@@ -3,7 +3,6 @@
 // 재질 관련 값만 저장·표시. 제조자는 읽은 그때만(저장 안 함), 수출자와 다를 수 있음. 재질 칸은 안 바꿈. 담당: LSY
 import { useEffect, useState } from "react";
 
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { ErrorLine } from "@/components/ui/StateBox";
@@ -12,7 +11,8 @@ import { linkText } from "@/components/judge/SourceDetailButton";
 import { JUDGE_COLUMNS } from "@/components/judge/JudgeEvidence";
 import { UnknownTermPicker } from "@/components/judge/UnknownTermPicker";
 import { patchCell } from "@/lib/api/history";
-import { getLabel, readLabel } from "@/lib/api/judge";
+import { getLabel, getModelDocs, pickModelDoc, readLabel } from "@/lib/api/judge";
+import type { ModelDocs } from "@/lib/types/judge";
 import type { LabelView } from "@/lib/api/judge";
 import { JUDGE } from "@/lib/text/judge";
 
@@ -74,27 +74,42 @@ function LabelDetail({
           </section>
           <section>
             <b>{L.mapped}</b>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: font.sm, marginTop: 4 }}>
+            {/* 12/07: 한눈에 — 머리글·고정 칸 너비·코드명 크게·어떻게 정했는지 알약 */}
+            <table style={{ width: "auto", maxWidth: 620, borderCollapse: "separate", borderSpacing: 0, fontSize: font.sm, marginTop: 6, border: `1px solid ${colors.border}`, borderRadius: 10, overflow: "hidden" }}>
+              <thead>
+                <tr style={{ color: colors.thText, textAlign: "left" }}>
+                  <th style={{ padding: "6px 10px", fontWeight: 600 }}>{L.colLabel}</th>
+                  <th aria-hidden style={{ width: 24 }} />
+                  <th style={{ padding: "6px 10px", fontWeight: 600 }}>{L.colCode}</th>
+                  <th style={{ padding: "6px 10px", fontWeight: 600, textAlign: "left" }}>{L.colHow}</th>
+                </tr>
+              </thead>
               <tbody>
-                {s.terms.map((t) => (
-                  <tr key={t.raw} style={{ borderTop: `1px solid ${colors.border}` }}>
-                    <td style={{ padding: 4 }}>{t.raw}</td>
-                    <td style={{ padding: 4 }}>→</td>
-                    <td style={{ padding: 4 }}>
-                      {t.code_name && editing !== t.raw ? (
-                        <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                          <Badge tone="ok">{t.code_name}</Badge>
-                          <button type="button" onClick={() => setEditing(t.raw)} style={linkText} title={L.changeHint}>
-                            {L.change}
-                          </button>
-                        </span>
-                      ) : (
-                        <UnknownTermPicker shipperId={shipperId} term={t.raw} matched={t.code_name ?? ""} onSaved={onSaved} />
-                      )}
-                    </td>
-                    <td style={{ padding: 4, ...muted }}>{t.how}</td>
-                  </tr>
-                ))}
+                {s.terms.map((t) => {
+                  return (
+                    <tr key={t.raw}>
+                      <td style={{ padding: "8px 10px", borderTop: `1px solid ${colors.border}`, color: colors.approved }}>{t.raw}</td>
+                      <td style={{ borderTop: `1px solid ${colors.border}`, color: colors.muted, textAlign: "center" }}>→</td>
+                      <td style={{ padding: "8px 10px", borderTop: `1px solid ${colors.border}` }}>
+                        {t.code_name && editing !== t.raw ? (
+                          <span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
+                            <span style={{ display: "inline-block", padding: "4px 12px", borderRadius: 999, background: colors.okSoft, color: colors.ok, fontWeight: 700, fontSize: font.md, whiteSpace: "nowrap" }}>
+                              {t.code_name}
+                            </span>
+                            <Button small variant="ghost" onClick={() => setEditing(t.raw)} title={L.changeHint}>
+                              {L.change}
+                            </Button>
+                          </span>
+                        ) : (
+                          <UnknownTermPicker shipperId={shipperId} term={t.raw} matched={t.code_name ?? ""} onSaved={onSaved} />
+                        )}
+                      </td>
+                      <td style={{ padding: "8px 10px", borderTop: `1px solid ${colors.border}` }}>
+                        <span style={{ fontSize: 12, color: colors.muted, whiteSpace: "nowrap" }}>{t.how}</span>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </section>
@@ -144,16 +159,101 @@ function LabelDetail({
   );
 }
 
+// 실적번호 폴더(B사 등)는 여러 모델 자료가 섞여 있다 → 모델명과 상관없이 폴더의 사진·엑셀·PDF를 모두 보이고
+// 담당자가 고른 파일로 읽는다(json은 뺌, 12/07 LSY). 고른 것은 PC 안에 파일 id만 기억(pickModelDoc).
+const PICKABLE = new Set(["image", "excel", "other"]);
+
+function DocPicker({ rowId, onRead, busy }: { rowId: string; onRead: () => void; busy: boolean }) {
+  const [docs, setDocs] = useState<ModelDocs | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [saving, setSaving] = useState("");
+  useEffect(() => {
+    getModelDocs(rowId).then(setDocs).catch(setError);
+  }, [rowId]);
+  if (error !== null) return <ErrorLine error={error} />;
+  if (!docs) return <div style={muted}>{L.docsLoading}</div>;
+  // 드라이브 폴더 열기 — 화면에 경로(화주 폴더 이름)를 쓰지 않고 링크만 둔다(12/07)
+  const link = docs.folder_url ? (
+    <a
+      href={docs.folder_url}
+      target="_blank"
+      rel="noreferrer"
+      style={{
+        justifySelf: "start",
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        padding: "6px 12px",
+        borderRadius: 999,
+        border: `1px solid ${colors.primary}`,
+        background: colors.primarySoft,
+        color: colors.brand,
+        fontWeight: 600,
+        fontSize: font.sm,
+        textDecoration: "none",
+        width: "fit-content",
+      }}
+    >
+      📂 {L.openFolder}
+    </a>
+  ) : null;
+  if (docs.basis !== "record") return link; // 모델명 폴더는 그 모델 자료뿐이라 고를 필요 없음
+  const files = docs.files.filter((f) => PICKABLE.has(f.kind));
+  if (!docs.ok || files.length === 0)
+    return (
+      <div style={{ ...muted, fontSize: font.sm }}>
+        {docs.reason || L.docsNone} {link}
+      </div>
+    );
+  const toggle = async (id: string, keep: boolean) => {
+    setSaving(id);
+    try {
+      await pickModelDoc(rowId, id, keep);
+      setDocs(await getModelDocs(rowId));
+    } catch (e) {
+      setError(e);
+    } finally {
+      setSaving("");
+    }
+  };
+  const picked = files.filter((f) => f.chosen).length;
+  return (
+    <section style={{ border: `1px solid ${colors.border}`, borderRadius: 8, padding: space.sm, display: "grid", gap: 4 }}>
+      <b>{L.docsTitle(files.length)}</b>
+      {link}
+      <div style={{ display: "grid", gap: 2, maxHeight: 220, overflowY: "auto" }}>
+        {files.map((f) => (
+          <label key={f.id} style={{ display: "flex", gap: 6, alignItems: "center", cursor: "pointer", fontSize: font.sm }}>
+            <input type="checkbox" checked={!!f.chosen} disabled={saving !== ""} onChange={() => void toggle(f.id, !f.chosen)} />
+            <span style={{ fontWeight: f.chosen ? 700 : 400 }}>{f.name}</span>
+          </label>
+        ))}
+      </div>
+      <div>
+        <Button variant="primary" small onClick={onRead} disabled={busy || picked === 0}>
+          {busy ? L.reading : L.readPicked(picked)}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 export function LabelReadBox({
   rowId,
   model,
   shipperId,
   onChanged,
+  autoRead = false,
+  showTitle = true,
 }: {
   rowId: string;
   model: string;
   shipperId: string;
   onChanged?: () => void;
+  /** true면 열자마자 라벨을 읽는다(버튼 두 번 누르지 않게, 12/07) */
+  autoRead?: boolean;
+  /** false면 제목을 그리지 않음(창 제목이 이미 같을 때, 12/07) */
+  showTitle?: boolean;
 }) {
   const [view, setView] = useState<LabelView | null>(null);
   const [busy, setBusy] = useState(false);
@@ -164,25 +264,65 @@ export function LabelReadBox({
     setView(null);
     setError(null);
     setOpen(false);
-    getLabel(rowId).then(setView).catch(setError);
+    // 이미 읽은 결과가 있으면 그걸 바로 보여 주고 AI를 다시 부르지 않는다. 없을 때만 바로 읽기(12/07)
+    getLabel(rowId)
+      .then((v) => {
+        setView(v);
+        if (!autoRead) return;
+        if (!v.stored) void read();
+      })
+      .catch(setError);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rowId]);
 
-  const read = async () => {
+  async function read() {
     setBusy(true);
     setError(null);
     try {
       const v = await readLabel(rowId);
       setView(v);
-      setOpen(true); // 읽은 결과는 바로 모달로
+      if (!autoRead) setOpen(true); // 읽은 결과는 바로 모달로(바로 읽기 모드는 그 자리에)
       if (v.ok) onChanged?.();
     } catch (e) {
       setError(e);
     } finally {
       setBusy(false);
     }
-  };
+  }
 
   const s = view?.stored;
+  const detail = view && (
+    <>
+      {/* 실적번호 폴더라 자료를 못 정했을 때, 또는 실적번호 폴더에서 읽었을 때: 고를 목록 */}
+      <DocPicker rowId={rowId} onRead={() => void read()} busy={busy} />
+      <LabelDetail
+        view={view}
+        rowId={rowId}
+        model={model}
+        shipperId={shipperId}
+        onSaved={() => getLabel(rowId).then(setView).catch(setError)}
+        onApplied={() => {
+          getLabel(rowId).then(setView).catch(setError);
+          onChanged?.();
+        }}
+      />
+    </>
+  );
+  // 바로 읽기(창 안): 결과 창을 한 번 더 띄우지 않고 이 자리에 다 보인다(12/07)
+  if (autoRead)
+    return (
+      <div style={{ display: "grid", gap: space.sm }}>
+        <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+          {showTitle && <b style={{ fontSize: font.lg }}>{L.modalTitle(model)}</b>}
+          <Button small onClick={read} disabled={busy} style={{ marginLeft: "auto" }}>
+            {busy ? L.reading : s ? L.reread : L.read}
+          </Button>
+        </div>
+        {error !== null && <ErrorLine error={error} />}
+        {busy && !view && <div style={muted}>{L.reading}</div>}
+        {detail}
+      </div>
+    );
   return (
     <div style={{ marginTop: space.xs, borderTop: `1px solid ${colors.border}`, paddingTop: space.xs, display: "grid", gap: 4 }}>
       <b>{L.title}</b>
@@ -210,17 +350,7 @@ export function LabelReadBox({
       </div>
       {open && view && (
         <Modal title={`${L.title} · ${model}`} onClose={() => setOpen(false)} width={560}>
-          <LabelDetail
-            view={view}
-            rowId={rowId}
-            model={model}
-            shipperId={shipperId}
-            onSaved={() => getLabel(rowId).then(setView).catch(setError)}
-            onApplied={() => {
-              getLabel(rowId).then(setView).catch(setError);
-              onChanged?.();
-            }}
-          />
+          {detail}
         </Modal>
       )}
     </div>

@@ -3,7 +3,7 @@ export const JUDGE = {
   // 탭 4 화면 (DESIGN 5장 맨 앞)
   page: {
     title: "판단·수정",
-    sub: "동일 모선·제조업소·재질로 묶은 신고건입니다. 묶음을 펼쳐 행별 재질·실적·제조사를 봅니다.",
+    sub: "동일 모선·제조업소·재질로 묶은 신고건입니다.",
     rejudged: (n: number) => `기업 설정으로 ${n}행을 다시 판단했습니다 (확정 값 유지)`,
     empty: "신고건이 없습니다. 위 [서류 불러오기]에서 선적서류를 올리면 묶음이 만들어집니다.",
     noMaterial: (n: number, total: number) =>
@@ -36,7 +36,7 @@ export const JUDGE = {
   rules: {
     differs: "이 화주만 다른 규칙",
     noDiff: "없음(모두 기본 규칙)",
-    legend: "파랑 = 이 화주만 기본과 다름. 쓰지 않는 규칙(없음)은 뺐습니다. 바꾸기는 사이드바 화주 이름 옆 ⚙ 화주설정에서.",
+    legend: "파랑 = 이 화주만 기본과 다름. 쓰지 않는 규칙(없음)은 뺐습니다.",
     title: "현재 적용 중인 규칙",
     sub: "이 화주의 판단·묶음 규칙입니다. 여기서는 바꿀 수 없습니다.",
     edit: "⚙ 화주설정에서 바꾸기 →",
@@ -74,12 +74,21 @@ export const JUDGE = {
     sourceOpen: "눌러서 원래 값 보기",
     sourceViewOnly: "보기만 합니다. 재질 칸은 바뀌지 않습니다.",
     label: {
+      // 12/07 LSY: 실적번호 폴더 파일 고르기
+      docsLoading: "실적번호 폴더 파일 목록을 불러오는 중…",
+      docsNone: "고를 수 있는 사진·엑셀·PDF가 없습니다.",
+      openFolder: "드라이브에서 이 폴더 열기 ↗",
+      docsTitle: (n: number) => `실적번호 폴더 파일 ${n}개 — 이 모델 라벨이 있는 파일을 고르세요`,
+      readPicked: (n: number) => `고른 파일 ${n}개로 라벨 읽기`,
       change: "바꾸기",
       changeHint: "이 표기를 다른 재질 코드명으로 고쳐 두기(다음 라벨부터 그 값으로 보임, 재질 칸은 안 바뀜)",
       title: "라벨 읽기",
       button: "라벨",
       buttonHint: "이 모델 현품 라벨에서 재질 표기 읽기(참고용 — 재질 칸은 누를 때만 바뀜)",
-      modalTitle: (model: string) => `라벨 읽기 — ${model || "모델 코드 없음"}`,
+      colLabel: "라벨 표기",
+      colCode: "재질 코드명",
+      colHow: "정한 방법",
+      modalTitle: (model: string) => `라벨 읽기 · ${model || "모델 코드 없음"}`,
       open: "라벨 읽기 ▶",
       back: "← 뒤로",
       read: "라벨 읽기",
@@ -198,9 +207,17 @@ export const JUDGE = {
   },
   itemsPage: {
     title: "품목사항",
-    sub: "검역이력에서 체크한 같은 신고건 행을 유니패스 품목사항 양식 순서로 보여 줍니다. 칸을 끌어 고르고 Ctrl+C로 여러 행을 한 번에 복사하세요.",
+    // 화주 가명: 'A' → '품목사항 A사'(이미 '사'로 끝나면 그대로), 12/07
+    titleOf: (shipperId: string) => (shipperId ? `품목사항 ${shipperId.endsWith("사") ? shipperId : `${shipperId}사`}` : "품목사항"),
     openSheet: "시트 열기 ↗",
-    back: "← 검역이력으로 돌아가 다시 고르기",
+    back: "← 검역이력에서 다시 고르기",
+    saved: {
+      title: (n: number) => `이전 품목사항 (${n})`,
+      empty: "아직 만든 품목사항이 없습니다.",
+      del: "삭제",
+      confirmDel: (name: string) => `'${name}'을 목록에서 지울까요? (검역이력·드라이브 시트는 그대로)`,
+      hide: "접기",
+    },
     empty: "고른 행이 없습니다. 검역이력에서 같은 신고건 행을 체크하고 [품목사항으로 ▶]를 누르세요.",
     picked: (n: number) => `고른 행 ${n}개`,
   },
@@ -250,7 +267,7 @@ export const JUDGE = {
     editable: "고칠 수 있는 칸(검역이력 같은 칸에 저장)",
     computed: "계산 값 — 원래 칸(검역이력)에서 고치세요",
     editLabel: (h: string) => `${h} 고치기`,
-    help: "칸을 고르고(마우스로 끌면 여러 칸) Ctrl+C로 복사 · Ctrl+Z 되돌리기 · 방향키·Tab·Enter로 이동 · 제품명·한글명·수량·순중량은 F2·더블클릭(영문·숫자는 바로 입력)으로 수정 — 검역이력·엑셀·드라이브 시트에 같이 반영",
+    help: "Ctrl+C 복사 · Ctrl+Z 되돌리기 · 방향키·Tab·Enter 이동 · F2·더블클릭으로 수정(영문·숫자는 바로 입력)",
   },
   itemSheet: {
     title: "품목사항 만들기",

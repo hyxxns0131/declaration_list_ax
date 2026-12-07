@@ -160,6 +160,7 @@ export function JudgeEvidence({
             rowId={row.row_id}
             model={row.model}
             shipperId={row.shipper_id}
+            autoRead
             onChanged={() => {
               void reload();
               onChanged();

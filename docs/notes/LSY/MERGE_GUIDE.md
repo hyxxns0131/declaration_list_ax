@@ -99,3 +99,11 @@ cd backend && pytest && ruff check .
 cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 12/05 LSY 브랜치 결과: pytest 716 통과(a0_reader 제외) / a0_reader `test_missing_field_filled_by_ai_only` 1개 실패(**dev에서도 같은 실패, KHS 영역, 이 PR과 무관**) / ruff·typecheck·lint·build 통과.
+
+## 7. 12/07 추가 (dev 탭 간소화 받은 뒤)
+
+- 판단·수정: 문제 칸만 칠함(행 전체 빨강 없앰), 앞 ⚠ 유지
+- 검역이력 '구분' 칸: 화주 설정 `folder_search_basis`로 고정(PC마다 다르던 문제)
+- 신고건 순서 모선 → 제조업소 → 재질, 행 순서는 `folder_search_basis`(또는 `sort_by`) — **신고건 번호가 바뀔 수 있음**
+- 품목사항: 버튼 한 줄(`ItemSheetPanel` `actions` prop), 행 순서 = 신고건 안 순서
+- 자세한 표: [PR_1204.md](PR_1204.md) '12/07 추가'

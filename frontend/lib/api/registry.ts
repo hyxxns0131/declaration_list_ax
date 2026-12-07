@@ -100,6 +100,11 @@ export const driveImportRegistry = (shipperId: string, force = false) =>
     method: "POST",
   });
 
+export type DriveProgress = { stage: "" | "download" | "register" | "item_codes"; done: number; total: number };
+/** 드라이브 가져오기 진행 상황(진행 바용, 12/07) */
+export const getDriveProgress = (shipperId: string) =>
+  api<DriveProgress>(`/registry/drive-progress?shipper_id=${encodeURIComponent(shipperId)}`);
+
 export type ItemCodesOut = { ok: boolean; reason?: string; files?: number; read?: number; codes?: number; factories?: number };
 /** 선적서류 폴더의 '수입신고서' PDF → 품목코드 표(오래 걸려 따로, 12/04) */
 export const driveItemCodes = (shipperId: string, force = false) =>

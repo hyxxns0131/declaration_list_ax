@@ -13,6 +13,16 @@ import { JUDGE } from "@/lib/text/judge";
 import type { HistoryRow } from "@/lib/types/history";
 
 const P = JUDGE.page;
+// 문제 칸(12/07 LSY): 담당자가 확정하지 않았고 flag가 불일치·입력 필요·확인 필요이거나, 편집 칸이 비었을 때
+const BAD_FLAGS = new Set(["mismatch", "need_input", "need_check"]);
+function problemCell(row: HistoryRow, column: string): boolean {
+  if (row.status === "승인") return false;
+  const f = row.cells[column];
+  if (!f || f.final_value != null) return false;
+  if (BAD_FLAGS.has(f.flag)) return true;
+  return EDITABLE.has(column) && !String(shown(f) ?? "").trim();
+}
+
 export const MODEL_COLUMN = "한글 제품명(모델넘버)";
 // 표 칸(체크박스 칸 제외) — 순서 = 복사 순서
 // 위 신고건 요약표(제조업소 · 재질 · 실적)와 같은 흐름으로(12/01 A안)
@@ -110,8 +120,8 @@ export function DeclarationRowsTable({
                 key={row.row_id}
                 style={{
                   color: row.status === "승인" ? colors.approved : colors.text,
-                  // 문제 행은 늘 같은 빨강 배경, 상세를 연 행은 왼쪽 파란 줄만(12/01: 선택 파랑이 문제 빨강을 덮어 색이 섞여 보임)
-                  background: why ? colors.mismatchSoft : "transparent",
+                  // 12/07 LSY: 행 전체 빨강 대신 문제 칸만 칠함(앞 ⚠ 표시는 유지)
+                  background: "transparent",
                   // 상세를 연 제품: 굵은 왼쪽 줄 + 파란 테두리 + '보는 중'(12/01: 무엇을 눌렀는지 더 잘 보이게)
                   boxShadow: activeId === row.row_id ? `inset 6px 0 0 ${colors.primary}, inset 0 0 0 2px ${colors.primary}` : undefined,
                 }}
@@ -125,6 +135,7 @@ export function DeclarationRowsTable({
                 </td>
                 {COLS.map((column, c) => {
                   const value = values[r][c];
+                  const bad = problemCell(row, column);
                   return (
                     <td
                       key={column}
@@ -134,6 +145,8 @@ export function DeclarationRowsTable({
                         outline: "none",
                         boxShadow: "none", // 탭 4는 선택 테두리 없음(12/01)
                         cursor: "cell",
+                        // 문제 칸만 연한 빨강 + 왼쪽 굵은 빨간 줄(색만이 아니라 줄로도 보이게, 12/07)
+                        ...(bad ? { background: colors.mismatchSoft, boxShadow: `inset 3px 0 0 ${colors.mismatch}` } : {}),
                       }}
                     >
                       {column === MODEL_COLUMN && !onOpen ? (

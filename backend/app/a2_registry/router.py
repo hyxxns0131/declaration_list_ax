@@ -64,6 +64,14 @@ def drive_item_codes(shipper_id: str, force: bool = False) -> dict:
     return out
 
 
+@router.get("/drive-progress")
+def drive_progress(shipper_id: str) -> dict:
+    """드라이브 가져오기 진행 상황 {stage, done, total} — 화면 진행 바용(12/07). 진행 중이 아니면 stage=''."""
+    from app.a2_registry.drive_import import progress
+
+    return progress.get(shipper_id)
+
+
 @router.post("/drive-import")
 def drive_import(shipper_id: str, force: bool = False) -> dict:
     """드라이브 '현품 사진 및 라벨' 폴더의 수입신고서 JSON·시험성적서 → 등록 → 다시 판단(google-test 전용, 12/04)."""

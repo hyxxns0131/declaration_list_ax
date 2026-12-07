@@ -250,3 +250,22 @@ export const linkProduct = (rowId: string, key: string) =>
     method: "POST",
     body: JSON.stringify({ key }),
   });
+
+/** 한번 만든 품목사항 목록(프로그램 안 저장·삭제, 12/07) */
+export interface SavedItemSheet {
+  id: string;
+  shipper_id: string;
+  declaration_id: string;
+  row_ids: string[];
+  name: string;
+  saved_at: string;
+}
+export const listSavedItemSheets = (shipperId: string) =>
+  api<SavedItemSheet[]>(`/judge/item-sheet/saved?shipper_id=${encodeURIComponent(shipperId)}`);
+export const saveItemSheet = (shipperId: string, declarationId: string, rowIds: string[]) =>
+  api<SavedItemSheet>("/judge/item-sheet/saved", {
+    method: "POST",
+    body: JSON.stringify({ shipper_id: shipperId, declaration_id: declarationId, row_ids: rowIds }),
+  });
+export const deleteSavedItemSheet = (id: string) =>
+  api<{ ok: boolean }>(`/judge/item-sheet/saved/${encodeURIComponent(id)}`, { method: "DELETE" });

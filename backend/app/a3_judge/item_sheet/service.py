@@ -26,8 +26,14 @@ def _rows(row_ids: list[str]) -> list[HistoryRow]:
     got = work_db.get_rows(row_ids)
     if len(got) != len(set(row_ids)):
         raise AppError("not_found", "없는 행이 있습니다. 표를 새로 불러오세요.", 404)
-    order = {r.row_id: i for i, r in enumerate(work_db.list_rows(got[0].shipper_id))}
-    return sorted(got, key=lambda r: order.get(r.row_id, 0))
+    # 12/07: 신고건 안 순서(정렬 기준)를 먼저, 신고건에 없는 행은 표 순서
+    sid = got[0].shipper_id
+    table = {r.row_id: i for i, r in enumerate(work_db.list_rows(sid))}
+    in_decl: dict[str, tuple[int, int]] = {}
+    for di, d in enumerate(work_db_more.list_declarations(sid)):
+        for pi, rid in enumerate(d.row_ids):
+            in_decl.setdefault(rid, (di, pi))
+    return sorted(got, key=lambda r: (*in_decl.get(r.row_id, (10**9, 0)), table.get(r.row_id, 0)))
 
 
 def preview(row_ids: list[str], user_token: str | None = None) -> dict:

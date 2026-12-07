@@ -22,13 +22,16 @@ export function SourcePicker({
   shipperName,
   onUploadPc,
   onImported,
+  driveOnly = false,
 }: {
   shipperId: string;
   shipperName: string;
   onUploadPc: () => void;
   onImported: () => void;
+  /** 드라이브 폴더 고르기만(서류 불러오기 줄의 [드라이브에서 가져오기 ▾] › 폴더 골라서, 12/07 LSY): 제목·설명·탭 숨김 */
+  driveOnly?: boolean;
 }) {
-  const [tab, setTab] = useState<Tab>("pc");
+  const [tab, setTab] = useState<Tab>(driveOnly ? "drive" : "pc");
   const [status, setStatus] = useState<SourcesStatus | null>(null);
 
   useEffect(() => {
@@ -43,10 +46,10 @@ export function SourcePicker({
   ];
 
   return (
-    <Card title={S.title}>
-      <p style={{ margin: `-${space.xs}px 0 ${space.md}px`, fontSize: font.sm, color: colors.muted }}>{S.sub}</p>
+    <Card title={driveOnly ? undefined : S.title}>
+      {!driveOnly && <p style={{ margin: `-${space.xs}px 0 ${space.md}px`, fontSize: font.sm, color: colors.muted }}>{S.sub}</p>}
       <DriveStatusLine status={status} onChecked={() => getSourcesStatus().then(setStatus).catch(() => undefined)} />
-      <div role="tablist" style={{ display: "flex", gap: space.xs, flexWrap: "wrap", marginBottom: space.md }}>
+      <div role="tablist" style={{ display: driveOnly ? "none" : "flex", gap: space.xs, flexWrap: "wrap", marginBottom: space.md }}>
         {tabs.map((t) => {
           const on = t.key === tab;
           return (

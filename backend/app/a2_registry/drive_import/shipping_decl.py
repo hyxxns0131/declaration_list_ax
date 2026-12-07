@@ -17,6 +17,7 @@ import re
 import tempfile
 from pathlib import Path
 
+from app.a2_registry.drive_import import progress
 from app.core.config import get_settings
 from app.core.storage import drive
 
@@ -263,7 +264,8 @@ def import_item_codes(shipper_id: str, force: bool = False) -> dict:
     read = 0
     facs = decl_factories()
     known = _known_codes()
-    for x in files:
+    for i, x in enumerate(files):
+        progress.set_progress(shipper_id, "item_codes", i, len(files))
         stamp = str(x.get("modifiedTime", "1"))
         if not force and read_log.get(str(x.get("id"))) == stamp:
             continue
