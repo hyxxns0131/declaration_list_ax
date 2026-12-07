@@ -317,7 +317,12 @@ export function FinalEditTable({
     let live = true;
     setBasisCol(null);
     getShipper(shipperId)
-      .then((d) => live && setBasisCol(fixedDiffColumn(d.settings.folder_search_basis)))
+      // 기업 설정 '표의 구분 칸'(history_diff_column, JUJ 12/07)이 먼저, 비면 자료 폴더 검색 기준으로
+      .then((d) => {
+        if (!live) return;
+        const chosen = d.settings.history_diff_column;
+        setBasisCol(typeof chosen === "string" && chosen ? chosen : fixedDiffColumn(d.settings.folder_search_basis));
+      })
       .catch(() => undefined); // 못 읽으면 자동
     return () => {
       live = false;
