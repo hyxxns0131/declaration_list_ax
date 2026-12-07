@@ -3,7 +3,6 @@
 // 재질 관련 값만 저장·표시. 제조자는 읽은 그때만(저장 안 함), 수출자와 다를 수 있음. 재질 칸은 안 바꿈. 담당: LSY
 import { useEffect, useState } from "react";
 
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { ErrorLine } from "@/components/ui/StateBox";
@@ -75,27 +74,55 @@ function LabelDetail({
           </section>
           <section>
             <b>{L.mapped}</b>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: font.sm, marginTop: 4 }}>
+            {/* 12/07: 한눈에 — 머리글·고정 칸 너비·코드명 크게·어떻게 정했는지 알약 */}
+            <table style={{ width: "100%", borderCollapse: "separate", borderSpacing: 0, fontSize: font.sm, marginTop: 6, border: `1px solid ${colors.border}`, borderRadius: 10, overflow: "hidden" }}>
+              <thead>
+                <tr style={{ background: colors.bgSubtle, color: colors.thText, textAlign: "left" }}>
+                  <th style={{ padding: "6px 10px", fontWeight: 600, width: "34%" }}>{L.colLabel}</th>
+                  <th aria-hidden style={{ width: 24 }} />
+                  <th style={{ padding: "6px 10px", fontWeight: 600 }}>{L.colCode}</th>
+                  <th style={{ padding: "6px 10px", fontWeight: 600, width: 120, textAlign: "right" }}>{L.colHow}</th>
+                </tr>
+              </thead>
               <tbody>
-                {s.terms.map((t) => (
-                  <tr key={t.raw} style={{ borderTop: `1px solid ${colors.border}` }}>
-                    <td style={{ padding: 4 }}>{t.raw}</td>
-                    <td style={{ padding: 4 }}>→</td>
-                    <td style={{ padding: 4 }}>
-                      {t.code_name && editing !== t.raw ? (
-                        <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                          <Badge tone="ok">{t.code_name}</Badge>
-                          <button type="button" onClick={() => setEditing(t.raw)} style={linkText} title={L.changeHint}>
-                            {L.change}
-                          </button>
-                        </span>
-                      ) : (
-                        <UnknownTermPicker shipperId={shipperId} term={t.raw} matched={t.code_name ?? ""} onSaved={onSaved} />
-                      )}
-                    </td>
-                    <td style={{ padding: 4, ...muted }}>{t.how}</td>
-                  </tr>
-                ))}
+                {s.terms.map((t, i) => {
+                  const byPerson = t.how.includes("담당자");
+                  return (
+                    <tr key={t.raw} style={{ background: i % 2 ? colors.bgSubtle : colors.bg }}>
+                      <td style={{ padding: "8px 10px", borderTop: `1px solid ${colors.border}`, color: colors.muted }}>{t.raw}</td>
+                      <td style={{ borderTop: `1px solid ${colors.border}`, color: colors.primary, fontWeight: 700, textAlign: "center" }}>→</td>
+                      <td style={{ padding: "8px 10px", borderTop: `1px solid ${colors.border}` }}>
+                        {t.code_name && editing !== t.raw ? (
+                          <span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
+                            <b style={{ color: colors.text, fontSize: font.md }}>{t.code_name}</b>
+                            <Button small variant="ghost" onClick={() => setEditing(t.raw)} title={L.changeHint}>
+                              {L.change}
+                            </Button>
+                          </span>
+                        ) : (
+                          <UnknownTermPicker shipperId={shipperId} term={t.raw} matched={t.code_name ?? ""} onSaved={onSaved} />
+                        )}
+                      </td>
+                      <td style={{ padding: "8px 10px", borderTop: `1px solid ${colors.border}`, textAlign: "right" }}>
+                        {t.how && (
+                          <span
+                            style={{
+                              display: "inline-block",
+                              padding: "2px 8px",
+                              borderRadius: 999,
+                              fontSize: 12,
+                              whiteSpace: "nowrap",
+                              background: byPerson ? colors.editedSoft : colors.cardBg,
+                              color: byPerson ? colors.edited : colors.muted,
+                            }}
+                          >
+                            {t.how}
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </section>
