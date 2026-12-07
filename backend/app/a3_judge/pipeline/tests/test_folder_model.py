@@ -435,3 +435,26 @@ def test_report_value_kept_history_only_noted():
     _spec_from_same_record(new, ctx)
     assert new.text(spec) == "깊이 2.5cm 미만, 가열조리용"
     assert "성적서 값과 다름" in new.cells[spec].memo
+
+
+def test_glass_heat_without_depth_is_problem():
+    """12/07: 유리제 가열조리용인데 깊이(2.5 이상·미만)를 못 정하면 문제 칸(입력 필요)."""
+    from app.a3_judge.pipeline.context import JudgeContext
+    from app.a3_judge.pipeline.judge_row import _spec
+    from app.a4_settings.engine.service import merge_rules
+    from app.core.schema.history import C_MATERIAL, C_SPEC, HistoryRow
+
+    row = HistoryRow(row_id="g1", shipper_id="T", model="AF-9")
+    row.set_ai(C_MATERIAL, "무착색유리제(가열조리용)")
+    ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[], products={})
+    _spec(row, ctx)
+    assert row.text(C_SPEC) == "가열조리용"
+    assert row.cells[C_SPEC].flag == "need_input"
+    _spec(row, ctx)  # 다시 판단해도(칸에 값이 남아 있어도) 문제 칸
+    assert row.cells[C_SPEC].flag == "need_input"
+    row.cells[
+        C_SPEC
+    ].final_value = "깊이 2.5cm 미만, 가열조리용"  # 담당자 확정(PATCH가 flag를 ok로)
+    row.cells[C_SPEC].flag = "ok"
+    _spec(row, ctx)
+    assert row.cells[C_SPEC].flag != "need_input"

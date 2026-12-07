@@ -36,7 +36,7 @@ from app.a3_judge.rule_check.photo_rule import PHOTO_TYPES, check_photo
 from app.a3_judge.rule_check.record_rule import check_record
 from app.a3_judge.spare_parts.model_change import TAG_MODEL_CHANGE, apply_model_change
 from app.a3_judge.spec_class.classify import judge_spec
-from app.a3_judge.spec_class.parse import canonical
+from app.a3_judge.spec_class.parse import canonical, parse_spec
 from app.a3_judge.spec_class.tables import RULE_KEY as RULE_KEY_SPEC
 from app.core.schema.fields import Evidence
 from app.core.schema.history import (
@@ -775,8 +775,12 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
             )
             row.set_note(TAG_SPEC, None)
             return
-        row.set_ai(C_SPEC, j.ai_value, [ev("RULE", "spec_class", spec_note)])
-        row.set_note(TAG_SPEC, None)
+        # 깊이를 못 정하면 문제 칸(12/07 LSY): 유리제는 가열조리용이어도 깊이 2.5cm 이상·미만에 따라 규격이 다르다
+        need = f"{'·'.join(j.families)}: 깊이(2.5cm 이상·미만 또는 평판) 입력 필요 — 성적서·이력에서 못 찾음"
+        row.set_ai(
+            C_SPEC, j.ai_value, [ev("RULE", "spec_class", spec_note)], flag="need_input", memo=need
+        )
+        row.set_note(TAG_SPEC, need)
         return
     got = _spec_from_reports(row, ctx, table) if ctx and not (cell and cell.value) else None
     if not got and ctx and not (cell and cell.value):
@@ -809,6 +813,13 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
         )
         row.set_note(TAG_SPEC, need)
         return
+    # 칸 값에 깊이가 없으면(평판도 아님) 문제 칸으로 남긴다 — 담당자가 확정한 값은 건드리지 않음(12/07 LSY)
+    sp = parse_spec(row.text(C_SPEC))
+    if cell and cell.final_value is None and sp.depth_cm is None and not sp.flat:
+        cell.flag = "need_input"
+        cell.memo = (
+            cell.memo or f"{'·'.join(j.families)}: 깊이(2.5cm 이상·미만 또는 평판) 입력 필요"
+        )
     row.set_note(TAG_SPEC, j.note or None)
 
 
