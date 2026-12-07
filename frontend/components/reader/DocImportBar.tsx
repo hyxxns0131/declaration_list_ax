@@ -1,6 +1,6 @@
 "use client";
 // 검역 신고 리스트 › ① 전체 등록 사항 맨 위 '서류 불러오기' 줄(12/06 탭 간소화). 동작은 그대로.
-// 12/07 LSY 간소화(PM 위임): [⇪ 내 PC에서 올리기 ▾](선적서류 / 수입신고서·성적서) · [☁ 드라이브에서 가져오기](접수 폴더 → 수입신고서·성적서 → 품목코드 차례로)
+// 12/07 LSY 간소화(PM 위임): [⇪ 내 PC에서 올리기 ▾](선적서류 / 수입신고서·성적서) · [드라이브 아이콘 + 드라이브에서 가져오기](접수 폴더 → 수입신고서·성적서 → 품목코드 차례로)
 // · [⋯](처음부터 다시 · 유니패스 모델 연결 · 드라이브에서 하나씩 고르기) · [⟳ 새로고침]. 선적 건 카드(접힘)는 그대로. 담당: KHS · LSY
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -121,7 +121,7 @@ export function DocImportBar({
           onClick={() => void fromDriveAll()}
           title={B.driveHint}
         >
-          ☁ {busy === "inbox" || reg.busy ? B.driveBusy : B.drive}
+          <DriveIcon /> {busy === "inbox" || reg.busy ? B.driveBusy : B.drive}
         </button>
         <Menu label="⋯" disabled={!shipperId || busy !== "" || reg.busy} title={B.moreHint}>
           <MenuItem onClick={() => void reg.fromDrive(true)}>{B.again}</MenuItem>
@@ -217,5 +217,16 @@ function MenuItem({ onClick, children }: { onClick: () => void; children: ReactN
     <button type="button" data-menu-item onClick={onClick} style={{ textAlign: "left", border: "none", background: "none", padding: "8px 10px", borderRadius: 6, cursor: "pointer", fontSize: font.md, color: colors.text }}>
       {children}
     </button>
+  );
+}
+
+/** 드라이브 모양 아이콘(삼각형 세 조각, 한 색) — 글자 색을 따른다 (12/07) */
+function DriveIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true" style={{ verticalAlign: "-2px" }} fill="currentColor">
+      <path d="M8.2 2h7.6l7.4 12.8h-7.6z" />
+      <path d="M7.3 3.6 11.1 10.2 4.6 21.4.8 14.8z" />
+      <path d="M6.4 22l3.8-6.6h13l-3.8 6.6z" />
+    </svg>
   );
 }
