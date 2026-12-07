@@ -269,3 +269,11 @@ export const saveItemSheet = (shipperId: string, declarationId: string, rowIds: 
   });
 export const deleteSavedItemSheet = (id: string) =>
   api<{ ok: boolean }>(`/judge/item-sheet/saved/${encodeURIComponent(id)}`, { method: "DELETE" });
+
+/** 재질 구분 드롭다운 한 항목(12/07 LSY). value = 칸에 넣을 글자, label = 공전 원문 구분. */
+export type SpecOption = { family: string; value: string; label: string; unit: string };
+
+/** 재질 구분 드롭다운 목록: 화주 설정 구분표 또는 공전 원문 표. JUJ 기업 설정 '실적별 재질 구분 고정'용. */
+export function getSpecOptions(shipperId: string): Promise<{ source: string; options: SpecOption[] }> {
+  return api(`/judge/spec-options${qs({ shipper_id: shipperId })}`);
+}

@@ -231,3 +231,38 @@ def law_spec_table() -> dict:
         table = {}
     _CACHE["t"] = table
     return table
+
+
+def spec_options(table: dict) -> list[dict]:
+    """드롭다운 목록(12/07 LSY, JUJ 기업 설정 '실적별 재질 구분 고정'용). 공전 표 행마다
+    {family, value(칸에 넣을 글자), label(공전 원문 구분), unit}. 수치는 표에서 읽음(하드코딩 없음).
+    값은 parse_spec으로 다시 읽혀 비교된다(이상·미만·용량 구간)."""
+    out: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for fam, rows in table.items():
+        if fam.startswith("_") or not isinstance(rows, list):
+            continue
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            parts = ["평판(액체 못 채움)"] if r.get("flat") else []
+            cond = "" if r.get("flat") else _cond_text(r)
+            if cond:
+                parts.append(cond)
+            if r.get("heat") is True:
+                parts.append("가열조리용")
+            elif r.get("heat") is False:
+                parts.append("가열조리용 이외")
+            value = ", ".join(parts)
+            if not value or (fam, value) in seen:
+                continue
+            seen.add((fam, value))
+            out.append(
+                {
+                    "family": fam,
+                    "value": value,
+                    "label": r.get("label") or "",
+                    "unit": r.get("unit") or "",
+                }
+            )
+    return out

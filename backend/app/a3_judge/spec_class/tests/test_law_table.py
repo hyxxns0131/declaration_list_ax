@@ -82,3 +82,16 @@ def test_lookup_with_compare_words():
     assert label and "미만" in label
     label, _ = lookup("유리제", parse_spec("깊이 2.5cm 이상, 가열조리용"), t)
     assert label and label.endswith("가열조리용")
+
+
+def test_spec_options_dropdown():
+    """드롭다운 목록: 공전 표 행마다 칸에 넣을 글자. 다시 읽으면 같은 구분으로 비교된다(12/07)."""
+    from app.a3_judge.spec_class.law_table import spec_options
+    from app.a3_judge.spec_class.parse import canonical
+
+    opts = spec_options(parse_law_table(TEXT))
+    values = [o["value"] for o in opts if o["family"] == "유리제"]
+    assert "깊이 2.5cm 이상, 가열조리용" in values
+    assert "깊이 2.5cm 이상, 용량 600mL 이상 3L 미만, 가열조리용 이외" in values
+    assert "깊이 2.5cm 미만" in values and "평판(액체 못 채움)" in values
+    assert all(canonical(v) == v for v in values)
