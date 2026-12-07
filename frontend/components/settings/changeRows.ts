@@ -3,7 +3,7 @@
 // 값을 바꾸지 않는 순수 함수 — 저장은 팝업에서 [확인하고 적용]을 눌렀을 때만 한다.
 import { comboIndex, type CatalogWithCombos } from "@/components/settings/RuleGroups";
 import { SETTINGS } from "@/lib/text/settings";
-import type { Catalog, RuleDef, RuleValue, ShipperException, ShipperValues } from "@/lib/types/settings";
+import type { Catalog, RuleDef, RuleValue, ShipperException, ShipperValues, SpecOverride } from "@/lib/types/settings";
 
 const C = SETTINGS.confirm;
 
@@ -49,6 +49,8 @@ export function showValue(rule: RuleDef, v: RuleValue | undefined): string {
       const list = Array.isArray(v) ? v : [];
       return list.length ? list.map((x) => optionLabel(rule, x)).join(" → ") : C.none;
     }
+    case "spec_overrides":
+      return SETTINGS.specOverrides.summary((Array.isArray(v) ? v : []) as SpecOverride[]);
     case "select_list": {
       const list = Array.isArray(v) ? v : [];
       return list.length ? list.map((x) => optionLabel(rule, x)).join(" → ") : C.docOrder;

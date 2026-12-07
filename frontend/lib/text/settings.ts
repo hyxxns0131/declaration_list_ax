@@ -42,6 +42,12 @@ export const SETTINGS = {
       "해제 반영은 연결 전입니다(판단 담당이 신고 묶음 코드에서 이 값을 읽도록 연결해야 함). 지금 묶음은 해제해도 같은 모선끼리만 묶습니다.",
     group_by_maker:
       "해제 반영은 연결 전입니다(판단 담당이 신고 묶음 코드에서 이 값을 읽도록 연결해야 함). 지금 묶음은 해제해도 같은 제조업소끼리만 묶습니다.",
+    record_spec_overrides:
+      "판단 반영은 연결 전입니다(판단 담당이 재질 구분을 정할 때 이 표를 먼저 읽도록 연결해야 함). 지금은 표에 적어도 재질 구분 판단 결과가 바뀌지 않습니다.",
+    spec_from_test_limits:
+      "끄기 반영은 연결 전입니다(판단 담당이 이 값을 읽도록 연결해야 함). 지금 판단은 끄더라도 다른 근거가 없으면 성적서 기준 수치로 짐작하고 '확인 필요'로 둡니다.",
+    record_spec_match:
+      "실적 고르기 반영은 연결 전입니다(판단 담당이 실적 고르기에서 이 값을 읽도록 연결해야 함). 지금은 무엇을 골라도 '같은 실적을 쓰는 행은 재질 구분도 같게' 값으로 고릅니다(기존 규칙 따름과 같음).",
     history_diff_column:
       "표 반영은 연결 전입니다. 저장만 되고 아직 검역이력·판단 수정 표에는 쓰이지 않습니다. 지금 표는 이 값과 관계없이 기존 방식(자료 폴더 검색 기준이 모델번호면 한글 제품명(모델넘버), 실적번호면 영문 제품명)으로 보입니다(LSY 연결 작업 후 적용).",
   } as Record<string, string>,
@@ -64,6 +70,11 @@ export const SETTINGS = {
     color_check:
       "시험성적서 검체 색과 현품 색이 다르면 그 실적을 쓰지 않습니다.",
     material_source_order: "재질 근거를 찾는 순서가 바뀝니다.",
+    record_spec_overrides: "적어 둔 실적(·모델·재질)의 재질 구분은 이 표의 값을 먼저 씁니다(연결 후).",
+    spec_from_test_limits:
+      "끄면 다른 근거가 없을 때 성적서 기준 수치로 짐작하지 않고 재질 구분을 '입력 필요'로 둡니다(연결 후).",
+    record_spec_match:
+      "재질 구분이 같은 실적만: 구분이 다른 실적은 고르지 않습니다. 보지 않음: 구분이 달라도 고를 수 있습니다(연결 후).",
     group_by_vessel: "모선이 다른 행은 다른 신고건으로 나뉩니다. 끄면 모선이 달라도 함께 묶일 수 있습니다.",
     group_by_maker: "해외제조업소가 다른 행은 다른 신고건으로 나뉩니다. 끄면 제조업소가 달라도 함께 묶일 수 있습니다.",
     group_by_material: "재질이 다른 행은 다른 신고건으로 나뉩니다.",
@@ -204,6 +215,43 @@ export const SETTINGS = {
       network: "서버에 연결하지 못했습니다.",
     } as Record<string, string>,
     errorDefault: "접수 폴더를 불러오지 못했습니다.",
+  },
+  // 실적별 재질 구분 고정 표(record_spec_overrides, 12/07)
+  specOverrides: {
+    colRecord: "실적접수번호",
+    colModel: "모델명",
+    colMaterial: "재질",
+    colSpec: "재질 구분",
+    colAction: "삭제",
+    optional: "(선택)",
+    recordPlaceholder: "예: 202300000000",
+    allPlaceholder: "비우면 모두",
+    pick: "재질 구분 고르기",
+    custom: "직접 입력…",
+    customPlaceholder: "재질 구분을 직접 적기",
+    customAria: "재질 구분 직접 입력",
+    savedExcluded: (v: string) => `${v} (기존 값 · 지금 선택지에서 뺀 구분)`,
+    empty: "정해 둔 실적이 없습니다. [행 추가]로 실적마다 재질 구분을 정할 수 있습니다.",
+    add: "+ 행 추가",
+    remove: "삭제",
+    removeAria: (n: number) => `${n}번째 줄 삭제`,
+    aria: (n: number, col: string) => `${n}번째 줄 ${col}`,
+    needRecord: "실적접수번호를 적어 주세요",
+    needSpec: "재질 구분을 고르거나 적어 주세요",
+    duplicate: "같은 실적·모델명·재질 줄이 있습니다",
+    loading: "재질 구분 선택지를 불러오는 중…",
+    loadError: "재질 구분 선택지를 불러오지 못했습니다. [직접 입력]으로 적을 수 있습니다.",
+    noOptions: "불러온 재질 구분 선택지가 없습니다. [직접 입력]으로 적어 주세요.",
+    source: (src: string, n: number) =>
+      `선택지 ${n}개${src ? ` · 기준: ${src}` : ""}. 선택지에 마우스를 올리면 공전 원문 구분이 보입니다.`,
+    excludedNote: (n: number) => `이 화주는 ${n}개 구분을 선택지에서 뺐습니다(이미 저장된 값은 그대로).`,
+    summary: (rows: { record_no: string; spec: string }[]) =>
+      rows.length === 0
+        ? "(없음)"
+        : `${rows.length}줄: ${rows
+            .slice(0, 2)
+            .map((r) => `${r.record_no} → ${r.spec}`)
+            .join(", ")}${rows.length > 2 ? " …" : ""}`,
   },
   // 신고 묶음 중요 조건을 끌 때 확인 팝업(12/07)
   confirmOff: {

@@ -7,12 +7,13 @@ import { DriveFolderAuto } from "@/components/settings/DriveFolderAuto";
 import { FolderSearchCheck } from "@/components/settings/FolderSearchCheck";
 import { PhotoSettings } from "@/components/settings/PhotoSettings";
 import { ShipperNotes } from "@/components/settings/ShipperNotes";
+import { SpecOverridesTable } from "@/components/settings/SpecOverridesTable";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { colors, font, radius, space } from "@/components/ui/tokens";
 import { SETTINGS } from "@/lib/text/settings";
-import type { Catalog, RuleDef, RuleValue, ShipperException, ShipperValues } from "@/lib/types/settings";
+import type { Catalog, RuleDef, RuleValue, ShipperException, ShipperValues, SpecOverride } from "@/lib/types/settings";
 
 const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨"];
 
@@ -411,8 +412,21 @@ export function RuleGroups({
             const differs = !r.fixed && !noDefault && JSON.stringify(v) !== JSON.stringify(defaults[r.key]);
             const ex = exceptions.find((e) => e.key === r.key);
             const isBool = r.type === "bool";
-            const below = r.type === "multi" || r.type === "order"; // 이름 아래 줄에 입력
-            const input = <RuleInput rule={r} value={v ?? null} onChange={(nv) => change(r, nv)} />;
+            const below = r.type === "multi" || r.type === "order" || r.type === "spec_overrides"; // 이름 아래 줄에 입력
+            const input =
+              r.type === "spec_overrides" ? (
+                // 실적별 재질 구분 고정 표(12/07). 선택지는 판단 담당 API, 화주 설정 spec_option_exclude는 선택지에서만 뺀다
+                <SpecOverridesTable
+                  shipperId={String(values.shipper_id ?? "")}
+                  value={(Array.isArray(v) ? v : []) as SpecOverride[]}
+                  exclude={(Array.isArray(values.spec_option_exclude) ? values.spec_option_exclude : []) as string[]}
+                  maxRows={r.max_rows}
+                  label={r.label}
+                  onChange={(rows) => change(r, rows)}
+                />
+              ) : (
+                <RuleInput rule={r} value={v ?? null} onChange={(nv) => change(r, nv)} />
+              );
             return (
               <Row key={r.key}>
                 <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>

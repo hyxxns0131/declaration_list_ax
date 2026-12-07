@@ -61,6 +61,8 @@ def merge_rules(default: dict, shipper: dict, shipper_id: str) -> ShipperSetting
     data = {**default, **shipper}
     data["shipper_id"] = shipper.get("shipper_id", shipper_id)
     data["display_name"] = shipper.get("display_name", shipper_id)
+    if "record_spec_match" in data:  # 이전 형식(null·'any') → inherit·ignore
+        data["record_spec_match"] = normalize_record_spec_match(data["record_spec_match"])
     return ShipperSettings.model_validate(data)
 
 
@@ -157,6 +159,101 @@ def history_diff_column(shipper_id: str, rules_dir: Path = RULES_DIR) -> str | N
     docs/notes/JUJ/history-diff-column.md)."""
     v = rule(get_rules(shipper_id, rules_dir), "history_diff_column")
     return v if v in HISTORY_DIFF_COLUMNS else None
+
+
+# ── 재질·실적: 재질 구분 설정 3개(JUJ 12/07, 판단 연결은 LSY) ─────────────────────────────
+# ③ 실적 고를 때 재질 구분 비교. inherit = 기존 규칙(same_record_same_spec) 따름, same = 같은 구분 실적만, ignore = 안 봄.
+# 이전 형식(null·'any', 12/07 초안)도 읽는다: null → inherit, 'any' → ignore.
+RECORD_SPEC_MATCH_VALUES = ("inherit", "same", "ignore")
+RECORD_SPEC_MATCH_LEGACY = {None: "inherit", "any": "ignore"}
+
+
+def normalize_record_spec_match(value: object) -> object:
+    """이전 형식 → 지금 형식. 모르는 값은 그대로 돌려줘 저장 검증에서 거절되게 한다."""
+    if value is None or value == "any":
+        return RECORD_SPEC_MATCH_LEGACY[value]
+    return value
+
+
+def record_spec_match_mode(settings: ShipperSettings) -> str:
+    """공개(LSY): 'inherit' | 'same' | 'ignore'. 모르는 값이면 inherit(지금 동작 그대로)."""
+    v = normalize_record_spec_match(rule(settings, "record_spec_match"))
+    return v if v in RECORD_SPEC_MATCH_VALUES else "inherit"
+
+
+def record_spec_match_of(settings: ShipperSettings) -> bool:
+    """공개(LSY 실적 고르기용): 실적을 고를 때 재질 구분이 같은 실적만 쓸지(record_pick choose_record의 same_spec).
+
+    same → True, ignore → False, inherit → 기존 규칙 same_record_same_spec 값(지금 동작 그대로).
+    same_record_same_spec의 다른 동작(같은 실적을 쓴 이력 행의 재질 구분 따르기)은 이 값과 상관없다.
+    근거: B기업실적 특이사항 '같은 재질도 규격 구분(깊이 2.5cm·용량 3L·가열조리용)마다 실적이 따로 있음' (JUJ 12/07)."""
+    mode = record_spec_match_mode(settings)
+    if mode != "inherit":
+        return mode == "same"
+    return bool(rule(settings, "same_record_same_spec", True))
+
+
+def record_spec_match(shipper_id: str, rules_dir: Path = RULES_DIR) -> bool:
+    """record_spec_match_of(get_rules(shipper_id)). 화주 id로 읽을 때."""
+    return record_spec_match_of(get_rules(shipper_id, rules_dir))
+
+
+def spec_from_test_limits_of(settings: ShipperSettings) -> bool:
+    """공개(LSY): ② 다른 근거가 없을 때 성적서 납·카드뮴 기준 수치(단위)로 재질 구분을 짐작할지.
+    켜면 짐작한 값은 '확인 필요'로 둔다. 기본 켬(지금 LSY 동작과 같음)."""
+    return bool(rule(settings, "spec_from_test_limits", True))
+
+
+SPEC_OVERRIDE_FIELDS = ("record_no", "model", "material", "spec")
+
+
+def record_spec_overrides_of(settings: ShipperSettings) -> list[dict]:
+    """공개(LSY): ① 실적별 재질 구분 고정 목록 [{record_no, model, material, spec}] (빈 칸은 '')."""
+    raw = rule(settings, "record_spec_overrides", None)
+    out: list[dict] = []
+    for item in raw if isinstance(raw, list) else []:
+        if isinstance(item, dict):
+            out.append({k: str(item.get(k) or "").strip() for k in SPEC_OVERRIDE_FIELDS})
+    return out
+
+
+def _same_text(a: str, b: str) -> bool:
+    return "".join(a.split()).casefold() == "".join(b.split()).casefold()
+
+
+def spec_override_for(
+    settings: ShipperSettings, record_no: str, model: str = "", material: str = ""
+) -> dict | None:
+    """공개(LSY): 이 실적(·모델·재질)에 고정한 재질 구분 한 줄. 없으면 None.
+
+    실적접수번호는 꼭 같아야 하고, 줄에 적은 모델명·재질은 그것도 같아야 한다(비운 칸은 모두 해당).
+    여러 줄이 맞으면 모델명·재질까지 적은(더 구체적인) 줄, 같으면 먼저 적은 줄. 돌려준 줄의 spec을 쓰고
+    근거는 기업 설정(RULE, record_spec_overrides)으로 남긴다."""
+    best: tuple[int, dict] | None = None
+    for item in record_spec_overrides_of(settings):
+        if (
+            not item["record_no"]
+            or not item["spec"]
+            or not _same_text(item["record_no"], record_no or "")
+        ):
+            continue
+        if item["model"] and not _same_text(item["model"], model or ""):
+            continue
+        if item["material"] and not _same_text(item["material"], material or ""):
+            continue
+        score = bool(item["model"]) + bool(item["material"])
+        if best is None or score > best[0]:
+            best = (score, item)
+    return best[1] if best else None
+
+
+def spec_option_excluded(settings: ShipperSettings, value: str) -> bool:
+    """공개(화면·LSY): 이 화주가 재질 구분 선택지에서 뺀 값인지(spec_option_exclude, 화주 설정 파일).
+    선택지 value('깊이 2.5cm 이상, 가열조리용')에 뺄 글자('깊이 2.5cm 이상')가 들어 있으면(빈칸 무시) 뺀다.
+    선택지에서만 빼며, 이미 저장된 값·과거 기록은 그대로 둔다."""
+    words = rule(settings, "spec_option_exclude", None)
+    flat = "".join(str(value or "").split())
+    return any(isinstance(w, str) and w.strip() and "".join(w.split()) in flat for w in words or [])
 
 
 def rule(settings: ShipperSettings, key: str, fallback: object = None) -> object:
