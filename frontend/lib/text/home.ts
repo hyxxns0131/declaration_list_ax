@@ -46,6 +46,14 @@ export const HOME = {
   },
   // 12/06 탭 간소화: 검역 신고 리스트 › ① 전체 등록 사항 맨 위 '서류 불러오기' 줄
   importBar: {
+    progress: {
+      title: "드라이브에서 가져오는 중이에요. 다른 화면으로 가도 계속됩니다",
+      steps: { inbox: "접수 폴더", decl: "수입신고서·성적서", codes: "품목코드" },
+      stage: { download: "파일 내려받기", register: "등록", item_codes: "선적서류 수입신고서 읽기" } as Record<string, string>,
+      state: { done: " (끝남)", now: " (진행 중)", next: " (대기)" },
+      preparing: "파일 목록을 확인하는 중…",
+      count: (label: string, done: number, total: number) => `${label} ${done} / ${total}`,
+    },
     title: "서류 불러오기",
     ship: "선적서류 (B/L·PL·CI·C/O)",
     shipPc: "선적서류 올리기 (내 PC)",

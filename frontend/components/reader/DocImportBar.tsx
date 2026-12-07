@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { ShipmentCards } from "@/components/reader/ShipmentCards";
 import { SourcePicker } from "@/components/reader/SourcePicker";
 import { UploadDialog } from "@/components/reader/UploadDialog";
+import { DriveProgress } from "@/components/registry/DriveProgress";
 import { useRegistryImport } from "@/components/registry/RegistryImport";
 import { pillPrimary, pillSecondary } from "@/components/review/listUi";
 import { notifyListChanged } from "@/components/review/useListSteps";
@@ -132,6 +133,15 @@ export function DocImportBar({
           ⟳ {busy === "refresh" ? T.loading : B.refresh}
         </button>
       </div>
+      <DriveProgress
+        shipperId={shipperId}
+        steps={[
+          ...(inboxOn ? [{ key: "inbox", label: B.progress.steps.inbox }] : []),
+          { key: "decl", label: B.progress.steps.decl },
+          { key: "codes", label: B.progress.steps.codes },
+        ]}
+        current={busy === "inbox" ? "inbox" : reg.phase}
+      />
       {note && <Notice>{note}</Notice>}
       {reg.messages}
       {error !== null && <ErrorLine error={error} onRetry={load} />}

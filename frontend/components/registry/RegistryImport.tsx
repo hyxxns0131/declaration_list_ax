@@ -23,11 +23,14 @@ export function useRegistryImport({
   const [driveMsg, setDriveMsg] = useState("");
   const [shipMsg, setShipMsg] = useState(""); // 선적서류 수입신고서(품목코드) 결과는 따로 한 줄
   const [driveBusy, setDriveBusy] = useState(false);
+  // 지금 단계(진행 표시용, 12/07): decl = 수입신고서·성적서, codes = 선적서류 수입신고서(품목코드)
+  const [phase, setPhase] = useState<"" | "decl" | "codes">("");
 
   // 드라이브 '현품 사진 및 라벨' → 등록(google-test 전용, 12/04)
   const fromDrive = (force = false): Promise<void> => {
     setDriveBusy(true);
-    setDriveMsg("수입신고서·성적서를 드라이브에서 가져오는 중…");
+    setPhase("decl");
+    setDriveMsg("");
     return driveImportRegistry(shipperId, force)
       .then((o) => {
         setDriveMsg(
@@ -57,14 +60,16 @@ export function useRegistryImport({
         return o.ok ? fromShipDecl() : undefined; // 12/04: 버튼 하나로 — 품목코드도 이어서(이미 읽은 파일은 건너뜀)
       })
       .catch(() => setDriveMsg("가져오지 못함: 서버 오류"))
-      .finally(() => setDriveBusy(false));
+      .finally(() => {
+        setDriveBusy(false);
+        setPhase("");
+      });
   };
   // 선적서류 폴더 '수입신고서' PDF → 품목코드·업소번호(오래 걸려 따로, 12/04). 이미 읽은 파일은 건너뜀
   const fromShipDecl = (): Promise<void> => {
     setDriveBusy(true);
-    setShipMsg(
-      "선적서류 폴더의 수입신고서를 읽는 중… (처음엔 스캔본 글자 읽기로 오래 걸림, 다음부턴 새 파일만)",
-    );
+    setPhase("codes");
+    setShipMsg("");
     return driveItemCodes(shipperId)
       .then((o) =>
         setShipMsg(
@@ -77,7 +82,10 @@ export function useRegistryImport({
         onChanged();
       })
       .catch(() => setShipMsg("선적서류 수입신고서 읽지 못함: 서버 오류"))
-      .finally(() => setDriveBusy(false));
+      .finally(() => {
+        setDriveBusy(false);
+        setPhase("");
+      });
   };
   // 정밀실적마다 유니패스 차수 조회 → 같이 신고된 모델 연결(google-test 전용, 12/04)
   const fromRounds = () => {
@@ -116,5 +124,5 @@ export function useRegistryImport({
   const dialog = upload ? (
     <RecordUpload shipperId={shipperId} shipperName={name} onClose={() => setUpload(false)} onDone={onChanged} />
   ) : null;
-  return { busy: driveBusy, fromDrive, fromRounds, openUpload: () => setUpload(true), messages, dialog };
+  return { busy: driveBusy, phase, fromDrive, fromRounds, openUpload: () => setUpload(true), messages, dialog };
 }

@@ -14,7 +14,7 @@ import json
 import logging
 import re
 
-from app.a2_registry.drive_import import history_sheet, mfds_detail, shipping_decl
+from app.a2_registry.drive_import import history_sheet, mfds_detail, progress, shipping_decl
 from app.a2_registry.products.service import latest_for_model, products_for
 from app.a2_registry.records import service as records
 from app.a2_registry.upload.service import commit_upload, create_upload
@@ -417,6 +417,13 @@ def _records_in_order(
 
 def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> dict:
     """{ok, reason, found, new, products, records, skipped, upload_id}. 연결·폴더 없으면 ok=False + 이유."""
+    try:
+        return _import_from_drive(shipper_id, known, force)
+    finally:
+        progress.clear(shipper_id)
+
+
+def _import_from_drive(shipper_id: str, known: set[str], force: bool) -> dict:
     st = drive.status()
     h = google_auth.headers()
     if not st.get("ok") or not h:
@@ -441,7 +448,8 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
     got: list[tuple[str, bytes]] = []
     folders: list[str] = []
     names: list[str] = []
-    for f in todo:
+    for i, f in enumerate(todo):
+        progress.set_progress(shipper_id, "download", i, len(todo))
         d = drive.download_doc(f)
         if d:
             got.append(d)
@@ -464,6 +472,7 @@ def import_from_drive(shipper_id: str, known: set[str], force: bool = False) -> 
         out["records"] = _records_in_order(shipper_id, record_dirs, root, h, out)
         out["need_record"] = models_without_record(shipper_id)
         return out
+    progress.set_progress(shipper_id, "register", len(todo), len(todo))
     body = create_upload(shipper_id, got, known, folders, names)
     res = commit_upload(body["upload_id"], [])
     seen = _load_seen()
@@ -492,3 +501,5 @@ def import_item_codes(shipper_id: str, force: bool = False) -> dict:
     except Exception as e:  # noqa: BLE001 - 드라이브·OCR 오류는 이유만 돌려준다
         log.warning("shipping decl failed: %s", type(e).__name__)
         return {"ok": False, "reason": f"선적서류 수입신고서 읽기 실패({type(e).__name__})"}
+    finally:
+        progress.clear(shipper_id)
