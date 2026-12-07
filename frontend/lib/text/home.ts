@@ -72,7 +72,6 @@ export const HOME = {
     moreHint: "가끔 쓰는 가져오기",
     again: "처음부터 다시 가져오기 (수입신고서·성적서)",
     rounds: "유니패스로 같이 신고된 모델 연결",
-    driveAll: "새 서류 모두 가져오기",
     pick: "선적서류 폴더 골라서 가져오기",
     pickClose: "폴더 고르기 닫기",
     registry: "수입신고서·성적서",

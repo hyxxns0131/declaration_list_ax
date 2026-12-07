@@ -148,22 +148,19 @@ export function DocImportBar({
           <MenuItem onClick={() => openUpload()}>{B.pcShip}</MenuItem>
           <MenuItem onClick={reg.openUpload}>{B.pcRegistry}</MenuItem>
         </Menu>
-        {/* 드라이브 하나로(12/07): 새 서류 모두 / 폴더 골라서 — 예전 '서류 가져오기' 칸을 합침 */}
-        <Menu
-          label={
-            <>
-              <DriveIcon /> {busy === "inbox" || reg.busy ? B.driveBusy : B.drive} ▾
-            </>
-          }
+        <button
+          type="button"
+          style={pillSecondary}
           disabled={!shipperId || busy !== "" || reg.busy}
+          onClick={() => void fromDriveAll()}
           title={B.driveHint}
         >
-          <MenuItem onClick={() => void fromDriveAll()}>{B.driveAll}</MenuItem>
-          <MenuItem onClick={() => setPicker((v) => !v)}>{picker ? B.pickClose : B.pick}</MenuItem>
-        </Menu>
+          <DriveIcon /> {busy === "inbox" || reg.busy ? B.driveBusy : B.drive}
+        </button>
         <Menu label="⋯" disabled={!shipperId || busy !== "" || reg.busy} title={B.moreHint}>
           <MenuItem onClick={() => void reg.fromDrive(true)}>{B.again}</MenuItem>
           <MenuItem onClick={reg.fromRounds}>{B.rounds}</MenuItem>
+          <MenuItem onClick={() => setPicker((v) => !v)}>{picker ? B.pickClose : B.pick}</MenuItem>
         </Menu>
         <button type="button" style={{ ...pillSecondary, marginLeft: "auto" }} disabled={!shipperId || busy !== ""} onClick={refresh}>
           ⟳ {busy === "refresh" ? T.loading : B.refresh}
