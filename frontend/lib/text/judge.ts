@@ -74,6 +74,11 @@ export const JUDGE = {
     sourceOpen: "눌러서 원래 값 보기",
     sourceViewOnly: "보기만 합니다. 재질 칸은 바뀌지 않습니다.",
     label: {
+      // 12/07 LSY: 실적번호 폴더 파일 고르기
+      docsLoading: "실적번호 폴더 파일 목록을 불러오는 중…",
+      docsNone: "고를 수 있는 사진·엑셀·PDF가 없습니다.",
+      docsTitle: (n: number) => `실적번호 폴더 파일 ${n}개 — 이 모델 라벨이 있는 파일을 고르세요`,
+      readPicked: (n: number) => `고른 파일 ${n}개로 라벨 읽기`,
       change: "바꾸기",
       changeHint: "이 표기를 다른 재질 코드명으로 고쳐 두기(다음 라벨부터 그 값으로 보임, 재질 칸은 안 바뀜)",
       title: "라벨 읽기",

@@ -12,7 +12,8 @@ import { linkText } from "@/components/judge/SourceDetailButton";
 import { JUDGE_COLUMNS } from "@/components/judge/JudgeEvidence";
 import { UnknownTermPicker } from "@/components/judge/UnknownTermPicker";
 import { patchCell } from "@/lib/api/history";
-import { getLabel, readLabel } from "@/lib/api/judge";
+import { getLabel, getModelDocs, pickModelDoc, readLabel } from "@/lib/api/judge";
+import type { ModelDocs } from "@/lib/types/judge";
 import type { LabelView } from "@/lib/api/judge";
 import { JUDGE } from "@/lib/text/judge";
 
@@ -144,6 +145,55 @@ function LabelDetail({
   );
 }
 
+// 실적번호 폴더(B사 등)는 여러 모델 자료가 섞여 있다 → 모델명과 상관없이 폴더의 사진·엑셀·PDF를 모두 보이고
+// 담당자가 고른 파일로 읽는다(json은 뺌, 12/07 LSY). 고른 것은 PC 안에 파일 id만 기억(pickModelDoc).
+const PICKABLE = new Set(["image", "excel", "other"]);
+
+function DocPicker({ rowId, onRead, busy }: { rowId: string; onRead: () => void; busy: boolean }) {
+  const [docs, setDocs] = useState<ModelDocs | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [saving, setSaving] = useState("");
+  useEffect(() => {
+    getModelDocs(rowId).then(setDocs).catch(setError);
+  }, [rowId]);
+  if (error !== null) return <ErrorLine error={error} />;
+  if (!docs) return <div style={muted}>{L.docsLoading}</div>;
+  if (docs.basis !== "record") return null; // 모델명 폴더는 그 모델 자료뿐이라 고를 필요 없음
+  const files = docs.files.filter((f) => PICKABLE.has(f.kind));
+  if (!docs.ok || files.length === 0) return <div style={{ ...muted, fontSize: font.sm }}>{docs.reason || L.docsNone}</div>;
+  const toggle = async (id: string, keep: boolean) => {
+    setSaving(id);
+    try {
+      await pickModelDoc(rowId, id, keep);
+      setDocs(await getModelDocs(rowId));
+    } catch (e) {
+      setError(e);
+    } finally {
+      setSaving("");
+    }
+  };
+  const picked = files.filter((f) => f.chosen).length;
+  return (
+    <section style={{ border: `1px solid ${colors.border}`, borderRadius: 8, padding: space.sm, display: "grid", gap: 4 }}>
+      <b>{L.docsTitle(files.length)}</b>
+      <div style={{ ...muted, fontSize: font.sm }}>{docs.path}</div>
+      <div style={{ display: "grid", gap: 2, maxHeight: 220, overflowY: "auto" }}>
+        {files.map((f) => (
+          <label key={f.id} style={{ display: "flex", gap: 6, alignItems: "center", cursor: "pointer", fontSize: font.sm }}>
+            <input type="checkbox" checked={!!f.chosen} disabled={saving !== ""} onChange={() => void toggle(f.id, !f.chosen)} />
+            <span style={{ fontWeight: f.chosen ? 700 : 400 }}>{f.name}</span>
+          </label>
+        ))}
+      </div>
+      <div>
+        <Button variant="primary" small onClick={onRead} disabled={busy || picked === 0}>
+          {busy ? L.reading : L.readPicked(picked)}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 export function LabelReadBox({
   rowId,
   model,
@@ -210,6 +260,8 @@ export function LabelReadBox({
       </div>
       {open && view && (
         <Modal title={`${L.title} · ${model}`} onClose={() => setOpen(false)} width={560}>
+          {/* 실적번호 폴더라 자료를 못 정했을 때, 또는 실적번호 폴더에서 읽었을 때: 고를 목록 */}
+          <DocPicker rowId={rowId} onRead={() => void read()} busy={busy} />
           <LabelDetail
             view={view}
             rowId={rowId}

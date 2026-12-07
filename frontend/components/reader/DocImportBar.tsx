@@ -174,20 +174,41 @@ export function DocImportBar({
 
 // 작은 펼침 메뉴(버튼처럼 보이는 summary). 항목을 누르면 닫힌다(12/07 LSY)
 function Menu({ label, primary, disabled, title, children }: { label: string; primary?: boolean; disabled?: boolean; title?: string; children: ReactNode }) {
-  const ref = useRef<HTMLDetailsElement>(null);
+  // 12/07 LSY: 버튼을 다시 누르거나 바깥을 누르면 닫힘, 항목을 누르면 닫힘
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", away);
+    return () => document.removeEventListener("mousedown", away);
+  }, [open]);
   const base = primary ? pillPrimary : pillSecondary;
   return (
-    <details ref={ref} style={{ position: "relative" }} onClick={(e) => {
-      if (disabled) e.preventDefault();
-      else if ((e.target as HTMLElement).closest("[data-menu-item]")) ref.current?.removeAttribute("open");
-    }}>
-      <summary title={title} style={{ ...base, listStyle: "none", cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.5 : 1, display: "inline-flex", alignItems: "center" }}>
+    <div ref={ref} style={{ position: "relative" }}>
+      <button
+        type="button"
+        title={title}
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => setOpen((v) => !v)}
+        style={{ ...base, cursor: disabled ? "not-allowed" : "pointer", opacity: disabled ? 0.5 : 1 }}
+      >
         {label}
-      </summary>
-      <div style={{ position: "absolute", left: 0, top: "calc(100% + 4px)", zIndex: 20, display: "flex", flexDirection: "column", gap: 2, background: colors.bg, padding: 6, borderRadius: 10, border: `1px solid ${colors.border}`, boxShadow: "0 6px 16px rgba(0,0,0,.12)", whiteSpace: "nowrap", minWidth: 220 }}>
-        {children}
-      </div>
-    </details>
+      </button>
+      {open && (
+        <div
+          onClick={(e) => {
+            if ((e.target as HTMLElement).closest("[data-menu-item]")) setOpen(false);
+          }}
+          style={{ position: "absolute", left: 0, top: "calc(100% + 4px)", zIndex: 20, display: "flex", flexDirection: "column", gap: 2, background: colors.bg, padding: 6, borderRadius: 10, border: `1px solid ${colors.border}`, boxShadow: "0 6px 16px rgba(0,0,0,.12)", whiteSpace: "nowrap", minWidth: 220 }}
+        >
+          {children}
+        </div>
+      )}
+    </div>
   );
 }
 
