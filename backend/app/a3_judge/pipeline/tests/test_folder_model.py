@@ -415,8 +415,8 @@ def test_color_from_report(monkeypatch):
     assert doc.text(COLOR_COLUMN) == "파랑"
 
 
-def test_same_record_beats_report_guess():
-    """성적서 기준으로 짐작한 재질 구분보다 같은 실적 이력 값(담당자 결정)이 먼저(12/07, A기업 특이사항)."""
+def test_report_value_kept_history_only_noted():
+    """12/07 담당자 답변: 성적서로 정한 값을 두고, 같은 실적 이력 값이 다르면 메모로만."""
     from app.a3_judge.pipeline.context import JudgeContext
     from app.a3_judge.pipeline.judge_row import _spec_from_same_record
     from app.a4_settings.engine.service import merge_rules
@@ -433,5 +433,28 @@ def test_same_record_beats_report_guess():
     new.set_ai(spec, "깊이 2.5cm 미만, 가열조리용", [Evidence(source="TEST_REPORT", ref="x")])
     ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[old], products={})
     _spec_from_same_record(new, ctx)
-    assert new.text(spec) == "액체를 채웠을 때 깊이 2.5 cm 이상"
-    assert "성적서 기준으로는" in new.cells[spec].memo
+    assert new.text(spec) == "깊이 2.5cm 미만, 가열조리용"
+    assert "성적서 값과 다름" in new.cells[spec].memo
+
+
+def test_glass_heat_without_depth_is_problem():
+    """12/07: 유리제 가열조리용인데 깊이(2.5 이상·미만)를 못 정하면 문제 칸(입력 필요)."""
+    from app.a3_judge.pipeline.context import JudgeContext
+    from app.a3_judge.pipeline.judge_row import _spec
+    from app.a4_settings.engine.service import merge_rules
+    from app.core.schema.history import C_MATERIAL, C_SPEC, HistoryRow
+
+    row = HistoryRow(row_id="g1", shipper_id="T", model="AF-9")
+    row.set_ai(C_MATERIAL, "무착색유리제(가열조리용)")
+    ctx = JudgeContext(settings=merge_rules({}, {}, "T"), history=[], products={})
+    _spec(row, ctx)
+    assert row.text(C_SPEC) == "가열조리용"
+    assert row.cells[C_SPEC].flag == "need_input"
+    _spec(row, ctx)  # 다시 판단해도(칸에 값이 남아 있어도) 문제 칸
+    assert row.cells[C_SPEC].flag == "need_input"
+    row.cells[
+        C_SPEC
+    ].final_value = "깊이 2.5cm 미만, 가열조리용"  # 담당자 확정(PATCH가 flag를 ok로)
+    row.cells[C_SPEC].flag = "ok"
+    _spec(row, ctx)
+    assert row.cells[C_SPEC].flag != "need_input"

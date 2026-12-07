@@ -36,6 +36,7 @@ from app.a3_judge.rule_check.photo_rule import PHOTO_TYPES, check_photo
 from app.a3_judge.rule_check.record_rule import check_record
 from app.a3_judge.spare_parts.model_change import TAG_MODEL_CHANGE, apply_model_change
 from app.a3_judge.spec_class.classify import judge_spec
+from app.a3_judge.spec_class.parse import canonical, parse_spec
 from app.a3_judge.spec_class.tables import RULE_KEY as RULE_KEY_SPEC
 from app.core.schema.fields import Evidence
 from app.core.schema.history import (
@@ -688,8 +689,9 @@ def _spec_from_same_record(row: HistoryRow, ctx: JudgeContext) -> None:
     if not ctx.rule("same_record_same_spec", True):
         return
     cell = row.cells.get(C_SPEC)
-    # 성적서(납·카드뮴 기준·검체 비고)로 짐작한 값은 같은 실적 이력 값이 이긴다(12/07 LSY):
-    # 이력은 담당자가 정한 값이다(예: A기업 202300749243 '깊이 2.5 cm 이상', 2026-11-10 담당자 결정).
+    # 성적서(납·카드뮴 기준·검체 비고)로 정한 값은 바꾸지 않고, 같은 실적 이력 값이 다르면 메모로만 알린다(12/07 LSY).
+    # 담당자 답변 12/07: A기업 202300749243 '2.5 cm 이상' 특이사항은 고려하지 않고 성적서대로 2.5 미만.
+    # 예외가 필요하면 기업 설정 '실적별 재질 구분 고정'(record_spec_overrides, JUJ)으로 넣는다.
     guessed = bool(
         cell and cell.final_value is None and any(e.source == "TEST_REPORT" for e in cell.evidence)
     )
@@ -710,9 +712,13 @@ def _spec_from_same_record(row: HistoryRow, ctx: JudgeContext) -> None:
     if len(seen) != 1:
         return
     ((sp, rid),) = seen.items()
+    if guessed and cell is not None:
+        if canonical(before) != canonical(sp):
+            extra = f"같은 실적({no}) 이력 행은 '{sp}' — 성적서 값과 다름, 확인 필요"
+            cell.memo = f"{cell.memo} / {extra}" if cell.memo else extra
+            cell.flag = "need_check"
+        return
     note = f"{SAME_RECORD_SPEC_NOTE}: 실적 {no}"
-    if before and before != sp:
-        note += f" (성적서 기준으로는 '{before}' — 이력 값 따름)"
     row.set_ai(
         C_SPEC, sp, [Evidence(source="HISTORY", ref=rid, note=note)], flag="need_check", memo=note
     )
@@ -769,8 +775,12 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
             )
             row.set_note(TAG_SPEC, None)
             return
-        row.set_ai(C_SPEC, j.ai_value, [ev("RULE", "spec_class", spec_note)])
-        row.set_note(TAG_SPEC, None)
+        # 깊이를 못 정하면 문제 칸(12/07 LSY): 유리제는 가열조리용이어도 깊이 2.5cm 이상·미만에 따라 규격이 다르다
+        need = f"{'·'.join(j.families)}: 깊이(2.5cm 이상·미만 또는 평판) 입력 필요 — 성적서·이력에서 못 찾음"
+        row.set_ai(
+            C_SPEC, j.ai_value, [ev("RULE", "spec_class", spec_note)], flag="need_input", memo=need
+        )
+        row.set_note(TAG_SPEC, need)
         return
     got = _spec_from_reports(row, ctx, table) if ctx and not (cell and cell.value) else None
     if not got and ctx and not (cell and cell.value):
@@ -803,6 +813,13 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
         )
         row.set_note(TAG_SPEC, need)
         return
+    # 칸 값에 깊이가 없으면(평판도 아님) 문제 칸으로 남긴다 — 담당자가 확정한 값은 건드리지 않음(12/07 LSY)
+    sp = parse_spec(row.text(C_SPEC))
+    if cell and cell.final_value is None and sp.depth_cm is None and not sp.flat:
+        cell.flag = "need_input"
+        cell.memo = (
+            cell.memo or f"{'·'.join(j.families)}: 깊이(2.5cm 이상·미만 또는 평판) 입력 필요"
+        )
     row.set_note(TAG_SPEC, j.note or None)
 
 
@@ -1053,7 +1070,33 @@ def _by_item_code(row: HistoryRow, ctx: JudgeContext) -> dict | None:
         if uniq:
             hit = _same_content(uniq)
             return {**hit, "_match_note": ITEM_CODE_NOTE} if hit else None
+    # ④ 한 품목에 여러 색·이름이 '/'로 묶인 경우(12/07 B사: 'STONEWARE (MERINGUE/CAMOMILLE/NUTMEG BABY)')
+    # 탭 2 신고서는 색마다 따로라 이름 전체로는 안 맞는다 → 갈래 이름 중 하나라도 들어 있는 신고서들.
+    # 재질·한글명이 모두 같을 때만 고른다(_same_content, 보수적).
+    parts = slash_variants(str((info or {}).get("name_en", "")))
+    if len(parts) >= 2:
+        same = [p for p in prods if any(v in k for k in keys(p) for v in parts)]
+        uniq = list({str(p.get("receipt_no") or id(p)): p for p in same}.values())
+        hit = uniq[0] if len(uniq) == 1 else (_same_content(uniq) if uniq else None)
+        if hit:
+            return {**hit, "_match_note": f"{ITEM_CODE_NOTE} · '/'로 묶인 이름 중 하나로 연결"}
     return None
+
+
+def slash_variants(name_en: str) -> list[str]:
+    """'STONEWARE (MERINGUE/CAMOMILLE/NUTMEG BABY)' → ['MERINGUE', 'CAMOMILLE', 'NUTMEG'](비교 열쇠, 4자 이상).
+    괄호 안(없으면 전체)을 '/'로 나눠 각 갈래의 첫 낱말. 갈래가 하나면 []."""
+    m = re.search(r"\(([^)]*/[^)]*)\)", name_en or "")
+    body = m.group(1) if m else (name_en or "")
+    if "/" not in body:
+        return []
+    out = []
+    for part in body.split("/"):
+        words = re.findall(r"[A-Za-z0-9]+", part)
+        k = name_key(words[0]) if words else ""
+        if len(k) >= 4 and k not in out:
+            out.append(k)
+    return out
 
 
 def _same_content(cands: list[dict]) -> dict | None:

@@ -4,6 +4,7 @@
 import { Badge } from "@/components/ui/Badge";
 import { colors, font, space } from "@/components/ui/tokens";
 import { JUDGE_COLUMNS } from "@/components/judge/JudgeEvidence";
+import { ColorCell } from "@/components/judge/ColorCell";
 import { NoteCell } from "@/components/judge/NoteCell";
 import { useSheetGrid } from "@/components/judge/useSheetGrid";
 import { primaryColumn } from "@/components/judge/groupDiff";
@@ -28,7 +29,7 @@ export const MODEL_COLUMN = "한글 제품명(모델넘버)";
 // 위 신고건 요약표(제조업소 · 재질 · 실적)와 같은 흐름으로(12/01 A안)
 export const COLOR_COLUMN = "색상";
 const NOTE_COLUMN = "비고";
-// 색상 칸은 늘 보임(12/01, B사 시트 모양). 값만 보여 주고 [근거]는 없음
+// 색상 칸은 늘 보임(12/01, B사 시트 모양). [근거]를 누르면 칸 아래에 근거가 열림(12/07, ColorCell)
 const BASIC = [MODEL_COLUMN, JUDGE_COLUMNS.maker, JUDGE_COLUMNS.material, COLOR_COLUMN, JUDGE_COLUMNS.record];
 const EDITABLE = new Set<string>([JUDGE_COLUMNS.material, JUDGE_COLUMNS.record, JUDGE_COLUMNS.maker]);
 
@@ -183,7 +184,7 @@ export function DeclarationRowsTable({
                         // 판단 수정은 ⚠️마다 한 줄, 누르면 전체(12/04 LSY: 행 높이가 길어져도 됨)
                         <NoteCell text={value} />
                       ) : column === COLOR_COLUMN ? (
-                        <span>{value || "-"}</span>
+                        <ColorCell row={row} column={column} value={value} />
                       ) : !EDITABLE.has(column) ? (
                         <span title={value} style={{ display: "inline-block", maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "bottom" }}>
                           {value}
