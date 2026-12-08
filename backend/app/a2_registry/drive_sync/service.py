@@ -13,6 +13,7 @@ import logging
 import re
 from pathlib import Path
 
+from app.a3_judge.model_docs.service import shipper_folder_name
 from app.core.config import get_settings
 from app.core.storage import drive
 
@@ -34,7 +35,7 @@ def folder_parts(shipper_id: str, c: dict) -> list[str]:
         key = c.get("receipt_no") or c.get("model")
     else:
         key = c.get("model") or c.get("receipt_no")
-    return [ROOT, f"{shipper_id}기업", DOCS_DIR, _clean(str(key or "")) or UNSORTED]
+    return [ROOT, shipper_folder_name(shipper_id), DOCS_DIR, _clean(str(key or "")) or UNSORTED]
 
 
 def _seen_path() -> Path:

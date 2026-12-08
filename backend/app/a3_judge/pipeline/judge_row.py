@@ -1063,9 +1063,18 @@ def _label_raw_terms(row: HistoryRow, ctx: JudgeContext) -> list[str]:
     saved = load(row.shipper_id, row.model)
     if not saved:
         return []
-    return [str(t.get("raw") or t.get("code_name") or "") for t in saved.terms if t] or (
-        [saved.material_text] if saved.material_text else []
-    )
+    # 라벨 표에서 맞춘 코드명(담당자가 고른 값 먼저)으로 비교한다(12/08 LSY: 초록 표에서 맞춰도 오타 원문
+    # '무작적유리제(오본용)'으로 비교해 📎 자료 확인 경고가 안 없어지던 문제). 부위는 남긴다.
+    from app.a3_judge.ai_material.learn import apply_memory
+    from app.a3_judge.material.source_review import split_part
+
+    out = []
+    for t in apply_memory(row.shipper_id, [t for t in saved.terms if t]):
+        raw = str(t.get("raw") or "")
+        code = str(t.get("code_name") or "")
+        part, _ = split_part(raw)
+        out.append(f"{part}={code}" if part and code else code or raw)
+    return [t for t in out if t] or ([saved.material_text] if saved.material_text else [])
 
 
 def product_for(row: HistoryRow, ctx: JudgeContext) -> dict | None:

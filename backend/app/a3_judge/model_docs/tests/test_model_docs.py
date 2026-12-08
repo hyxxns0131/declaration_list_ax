@@ -9,7 +9,7 @@ from app.core.storage import drive, google_auth
 DIR = drive.FOLDER_MIME
 TREE = {
     "ROOT": [
-        {"id": "a", "name": "A기업", "mimeType": DIR},
+        {"id": "a", "name": "A사", "mimeType": DIR},
         {"id": "x", "name": "A", "mimeType": DIR},
         {"id": "done", "name": "처리완료", "mimeType": DIR},
     ],
@@ -48,7 +48,7 @@ def fake(monkeypatch):
 
 def test_finds_model_folder_and_kinds(fake):
     out = service.find_model_docs("A", "demo-m01")
-    assert out["ok"] and out["path"] == "A기업/현품사진 및 한글표시 사항/DEMO-M01"
+    assert out["ok"] and out["path"] == "A사/현품사진 및 한글표시 사항/DEMO-M01"
     kinds = {f["name"]: f["kind"] for f in out["files"]}
     assert kinds == {
         "DEMO-M01 현품사진.xlsx": "excel",
@@ -65,9 +65,9 @@ def test_exact_model_only(fake):
 
 
 def test_shipper_folder_fallback_and_missing(fake):
-    """'B기업'도 'B'도 없으면 이유만 돌려준다(새로 만들지 않음)."""
+    """'B사'가 없으면 이유만 돌려준다(새로 만들지 않음)."""
     out = service.find_model_docs("B", "DEMO-M01")
-    assert not out["ok"] and "B기업 또는 B" in out["reason"]
+    assert not out["ok"] and "B사" in out["reason"]
 
 
 def test_server_only_read_listed_files(fake):
@@ -130,7 +130,7 @@ def test_google_sheet_exported_as_excel(fake, monkeypatch):
 
 
 def test_new_shipper_folder_by_alias(monkeypatch):
-    """12/01: 새 화주(id S0001, 화면 이름 'C사')도 자료 드라이브 폴더를 별칭(C기업·C·C사)으로 찾는다."""
+    """12/01: 새 화주(id S0001, 화면 이름 'C사')도 자료 드라이브 폴더를 별칭 + 사(C사)로 찾는다 — 12/08 'A사' 형식 하나로 통일."""
     from types import SimpleNamespace
 
     from app.a3_judge.model_docs import service as s
@@ -139,16 +139,14 @@ def test_new_shipper_folder_by_alias(monkeypatch):
         "app.a4_settings.engine.service.get_rules",
         lambda sid: SimpleNamespace(display_name="C사" if sid == "S0001" else "A사(가전)"),
     )
-    assert s.shipper_folder_names("S0001") == ["S0001기업", "S0001", "C기업", "C", "C사"]
-    assert s.shipper_folder_names("A")[:2] == ["A기업", "A"]
-    from app.a3_judge.item_sheet.google_sheet import folder_name
+    assert s.shipper_folder_names("S0001") == ["C사"]
+    assert s.shipper_folder_name("A") == "A사"
 
-    assert folder_name("S0001") == "C" and folder_name("A") == "A"
 
 
 # --- 12/02 B사: 모델 폴더 대신 실적번호 폴더, 파일 이름 제각각 ---
 B_TREE = {
-    "ROOT": [{"id": "b", "name": "B기업", "mimeType": DIR}],
+    "ROOT": [{"id": "b", "name": "B사", "mimeType": DIR}],
     "b": [{"id": "bdocs", "name": "현품사진 및 한글표시 사항", "mimeType": DIR}],
     "bdocs": [
         {"id": "r1", "name": "202500000205", "mimeType": DIR},

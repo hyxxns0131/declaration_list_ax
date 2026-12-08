@@ -18,6 +18,7 @@ import tempfile
 from pathlib import Path
 
 from app.a2_registry.drive_import import progress
+from app.a3_judge.model_docs.service import shipper_folder_name
 from app.core.config import get_settings
 from app.core.storage import drive
 
@@ -242,7 +243,7 @@ def item_codes(shipper_id: str) -> dict[str, dict]:
 
 
 def _mine(path: list[str], shipper_id: str) -> bool:
-    return any(p in (shipper_id, f"{shipper_id}기업", f"{shipper_id}사") for p in path)
+    return shipper_folder_name(shipper_id) in path
 
 
 def import_item_codes(shipper_id: str, force: bool = False) -> dict:

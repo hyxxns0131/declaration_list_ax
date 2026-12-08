@@ -43,7 +43,11 @@ def test_catalog_options_are_exact_history_columns(rules):
     assert [o["value"] for o in r["options"]] == [None, C_NAME_KO, C_NAME_EN, C_RECORD]
     assert r["options"][0]["label"] == "기본값 사용"
     # 열 이름 그대로(스키마 상수와 같은 글자), 공개 함수의 허용 값과도 같다
-    assert (C_NAME_KO, C_NAME_EN, C_RECORD) == ("한글 제품명(모델넘버)", "영문 제품명", "실적접수번호 (승인일)")
+    assert (C_NAME_KO, C_NAME_EN, C_RECORD) == (
+        "한글 제품명(모델넘버)",
+        "영문 제품명",
+        "실적접수번호 (승인일)",
+    )
     assert set(engine.HISTORY_DIFF_COLUMNS) == {o["value"] for o in r["options"]} - {None}
     # 모델명만 뽑은 값처럼 보이는 선택지가 없다
     assert not any(o["label"] in ("모델명", "모델번호", "모델 코드") for o in r["options"])
@@ -89,7 +93,18 @@ def test_clear_back_to_default(rules):
 
 @pytest.mark.parametrize(
     "bad",
-    ["모델명", "한글 제품명", "실적접수번호", "B/L Number", "", "model", 1, True, [C_NAME_KO], {"v": C_NAME_EN}],
+    [
+        "모델명",
+        "한글 제품명",
+        "실적접수번호",
+        "B/L Number",
+        "",
+        "model",
+        1,
+        True,
+        [C_NAME_KO],
+        {"v": C_NAME_EN},
+    ],
 )
 def test_invalid_value_rejected_and_nothing_saved(rules, bad):
     before = overrides.entry("B")

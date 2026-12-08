@@ -240,8 +240,16 @@ def test_two_test_reports_merge_samples() -> None:
                          sample_parts=[TestSample(material=m, part=p, color=col) for m, p, col in parts])  # fmt: skip
 
     rec = _merge_record(None, rep("R9 시험성적서.json", ("도자기제", "본체", "흰색")))
-    rec = _merge_record(rec, rep("R9 시험성적서(1).json", ("도자기제", "본체", "흰색"), ("폴리프로필렌", "뚜껑", "검정")))
-    assert [(s.material, s.part) for s in rec.sample_parts] == [("도자기제", "본체"), ("폴리프로필렌", "뚜껑")]
+    rec = _merge_record(
+        rec,
+        rep(
+            "R9 시험성적서(1).json", ("도자기제", "본체", "흰색"), ("폴리프로필렌", "뚜껑", "검정")
+        ),
+    )
+    assert [(s.material, s.part) for s in rec.sample_parts] == [
+        ("도자기제", "본체"),
+        ("폴리프로필렌", "뚜껑"),
+    ]
     assert len(rec.evidence) == 2
 
 
@@ -259,3 +267,18 @@ def test_resave_same_report_replaces_its_samples() -> None:
     rec = _merge_record(rec, rep("b.json", ("폴리프로필렌", "뚜껑", "검정")), by_file=by_file)
     rec = _merge_record(rec, rep("a.json", ("도자기제", "본체", "미색")), by_file=by_file)
     assert [(s.part, s.color) for s in rec.sample_parts] == [("본체", "미색"), ("뚜껑", "검정")]
+
+
+def test_reimport_keeps_samples_filled_from_db() -> None:
+    """12/08 고침: 빈 칸 채우기(실적DB)로 넣은 부품·색상은 성적서를 처음 다시 가져와도 지우지 않는다."""
+    from app.a2_registry.upload.models import Candidate, TestSample
+    from app.a2_registry.upload.service import _merge_record
+    from app.core.schema.record import Record, SamplePart
+
+    rec = Record(
+        record_no="R9", sample_parts=[SamplePart(material="도자기제", part="본체", color="흰색")]
+    )
+    c = Candidate(cand_id="a", kind="시험성적서", filename="a.json", receipt_no="R9", doc_id="a",
+                  sample_parts=[TestSample(material="도자기제")])  # fmt: skip
+    rec = _merge_record(rec, c, by_file={})
+    assert ("본체", "흰색") in [(s.part, s.color) for s in rec.sample_parts]

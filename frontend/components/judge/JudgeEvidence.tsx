@@ -131,9 +131,11 @@ export function JudgeEvidence({
 
   useEffect(() => setChoice(current), [current]);
 
+  // 12/08 LSY: 프로그램 값이 맞으면 같은 값을 골라 '확인' → 확정 값으로 저장해 더 이상 문제 칸이 아니게
+  const confirmOnly = !!current.trim() && cell?.final_value == null;
   const apply = async () => {
     const value = choice === DIRECT ? direct.trim() : choice;
-    if (!value || value === current) return;
+    if (!value || (value === current && !confirmOnly)) return;
     setBusy(true);
     try {
       await patchCell(row.row_id, { column, value });
@@ -166,12 +168,12 @@ export function JudgeEvidence({
               busy ||
               row.status === "승인" ||
               !choice ||
-              choice === current ||
+              (choice === current && !confirmOnly) ||
               (choice === DIRECT && !direct.trim())
             }
             onClick={apply}
           >
-            {JUDGE.evidence.apply}
+            {choice === current && confirmOnly ? JUDGE.evidence.confirm : JUDGE.evidence.apply}
           </Button>
         </>
       }

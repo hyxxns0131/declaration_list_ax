@@ -6,7 +6,9 @@ from app.core.storage import drive
 
 
 def _resp(status: int, body: dict | None = None, headers: dict | None = None) -> httpx.Response:
-    return httpx.Response(status, json=body or {}, headers=headers or {}, request=httpx.Request("GET", "https://x"))
+    return httpx.Response(
+        status, json=body or {}, headers=headers or {}, request=httpx.Request("GET", "https://x")
+    )
 
 
 def _run(monkeypatch, answers):
@@ -45,7 +47,9 @@ def test_gives_up_after_four_retries(monkeypatch):
 
 
 def test_retry_after_header_and_connection_error(monkeypatch):
-    calls, waits = _run(monkeypatch, [_resp(429, headers={"retry-after": "5"}), httpx.ConnectError("x"), _resp(200)])
+    calls, waits = _run(
+        monkeypatch, [_resp(429, headers={"retry-after": "5"}), httpx.ConnectError("x"), _resp(200)]
+    )
     assert drive.google_request("GET", "https://x").status_code == 200
     assert waits == [5.0, 2.0]
 
