@@ -97,23 +97,25 @@ export function DeclarationRowsTable({
         ref={grid.ref}
         onKeyDown={grid.onKeyDown}
         // 엑셀처럼 신고건이 달라도 칸 너비가 같게(12/04): 고정 너비 + 넘치면 가로 스크롤
-        style={{ width: COLS.reduce((n, c) => n + colWidth(c), 40), tableLayout: "fixed", borderCollapse: "collapse" }}
+        style={{ width: COLS.reduce((n, c) => n + colWidth(c), 28 + (onDelete ? 32 : 0)), tableLayout: "fixed", borderCollapse: "collapse" }}
         aria-label={P.gridLabel}
       >
         <colgroup>
-          <col style={{ width: 40 }} />
+          <col style={{ width: 28 }} />
           {COLS.map((c) => (
             <col key={c} style={{ width: colWidth(c) }} />
           ))}
+          {onDelete && <col style={{ width: 32 }} />}
         </colgroup>
         <thead>
           <tr>
-            <th style={{ ...th, width: 40 }} />
+            <th style={{ ...th, width: 28 }} />
             {COLS.map((c) => (
               <th key={c} style={{ ...th, whiteSpace: "nowrap" }} title={c}>
                 {c.split(" (")[0]}
               </th>
             ))}
+            {onDelete && <th style={{ ...th, width: 32 }} />}
           </tr>
         </thead>
         <tbody>
@@ -135,17 +137,6 @@ export function DeclarationRowsTable({
                     <span title={why} aria-label={why} style={{ color: colors.mismatch, fontWeight: 700, marginLeft: 4 }}>
                       ⚠
                     </span>
-                  )}
-                  {onDelete && row.status !== "승인" && (
-                    <button
-                      type="button"
-                      onClick={() => onDelete(row)}
-                      title={P.deleteRow}
-                      aria-label={P.deleteRow}
-                      style={{ border: "none", background: "none", cursor: "pointer", color: colors.muted, padding: 0, marginLeft: 2 }}
-                    >
-                      ×
-                    </button>
                   )}
                 </td>
                 {COLS.map((column, c) => {
@@ -232,6 +223,21 @@ export function DeclarationRowsTable({
                     </td>
                   );
                 })}
+                {onDelete && (
+                  <td style={{ ...td, textAlign: "center" }}>
+                    {row.status !== "승인" && (
+                      <button
+                        type="button"
+                        onClick={() => onDelete(row)}
+                        title={P.deleteRow}
+                        aria-label={P.deleteRow}
+                        style={{ border: "none", background: "none", cursor: "pointer", color: colors.muted, padding: 0, fontSize: font.lg }}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </td>
+                )}
               </tr>
             );
           })}
