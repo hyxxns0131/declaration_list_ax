@@ -69,6 +69,7 @@ const tdBase = {
   padding: "4px 8px",
   borderBottom: `1px solid ${colors.border}`,
   borderRight: `1px solid ${colors.border}`, // 연한 세로 구분선(엑셀 격자)
+  userSelect: "none" as const, // 끌어서 칸 고를 때 브라우저 글자 선택(회색 칠) 막음 — 복사는 Ctrl+C(칸 단위), 12/08 LSY
   fontSize: font.sm,
   whiteSpace: "nowrap",
   maxWidth: 260,
