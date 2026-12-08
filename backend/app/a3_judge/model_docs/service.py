@@ -129,16 +129,21 @@ def find_model_docs(shipper_id: str, model: str, record_no: str = "", name_en: s
     if not h:
         out["reason"] = "드라이브 미연결: 구글 토큰 갱신 실패"
         return out
-    try:
+
+    def _search() -> tuple[dict | None, str, str, str]:
+        base0 = ""
         root = get_settings().drive_inbox_folder_id
         shipper = _child(root, shipper_folder_names(shipper_id), h)
         if not shipper:
-            out["reason"] = f"화주 폴더 없음({' 또는 '.join(shipper_folder_names(shipper_id))})"
-            return out
+            return (
+                None,
+                base0,
+                "model",
+                f"화주 폴더 없음({' 또는 '.join(shipper_folder_names(shipper_id))})",
+            )
         docs = _child(shipper["id"], [MODEL_DOCS_DIR], h)
         if not docs:
-            out["reason"] = f"'{shipper['name']}/{MODEL_DOCS_DIR}' 폴더 없음"
-            return out
+            return None, base0, "model", f"'{shipper['name']}/{MODEL_DOCS_DIR}' 폴더 없음"
         kids = drive.list_children(docs["id"], h)
         base = f"{shipper['name']}/{MODEL_DOCS_DIR}"
 
@@ -166,7 +171,7 @@ def find_model_docs(shipper_id: str, model: str, record_no: str = "", name_en: s
                 None,
             )
 
-        hit = None
+        hit, found_basis = None, "model"
         for basis in search_order(shipper_id):
             if basis == "model":
                 hit = _model_folder()
@@ -177,8 +182,39 @@ def find_model_docs(shipper_id: str, model: str, record_no: str = "", name_en: s
                 if not hit:  # 자료 폴더 안에 없을 때만 화주 폴더를 한 번 더 읽는다(API 호출 줄이기)
                     hit, where = _rec_folder(drive.list_children(shipper["id"], h)), shipper["name"]
             if hit:
-                base, out["basis"] = where, basis
+                base, found_basis = where, basis
                 break
+        return hit, base, found_basis, ""
+
+    # 한 번 찾은 폴더 위치는 기억해 두고 다음엔 바로 연다(12/08 LSY). 기억한 폴더가 없어졌으면 다시 찾는다
+    from app.a3_judge.model_docs import photo_memory
+
+    mem_key = f"{model}|{rec}"
+    try:
+        hit, base, basis_found, why = None, "", "model", ""
+        saved = photo_memory.recall_folder(shipper_id, mem_key)
+        if saved:
+            try:
+                drive.list_children(saved["id"], h)
+                hit, base, basis_found = (
+                    {"id": saved["id"], "name": saved["name"]},
+                    saved["base"],
+                    saved["basis"],
+                )
+            except httpx.HTTPError:
+                hit = None
+        if not hit:
+            hit, base, basis_found, why = _search()
+            if why:
+                out["reason"] = why
+                return out
+            if hit:
+                photo_memory.remember_folder(
+                    shipper_id,
+                    mem_key,
+                    {"id": hit["id"], "name": hit["name"], "base": base, "basis": basis_found},
+                )
+        out["basis"] = basis_found
         out["path"] = f"{base}/{hit['name'] if hit else (model or rec)}"
         if hit:  # 드라이브에서 그 폴더 열기 링크(화면에 화주명 없이 폴더만 열게, 12/07)
             out["folder_url"] = f"https://drive.google.com/drive/folders/{hit['id']}"
