@@ -13,8 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from app.a4_settings.engine.service import RULES_DIR, get_rules
+from app.a4_settings.engine.service import RULES_DIR, SettingsIncomplete, get_rules
 from app.a4_settings.shippers import overrides, registry, service
+from app.a4_settings.shippers.tests.new_shipper import configure
 from app.core.errors import AppError
 
 A_FILE = json.loads((RULES_DIR / "shippers" / "A.json").read_text(encoding="utf-8"))
@@ -82,9 +83,11 @@ def test_repo_rules_untouched_by_save_create_delete(env):
     a["color_check"] = True  # A.json은 false → 기준과 다름
     service.save_shipper("A", a, env)
     sid = service.create_shipper("TEST000000003", "C", env)["settings"]["shipper_id"]
-    s = service.get_shipper(sid, env)["settings"]
+    got = service.get_shipper(sid, env)
+    s = got["settings"]
     s["max_rows_per_declaration"] = 3
-    service.save_shipper(sid, s, env)
+    rest = [k for k in got["unset_keys"] if k != "max_rows_per_declaration"]  # 나머지는 미설정 그대로
+    service.save_shipper(sid, s, env, unset=rest)
     service.delete_shipper(sid, env)
     assert _hashes(env) == before
 
@@ -150,12 +153,16 @@ def test_get_rules_reflects_saved_values(env):
 def test_new_shipper_in_data_dir_only(env):
     sid = service.create_shipper("TEST000000003", "C", env)["settings"]["shipper_id"]
     assert not (env / "shippers" / f"{sid}.json").exists()
-    assert {"shipper_id": sid, "display_name": "C사"} in service.list_shippers(env)
-    r = get_rules(sid, env)
-    base = service.default(env)
-    assert r.display_name == "C사" and r.required_docs == base["required_docs"]
-    assert r.color_check is base["color_check"]
+    assert {"shipper_id": sid, "display_name": "C"} in service.list_shippers(env)  # 화면 = 입력한 화주명
+    # 12/08: 새 화주는 모든 업무 규칙이 미설정 — 처리용 get_rules는 기본값으로 채우지 않고 막는다
+    with pytest.raises(SettingsIncomplete):
+        get_rules(sid, env)
+    got = service.get_shipper(sid, env)
+    assert got["settings"]["required_docs"] is None and got["settings"]["color_check"] is None
     service.save_shipper(sid, {"color_check": False}, env)
+    assert service.get_shipper(sid, env)["settings"]["color_check"] is False
+    assert "color_check" not in service.get_shipper(sid, env)["unset_keys"]
+    configure(sid, env)
     assert get_rules(sid, env).color_check is False and get_rules(sid, env).display_name == "C사"
 
 

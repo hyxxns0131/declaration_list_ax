@@ -48,11 +48,12 @@ def test_shipper_photo_defaults(photo_rules):
     assert b["photo_color_products"] == ""  # 빈칸 = 대상 제품 확인 필요(전체 제품 지정이 아님)
 
 
-def test_new_shipper_gets_default_photo_settings(photo_rules):
+def test_new_shipper_photo_settings_start_unset(photo_rules):
+    """12/08: 새 화주는 사진 설정도 미설정(라디오 선택 없음·체크 없음·빈칸). 공통 기본값을 넣지 않는다."""
     sid = service.create_shipper("TEST000000003", "C", photo_rules)["settings"]["shipper_id"]
-    got = service.get_shipper(sid, photo_rules)["settings"]
-    base = service.default(photo_rules)
-    assert {k: got[k] for k in PHOTO_KEYS} == {k: base[k] for k in PHOTO_KEYS}
+    out = service.get_shipper(sid, photo_rules)
+    assert {k: out["settings"][k] for k in PHOTO_KEYS} == {k: None for k in PHOTO_KEYS}
+    assert set(PHOTO_KEYS) <= set(out["unset_keys"])
 
 
 def test_photo_settings_saved_per_shipper_and_persist(photo_rules):

@@ -11,7 +11,7 @@ export const SETTINGS = {
     rows: (n: number) => `검역이력 ${n}행`,
     add: "새 화주 추가",
     added: (name: string) =>
-      `${name}를 추가했습니다. 공통 기본 규칙이 적용되었습니다.`,
+      `${name}를 추가했습니다. 모든 업무 규칙이 '미설정'입니다. 아래에서 하나씩 정해 저장해 주세요.`,
     pageTitle: "화주 선택·관리",
     pageSub:
       "여기서 고른 화주의 설정이 뒤 단계(서류 등록 → 재질·실적 판단 → 검역 리스트)에 그대로 쓰입니다.",
@@ -35,6 +35,19 @@ export const SETTINGS = {
   // 근거 없는 기본값을 두지 않는 고르기 칸(catalog allow_unset, 예: 자료 폴더 검색 기준 12/05)
   unsetFallback: "설정 필요",
   unsetHint: "아직 고르지 않았습니다. 화주 확인 후 골라 저장해 주세요.",
+  // 새 화주 '미설정' 시작(12/08): 아직 고르지 않음 ≠ 직접 고른 '사용 안 함'
+  pending: {
+    badge: "미설정",
+    placeholder: "선택해 주세요",
+    off: "사용 안 함으로 정하기",
+    none: "선택 없음으로 정하기",
+    blank: "비워 두기로 정하기",
+    empty: "아직 정하지 않았습니다.",
+    value: "미설정",
+    banner: (n: number) =>
+      `아직 정하지 않은 업무 규칙이 ${n}개 있습니다. 모두 정해 저장하기 전에는 이 화주의 서류 처리·판단·신고 묶음·품목사항을 진행하지 않습니다.`,
+    bannerList: "정할 항목:",
+  },
   // 저장만 되고 실제 동작에는 아직 연결되지 않은 칸(연결 전에는 '적용됨'으로 보이지 않게)
   notLinkedLabel: "연결 전:",
   notLinked: {
@@ -300,23 +313,23 @@ export const SETTINGS = {
   },
   orderUpLabel: (name: string) => `${name} 위로`,
   orderDownLabel: (name: string) => `${name} 아래로`,
-  // 신규 화주 추가 모달: 통관고유부호 + 화주 별칭 (A4-1 개편 11/26). cancel은 화주 삭제 창(ShipperPicker)도 같이 쓴다
+  // 신규 화주 추가 모달: 통관고유부호 + 화주명 (2차 기업 미팅 12/08: 별칭 → 화주명, 실제 화주명 허용).
+  // cancel은 화주 삭제 창(ShipperPicker)도 같이 쓴다
   newShipper: {
     title: "신규 화주 추가",
-    intro: "실제 기업명 대신 가상 별칭을 사용하세요.",
     code: "사업자 통관고유부호",
     codePlaceholder: "예: TEST000000003",
     codeHelpDev: "개발용 가상 통관고유부호를 입력하세요.",
     codeHelpProd:
       "실제 통관고유부호 형식이 확정되기 전이라 운영 환경에서는 등록할 수 없습니다.",
-    alias: "화주 별칭",
-    aliasPlaceholder: "예: C, AA",
-    aliasHelp: "영문 알파벳 1~3자",
+    name: "화주명",
+    namePlaceholder: "예: 주식회사 한국무역",
     required: "*",
-    defaultRules: "신규 화주에는 공통 기본 규칙이 자동 적용됩니다.",
+    defaultRules:
+      "신규 화주는 모든 업무 규칙이 '미설정'으로 시작합니다. 등록 후 바로 열리는 화주설정에서 직접 정해 주세요.",
     checking: "확인 중…",
     codeOk: "사용 가능한 가상 부호입니다.",
-    aliasOk: "사용 가능한 별칭입니다.",
+    nameOk: "사용 가능한 화주명입니다.",
     // 사유 코드(백엔드 shippers/identity.py·service.py) → 문구
     codeReasons: {
       required: "통관고유부호를 입력해 주세요.",
@@ -330,10 +343,11 @@ export const SETTINGS = {
       prod_not_ready:
         "실제 통관고유부호 형식이 확정되기 전이라 운영 환경에서는 등록할 수 없습니다.",
     } as Record<string, string>,
-    aliasReasons: {
-      required: "화주 별칭을 입력해 주세요.",
-      format: "영문 알파벳 1~3자로 적어 주세요.",
-      duplicate: "이미 등록된 별칭입니다.",
+    nameReasons: {
+      required: "화주명을 입력해 주세요.",
+      too_long: "화주명이 너무 깁니다.",
+      format: "화주명에 쓸 수 없는 글자(꺾쇠·제어 문자)가 있습니다.",
+      duplicate: "이미 등록된 화주명입니다.",
     } as Record<string, string>,
     create: "추가",
     creating: "추가 중…",

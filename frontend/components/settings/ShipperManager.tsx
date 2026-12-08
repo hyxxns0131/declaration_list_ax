@@ -53,6 +53,9 @@ export function ShipperManager({
   const [shipperDefaults, setShipperDefaults] = useState<ShipperValues | null>(null); // 선택 화주의 저장소 기본(12/08)
   const [saved, setSaved] = useState<ShipperValues | null>(null);
   const [values, setValues] = useState<ShipperValues | null>(null);
+  // 아직 고르지 않은 규칙 키(새 화주 12/08). 값을 바꾸면 그 키는 빠진다. 저장할 때 같이 보낸다
+  const [savedUnset, setSavedUnset] = useState<string[]>([]);
+  const [unset, setUnset] = useState<string[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState<"" | "open" | "save" | "dry" | "delete">("");
   const [msg, setMsg] = useState("");
@@ -61,6 +64,7 @@ export function ShipperManager({
     shipperId: string;
     name: string;
     settings: ShipperValues;
+    unset: string[];
     rows: ChangeRow[];
     unconfirmed: Unconfirmed;
   } | null>(null);
@@ -72,7 +76,10 @@ export function ShipperManager({
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<unknown>(null);
 
-  const dirty = values !== null && saved !== null && JSON.stringify(values) !== JSON.stringify(saved);
+  const dirty =
+    values !== null &&
+    saved !== null &&
+    (JSON.stringify(values) !== JSON.stringify(saved) || JSON.stringify(unset) !== JSON.stringify(savedUnset));
 
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -113,6 +120,8 @@ export function ShipperManager({
       .then((d) => {
         setSaved(d.settings);
         setValues(d.settings);
+        setSavedUnset(d.unset_keys ?? []);
+        setUnset(d.unset_keys ?? []);
         setShipperDefaults(d.shipper_default ?? null);
       })
       .catch(setError);
@@ -146,6 +155,7 @@ export function ShipperManager({
   };
 
   const change = (key: string, value: RuleValue, exception?: ShipperException) => {
+    setUnset((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : prev)); // 고른 키는 미설정에서 뺀다
     // 최신 값 기준으로 고친다: 한 번에 여러 키를 바꿔도(실적 구분 기준 드롭다운 = 키 2개) 앞의 변경이 사라지지 않게
     setValues((prev) => {
       if (!prev) return prev;
@@ -177,7 +187,14 @@ export function ShipperManager({
     } catch {
       unconfirmed = "unknown";
     }
-    setConfirm({ shipperId: current, name, settings: editable(values), rows: changeRows(catalog, saved, values), unconfirmed });
+    setConfirm({
+      shipperId: current,
+      name,
+      settings: editable(values),
+      unset,
+      rows: changeRows(catalog, saved, values, savedUnset, unset),
+      unconfirmed,
+    });
     setBusy("");
   };
 
@@ -195,10 +212,12 @@ export function ShipperManager({
     setBusy("save");
     setConfirmError(null);
     try {
-      const out = await saveShipper(confirm.shipperId, confirm.settings);
+      const out = await saveShipper(confirm.shipperId, confirm.settings, confirm.unset);
       setConfirm(null);
       setSaved(out.settings);
       setValues(out.settings);
+      setSavedUnset(out.unset_keys ?? []);
+      setUnset(out.unset_keys ?? []);
       setSaveCount((n) => n + 1); // 저장 성공 → 메모 칸을 보기 상태로(저장된 글을 줄바꿈 그대로)
       const rv = out.rule_version;
       const versionNote =
@@ -316,8 +335,22 @@ export function ShipperManager({
             {error !== null && <ErrorLine error={error} />}
             {added && added === current && <Notice>{P.added(name)}</Notice>}
             {msg && <Notice>{msg}</Notice>}
+            {catalog && values && unset.length > 0 && (
+              <div role="status" style={{ marginBottom: space.md }}>
+                <Notice>
+                  <strong>{SETTINGS.pending.banner(unset.length)}</strong>
+                  <br />
+                  {SETTINGS.pending.bannerList}{" "}
+                  {catalog.groups
+                    .flatMap((g) => g.rules)
+                    .filter((r) => unset.includes(r.key))
+                    .map((r) => r.label)
+                    .join(", ")}
+                </Notice>
+              </div>
+            )}
             {(!catalog || !values) && error === null && <Skeleton lines={6} />}
-            {catalog && values && <RuleGroups catalog={catalog} values={values} defaults={defaults} shipperDefaults={shipperDefaults} onChange={change} unsaved={dirty} savedCount={saveCount} />}
+            {catalog && values && <RuleGroups catalog={catalog} values={values} defaults={defaults} shipperDefaults={shipperDefaults} onChange={change} unsaved={dirty} savedCount={saveCount} pendingKeys={unset} />}
           </Card>
         </div>
       </div>

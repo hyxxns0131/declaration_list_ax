@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from app.a4_settings.engine.service import get_rules
+from app.a4_settings.shippers.tests.new_shipper import create_configured
 from app.a4_settings.versions import held, naming
 from app.a4_settings.versions import service as versions
 from app.a4_settings.versions.tests.test_version_view import (  # noqa: F401  (fixture 재사용)
@@ -240,9 +241,8 @@ def test_record_change_start_unknown_goes_to_core_and_label_matches(rules, supa,
 
 
 def test_new_shipper_still_held_with_fixed_label(rules, supa):  # noqa: F811
-    from app.a4_settings.shippers import service as shippers
 
-    sid = shippers.create_shipper("TEST000000005", "C", rules)["settings"]["shipper_id"]
+    sid = create_configured("TEST000000005", "C", rules)  # 12/08: 새 화주는 미설정 시작 → 모두 고른 뒤
     before = get_rules(sid, rules)
     after = before.model_copy(update={"color_check": not before.color_check})
     rec = versions.record_change(sid, before, after, None, TOKEN, "2026-12-05")
