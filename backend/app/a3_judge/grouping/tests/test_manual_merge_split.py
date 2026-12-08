@@ -80,3 +80,28 @@ def test_split_rows_into_new_declaration_and_undo(client):  # noqa: F811
     # 되돌리기 → 원래 자동 묶음으로
     client.post("/api/history/groups/undo", json={"shipper_id": "A", "row_ids": [one]})
     assert _of(_decls(client), one) == _of(decls, one)
+
+
+def test_review_excel_picked_rows_from_two_declarations(client):  # noqa: F811
+    """여러 신고건에서 고른 행만 엑셀 1장에, 신고건 사이 빈 행 1개(12/08)."""
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    decls = _upload_a(client)
+    a, b = decls[0], decls[1]
+    rows = [a["row_ids"][0], b["row_ids"][0]]
+    r = client.get(
+        "/api/judge/item-sheet/review",
+        params={
+            "shipper_id": "A",
+            "declaration_ids": f"{a['declaration_id']},{b['declaration_id']}",
+            "row_ids": ",".join(rows),
+        },
+    )
+    assert r.status_code == 200, r.text
+    ws = load_workbook(BytesIO(r.content)).active
+    vals = [[c.value for c in row] for row in ws.iter_rows(min_row=2)]
+    blank = [i for i, v in enumerate(vals) if not any(v)]
+    filled = [v for v in vals if any(v)]
+    assert len(filled) == 2 and len(blank) == 1  # 행 2개, 사이 빈 행 1개

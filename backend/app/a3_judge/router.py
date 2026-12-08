@@ -192,11 +192,14 @@ def item_sheet_bulk(request: Request, body: BulkIn) -> dict:
 
 
 @router.get("/item-sheet/review")
-def item_sheet_review(request: Request, shipper_id: str, declaration_ids: str = "") -> Response:
+def item_sheet_review(
+    request: Request, shipper_id: str, declaration_ids: str = "", row_ids: str = ""
+) -> Response:
     """검토용 전체 엑셀 1개(시트 1장, 신고건 사이 빈 행, 막힌 건도 이유와 함께). 신고용이 아님.
-    declaration_ids: 쉼표로 여러 개(비우면 전체)."""
+    declaration_ids: 쉼표로 여러 개(비우면 전체). row_ids: 쉼표로 여러 개면 그 행만(12/08)."""
     ids = [x for x in declaration_ids.split(",") if x.strip()]
-    filename, data = item_bulk.review_export(shipper_id, ids or None, _token(request))
+    rows = [x for x in row_ids.split(",") if x.strip()]
+    filename, data = item_bulk.review_export(shipper_id, ids or None, _token(request), rows or None)
     return Response(
         data,
         media_type=XLSX_TYPE,

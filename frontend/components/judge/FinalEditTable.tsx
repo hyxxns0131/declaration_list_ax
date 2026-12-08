@@ -563,10 +563,13 @@ export function FinalEditTable({
   const undoPicked = () =>
     groupAct(async () => F.undone((await undoGroups(shipperId, { rowIds: manualPicked })).rows));
   const goItems = () => {
-    if (!picked.ids.length || !oneDecl) return;
+    if (!picked.ids.length) return;
+    // decls: 행마다 신고건(같은 순서). 여러 신고건이면 품목사항 화면이 신고건마다 표로 나눈다(12/08).
+    // 열리면 신고건마다 구글 시트를 자동으로 만든다(12/04)
+    const order = [...all].map((l) => l.row.row_id).filter((id) => picked.ids.includes(id));
     router.push(
-      `/judge/items/?rows=${encodeURIComponent(picked.ids.join(","))}&decl=${encodeURIComponent(picked.declId)}`,
-    ); // decl: 품목사항 화면이 열리면 그 신고건 구글 시트를 자동으로 만든다(12/04)
+      `/judge/items/?rows=${encodeURIComponent(order.join(","))}&decls=${encodeURIComponent(order.map((id) => picked.decls[id]).join(","))}`,
+    );
   };
   const onPaste = async (e: ClipboardEvent<HTMLTableElement>) => {
     if (!cur || editing) return;
@@ -765,7 +768,7 @@ export function FinalEditTable({
       )}
       {error !== null && <ErrorLine error={error} />}
       <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
-        <Button small variant="primary" disabled={!picked.ids.length || !oneDecl || groupBusy} onClick={goItems} title={oneDecl ? undefined : F.itemsOneDecl}>
+        <Button small variant="primary" disabled={!picked.ids.length || groupBusy} onClick={goItems} title={oneDecl ? undefined : F.itemsOneDecl}>
           {F.toItems(picked.ids.length)}
         </Button>
         <span style={{ color: colors.border }}>|</span>

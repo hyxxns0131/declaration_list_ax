@@ -111,10 +111,12 @@ export async function downloadItemReview(
   shipperId: string,
   filename: string,
   declarationIds: string[] = [],
+  rowIds: string[] = [], // 12/08: 각 신고건에서 고른 행만
 ): Promise<void> {
   const q = qs({
     shipper_id: shipperId,
     declaration_ids: declarationIds.join(",") || null,
+    row_ids: rowIds.join(",") || null,
   });
   saveBlob(await apiBlob(`/judge/item-sheet/review${q}`), filename);
 }

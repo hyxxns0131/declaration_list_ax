@@ -195,8 +195,8 @@ export const JUDGE = {
     pickOther: "체크해서 고르기",
     pickedIn: (group: string) => `${group} 안에서 고르는 중`,
     // 신고건 합치기·나누기(12/08 기업 피드백): 실적번호가 달라도 한 건, 묶였던 부분품을 따로 신고
-    pickedMany: (decls: number, rows: number) => `신고건 ${decls}개에서 ${rows}행 고름 — 품목사항은 한 신고건만`,
-    itemsOneDecl: "품목사항은 한 신고건의 행만 넘길 수 있어요",
+    pickedMany: (decls: number, rows: number) => `신고건 ${decls}개에서 ${rows}행 고름 — 품목사항은 신고건마다 표로`,
+    itemsOneDecl: "여러 신고건이면 신고건마다 표로 나눠 보여 줍니다",
     merge: "한 신고건으로 합치기",
     mergeHint: "여러 신고건에서 고른 행을 처음 고른 행의 신고건으로 모읍니다(자동 묶기가 다시 나누지 않음)",
     splitBtn: "따로 신고",
@@ -242,6 +242,10 @@ export const JUDGE = {
     },
     empty: "고른 행이 없습니다. 검역이력에서 같은 신고건 행을 체크하고 [품목사항으로 ▶]를 누르세요.",
     picked: (n: number) => `고른 행 ${n}개`,
+    // 여러 신고건을 한 번에 넘김(12/08): 신고건마다 표, 엑셀 1개는 신고건 사이 빈 줄
+    pickedGroup: (group: string, n: number) => `${group} · 고른 행 ${n}개`,
+    manyDecls: (n: number) => `신고건 ${n}개를 함께 봅니다. 신고는 신고건마다 따로 합니다.`,
+    oneExcel: "한 엑셀로 내려받기 (신고건 사이 빈 줄)",
   },
   itemSheetPage: {
     moved: "품목사항은 '4. 재질·실적 판단 › 품목사항 내려받기'로 옮겼습니다. 이동 중…",
