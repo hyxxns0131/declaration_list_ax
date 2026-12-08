@@ -1159,8 +1159,26 @@ def _source_review(row: HistoryRow, product: dict | None, ctx: JudgeContext) -> 
         ctx.aliases,
         ctx.known_materials,
     )
-    row.set_note(TAG_SOURCE_REVIEW, out["note"])
+    # 재질 칸이 신고서·성적서·담당자 값으로 정해졌고 차이가 라벨 쪽에서만 나면 '참고'로만(12/08 LSY:
+    # 신고서·성적서가 라벨보다 우선, 라벨 판독 오타·표기 차이로 문제처럼 보이던 것)
+    ref = out["note"] and out.get("label_side_only") and _material_backed(row)
+    row.set_note(TAG_SOURCE_REVIEW, None if ref else out["note"])
+    row.set_note(TAG_REF_SOURCE_REVIEW, out["note"] if ref else None)
     return out
+
+
+TAG_REF_LABEL = "참고(라벨 재질)"
+TAG_REF_SOURCE_REVIEW = "참고(자료 확인)"
+
+
+def _material_backed(row: HistoryRow) -> bool:
+    """재질 칸이 담당자 확정 값이거나 수입신고서·시험성적서 근거로 정해졌는지."""
+    cell = row.cells.get(C_MATERIAL)
+    if not cell or not cell.value:
+        return False
+    return cell.final_value is not None or any(
+        e.source in ("IMPORT_DECL", "TEST_REPORT") for e in cell.evidence
+    )
 
 
 def _label_check(row: HistoryRow, ctx: JudgeContext) -> None:
@@ -1186,7 +1204,9 @@ def _label_check(row: HistoryRow, ctx: JudgeContext) -> None:
     msg = label_warning(
         material_list(row.text(C_MATERIAL)), terms, ctx.aliases, ctx.known_materials
     )
-    row.set_note(TAG_LABEL, msg)
+    ref = bool(msg) and _material_backed(row)
+    row.set_note(TAG_LABEL, None if ref else msg)
+    row.set_note(TAG_REF_LABEL, msg if ref else None)
 
 
 def _record_from_history(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext) -> None:
