@@ -5,6 +5,7 @@
 // - 12/07: 머리글 칸 오른쪽 끝을 끌면 칸 넓이가 바뀐다(엑셀처럼, 넓이는 이 PC 브라우저에 기억). 고칠 때는 칸 글자 전체가 보이게 넓힘
 // - 12/07: 회사 실적관리 시트 모양 — 업소(굵게) → ■ 재질 띠(규격 구분) → 머리글 → 실적(최신이 위) → 빈 줄. 칸을 한 번 누르면 바로 고치기
 // - 저장하면 onSaved로 표를 다시 읽고 구글 시트 반영을 부른다(부모가 함)
+import { keepInView } from "@/components/judge/keepInView";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ClipboardEvent, KeyboardEvent } from "react";
 
@@ -121,6 +122,10 @@ export function RecordGrid({
   );
   const [anchor, setAnchor] = useState<Pos>({ r: 0, c: 0 });
   const [focus, setFocus] = useState<Pos>({ r: 0, c: 0 });
+  // 방향키로 옮긴 칸이 고정 머리글·고정 칸 밑에 숨지 않게 표를 같이 움직임(12/08 LSY)
+  useEffect(() => {
+    keepInView(box.current?.querySelector<HTMLElement>(`td[data-gr="${focus.r}"][data-gc="${focus.c}"]`));
+  }, [focus]);
   const [edit, setEditState] = useState<Edit | null>(null);
   // 지금 고치는 칸(Enter 뒤 blur로 두 번 저장되지 않게 ref로도 들고 있음)
   const editRef = useRef<Edit | null>(null);
@@ -418,7 +423,7 @@ export function RecordGrid({
                 {row.values.map((v, c) => {
                   if (edit && edit.r === r && edit.c === c) {
                     return (
-                      <td key={c} style={{ ...cellStyle(r, c, row), padding: 0, overflow: "visible", position: "relative" }}>
+                      <td key={c} data-gr={r} data-gc={c} style={{ ...cellStyle(r, c, row), padding: 0, overflow: "visible", position: "relative" }}>
                         <input
                           autoFocus
                           value={edit.text}
@@ -459,6 +464,8 @@ export function RecordGrid({
                   return (
                     <td
                       key={c}
+                      data-gr={r}
+                      data-gc={c}
                       title={v}
                       onMouseDown={(e) => {
                         move({ r, c }, e.shiftKey);

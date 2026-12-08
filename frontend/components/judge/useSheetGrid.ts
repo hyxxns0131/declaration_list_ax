@@ -1,6 +1,7 @@
 "use client";
 // 표를 엑셀처럼 (피드백 11/30): 칸 고르기, Tab·Enter·방향키 이동, Shift로 범위, Ctrl+C로 복사(엑셀에 그대로 붙여 넣기 = 탭·줄바꿈).
 // 값을 바꾸지는 않는다(값 수정은 칸의 [근거·수정] → JudgeEvidence). F2 = 그 칸의 [근거·수정] 열기. 담당: LSY
+import { keepInView } from "@/components/judge/keepInView";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 
@@ -31,7 +32,8 @@ export function useSheetGrid(values: string[][], onEdit?: (pos: Pos) => void) {
   const focus = useCallback((p: Pos) => {
     // 바로 아래 칸만(표 안에 펼친 다른 표가 있어도 그 칸은 고르지 않게)
     const el = ref.current?.querySelector<HTMLElement>(`:scope > tbody > tr > [data-r="${p.r}"][data-c="${p.c}"]`);
-    el?.focus();
+    el?.focus({ preventScroll: true });
+    keepInView(el);
   }, []);
 
   const go = (p: Pos, extend: boolean) => {

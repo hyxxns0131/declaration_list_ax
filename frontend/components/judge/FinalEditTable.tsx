@@ -24,6 +24,7 @@ import { colors, font, space } from "@/components/ui/tokens";
 import { moveToGroup, patchCell, undoGroups } from "@/lib/api/history";
 import type { HistorySheetOut } from "@/lib/api/judge";
 import { fmtCell, shown } from "@/lib/format";
+import { keepInView } from "@/components/judge/keepInView";
 import { COL_LINE, GROUP_LINE, HEAD_LINE, ROW_LINE } from "@/components/judge/rowLine";
 import { YELLOW_BG, YELLOW_INK, YELLOW_MARK, cellLevel, useRequiredColumns } from "@/components/judge/cellLevel";
 import type { RequiredColumns } from "@/lib/api/judge";
@@ -431,7 +432,9 @@ export function FinalEditTable({
   useEffect(() => {
     if (!cur || !keyMove.current) return;
     keyMove.current = false;
-    tableRef.current?.querySelector<HTMLElement>(`:scope > tbody > tr > td[data-r="${cur.r}"][data-c="${cur.c}"]`)?.focus();
+    const el = tableRef.current?.querySelector<HTMLElement>(`:scope > tbody > tr > td[data-r="${cur.r}"][data-c="${cur.c}"]`);
+    el?.focus({ preventScroll: true });
+    keepInView(el);
   }, [cur]);
 
   const a = anchor ?? cur;
