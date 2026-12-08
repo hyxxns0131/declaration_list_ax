@@ -38,6 +38,7 @@ from app.a3_judge.spare_parts.model_change import TAG_MODEL_CHANGE, apply_model_
 from app.a3_judge.spec_class.classify import judge_spec
 from app.a3_judge.spec_class.parse import canonical, parse_spec
 from app.a3_judge.spec_class.tables import RULE_KEY as RULE_KEY_SPEC
+from app.a4_settings.engine import service as engine
 from app.core.schema.fields import Evidence
 from app.core.schema.history import (
     C_BL,
@@ -587,7 +588,11 @@ def _spec_from_reports(
             conds = (
                 spec_conditions(f"{sp.part} {sp.material}")
                 or spec_conditions(rec.spec_class)
-                or unit_conditions(sp.part, [sp.material or "", *rec.materials], table)
+                or (
+                    unit_conditions(sp.part, [sp.material or "", *rec.materials], table)
+                    if engine.spec_from_test_limits_of(ctx.settings)  # ② 기업 설정(JUJ)
+                    else []
+                )
             )
             for c in conds:
                 items.append((c, part, sp.color or "", no))
@@ -678,6 +683,22 @@ def _color_from_report(row: HistoryRow, ctx: JudgeContext) -> None:
     ((_, color),) = colors.items()
     note = f"{REPORT_COLOR_NOTE}: 실적 {no_hit}"
     row.set_ai(COLOR_COLUMN, color, [ev("TEST_REPORT", no_hit, note)], flag="need_check", memo=note)
+
+
+def _spec_from_override(row: HistoryRow, ctx: JudgeContext) -> None:
+    """① 기업 설정 '실적별 재질 구분 고정'(record_spec_overrides, JUJ 12/07). 실적을 고른 뒤 행의 실적번호(·모델·재질)로
+    고정 줄을 찾아 재질 구분을 정한다. 순서: 담당자 값 → 이 설정 → 같은 실적 이력 → 성적서 짐작. final_value는 덮지 않는다."""
+    cell = row.cells.get(C_SPEC)
+    if cell and cell.final_value is not None:
+        return
+    mats = row.text(C_MATERIAL)
+    for no in _row_record_nos(row, ctx):
+        hit = engine.spec_override_for(ctx.settings, no, row.model or "", mats)
+        if hit:
+            note = f"기업 설정 실적별 재질 구분 고정: {no} → {hit['spec']}"
+            row.set_ai(C_SPEC, hit["spec"], [ev("RULE", "record_spec_overrides", note)], memo="")
+            row.set_note(TAG_SPEC, None)
+            return
 
 
 SAME_RECORD_SPEC_NOTE = "같은 실적을 쓴 이력 행의 재질 구분을 따름(same_record_same_spec, 2026-11-13 담당자 요청) — 확인 필요"
@@ -1225,7 +1246,7 @@ def _factory_cases(row: HistoryRow, ctx: JudgeContext, maker: dict) -> list[str]
             row.text(C_NAME_KO),
             ctx.today,
             spec=row.text(C_SPEC),
-            same_spec=bool(ctx.rule("same_record_same_spec", True)),
+            same_spec=engine.record_spec_match_of(ctx.settings),
             color=row.text(COLOR_COLUMN),
             color_check=bool(ctx.rule("color_check", False)),
             outer_color=row.text(OUTER_COLOR_COLUMN),
@@ -1285,7 +1306,7 @@ def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address
         name_ko,
         ctx.today,
         spec=row.text(C_SPEC),
-        same_spec=bool(ctx.rule("same_record_same_spec", True)),
+        same_spec=engine.record_spec_match_of(ctx.settings),
         color=row.text(COLOR_COLUMN),
         color_check=bool(ctx.rule("color_check", False)),
         outer_color=row.text(OUTER_COLOR_COLUMN),
@@ -1487,6 +1508,7 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
     maker_detail = _maker(row, past, ctx, product)
     record_detail = _record(row, past, ctx, maker_detail.get("address", ""))
     _color_from_report(row, ctx)  # 실적을 고른 뒤: 색상 칸이 비면 성적서 검체 색(B사)
+    _spec_from_override(row, ctx)  # ① 기업 설정 실적별 재질 구분 고정(최우선, 담당자 값 다음)
     _spec_from_same_record(row, ctx)  # 실적을 고른 뒤: 같은 실적 = 같은 재질 구분(A기업 특이사항)
     _rule_check(row, ctx, maker_detail.get("address", ""))
     _label_check(row, ctx)
