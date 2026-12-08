@@ -685,6 +685,88 @@ def _color_from_report(row: HistoryRow, ctx: JudgeContext) -> None:
     row.set_ai(COLOR_COLUMN, color, [ev("TEST_REPORT", no_hit, note)], flag="need_check", memo=note)
 
 
+LAW_REF = "law_report"
+
+
+def _law_decided(row: HistoryRow) -> bool:
+    cell = row.cells.get(C_SPEC)
+    return bool(cell and cell.final_value is None and any(e.ref == LAW_REF for e in cell.evidence))
+
+
+def _add_memo(row: HistoryRow, text: str) -> None:
+    cell = row.cells.get(C_SPEC)
+    if cell is not None and text not in (cell.memo or ""):
+        cell.memo = f"{cell.memo} / {text}" if cell.memo else text
+
+
+def _law_samples(row: HistoryRow, ctx: JudgeContext) -> list:
+    """행 실적(행 칸 → 이력 → 탭 2 순서)의 성적서 검체 중 이 행 재질의 4종에 해당하는 것. 첫 실적 하나만."""
+    from app.a3_judge.spec_class.family import families_in
+    from app.a3_judge.spec_class.judge_report import SampleTest, parse_tag
+
+    fams = set(families_in(material_list(row.text(C_MATERIAL))))
+    for no in _row_record_nos(row, ctx):
+        rec = next((r for r in ctx.records if r.record_no == no), None)
+        out = []
+        for sp in rec.sample_parts if rec else []:
+            if not fams & set(families_in([sp.material or ""])):
+                continue
+            unit, limits, results = parse_tag(sp.part)
+            out.append(
+                SampleTest(
+                    material=sp.material,
+                    part=_UNIT_TAG.sub("", sp.part or "").strip(),
+                    unit=unit,
+                    limits=limits,
+                    results=results,
+                    record_no=no,
+                )
+            )
+        # 시험 숫자가 하나도 없는 성적서(예전 JSON·비고에만 구분)는 이 그림을 쓰지 않고 예전 방식으로(12/08)
+        if out and any(x.unit or x.limits for x in out):
+            return out
+    return []
+
+
+def _spec_from_law(row: HistoryRow, ctx: JudgeContext, law: dict | None) -> bool:
+    """시험성적서 → 재질 구분 판정 그림(spec_class/judge_report.py, 12/08). 판정했으면 True.
+    값은 성적서·공전 기준. 예전 값(이력)·화주 설정은 메모로만 남긴다."""
+    from app.a3_judge.spec_class.judge_report import HUMAN, OK, combine, judge_report
+
+    samples = _law_samples(row, ctx)
+    if not samples:
+        return False
+    prev = row.text(C_SPEC).strip()
+    results = judge_report(samples, law, prev)
+    if not results:
+        return False
+    value = combine(results) or None
+    src = str((law or {}).get("_source") or "공전 구분 표")
+    evs = [ev("RULE", LAW_REF, f"재질 구분은 법령 우선(12/08 담당자 결정) · 기준: {src}")]
+    for r in results:
+        line = f"{r.material}: {r.outcome}" + (f" · {r.value}" if r.value else "")
+        if r.basis:
+            line += f" · 기준표 줄: {r.basis}"
+        if r.numbers:
+            line += f" · 성적서({r.record_no}) {r.numbers}"
+        evs.append(ev("TEST_REPORT", r.record_no or "spec_class", line))
+    memos = [r.memo for r in results if r.memo]
+    if isinstance(ctx.rule(RULE_KEY_SPEC), dict) and ctx.rule(RULE_KEY_SPEC):
+        memos.append("화주 설정 구분표는 재질 구분에 쓰지 않음(법령 우선, 12/08)")
+    if all(r.outcome == OK for r in results):
+        flag = "ok"
+    elif value is None or any(r.outcome == HUMAN and not r.value for r in results):
+        flag = "need_input"
+    else:
+        flag = "need_check"
+    row.set_ai(C_SPEC, value, evs, flag=flag, memo=" / ".join(memos))
+    row.set_note(
+        TAG_SPEC,
+        None if flag == "ok" else " / ".join(m for m in memos if "쓰지 않음" not in m) or None,
+    )
+    return True
+
+
 def _spec_from_override(row: HistoryRow, ctx: JudgeContext) -> None:
     """① 기업 설정 '실적별 재질 구분 고정'(record_spec_overrides, JUJ 12/07). 실적을 고른 뒤 행의 실적번호(·모델·재질)로
     고정 줄을 찾아 재질 구분을 정한다. 순서: 담당자 값 → 이 설정 → 같은 실적 이력 → 성적서 짐작. final_value는 덮지 않는다."""
@@ -694,6 +776,14 @@ def _spec_from_override(row: HistoryRow, ctx: JudgeContext) -> None:
     mats = row.text(C_MATERIAL)
     for no in _row_record_nos(row, ctx):
         hit = engine.spec_override_for(ctx.settings, no, row.model or "", mats)
+        if hit and _law_decided(row):
+            # 재질 구분은 법령 우선(12/08) — 기업 설정 고정 값은 메모로만
+            if canonical(hit["spec"]) != canonical(row.text(C_SPEC)):
+                _add_memo(
+                    row,
+                    f"기업 설정 실적별 재질 구분 고정은 '{hit['spec']}'({no}) — 법령 기준과 다름(메모만)",
+                )
+            return
         if hit:
             note = f"기업 설정 실적별 재질 구분 고정: {no} → {hit['spec']}"
             row.set_ai(C_SPEC, hit["spec"], [ev("RULE", "record_spec_overrides", note)], memo="")
@@ -710,6 +800,16 @@ def _spec_from_same_record(row: HistoryRow, ctx: JudgeContext) -> None:
     if not ctx.rule("same_record_same_spec", True):
         return
     cell = row.cells.get(C_SPEC)
+    if _law_decided(row):
+        no, _ = parse_record_cell(row.text(C_RECORD))
+        for h in ctx.history:
+            hno, _ = parse_record_cell(h.text(C_RECORD))
+            sp = h.text(C_SPEC).strip()
+            if h.row_id != row.row_id and no and hno == no and sp:
+                if canonical(sp) != canonical(row.text(C_SPEC)):
+                    _add_memo(row, f"같은 실적({no}) 이력 행은 '{sp}' — 이력과 다름(메모만)")
+                break
+        return
     # 성적서(납·카드뮴 기준·검체 비고)로 정한 값은 바꾸지 않고, 같은 실적 이력 값이 다르면 메모로만 알린다(12/07 LSY).
     # 담당자 답변 12/07: A기업 202300749243 '2.5 cm 이상' 특이사항은 고려하지 않고 성적서대로 2.5 미만.
     # 예외가 필요하면 기업 설정 '실적별 재질 구분 고정'(record_spec_overrides, JUJ)으로 넣는다.
@@ -797,12 +897,16 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
     cell = row.cells.get(C_SPEC)
     table = ctx.rule(RULE_KEY_SPEC) if ctx else None
     basis = "기업 설정 구분표" if isinstance(table, dict) and table else ""
-    if ctx and not (isinstance(table, dict) and table):
-        # 화주 설정 구분표가 없으면 법령자료(공전 원문)의 구분 표(12/04 LSY: 하드코딩 대신 법령에서)
+    if ctx:
+        # 재질 구분만 법령(공전 구분 표)이 먼저(12/08 담당자 결정). 법령 표를 못 읽을 때만 화주 설정 구분표
         from app.a3_judge.spec_class.law_table import law_spec_table
 
-        table = law_spec_table() or None
-        basis = str((table or {}).get("_source") or "")
+        law = law_spec_table() or None
+        if law:
+            table, basis = law, str(law.get("_source") or "")
+        # 성적서 판정 그림(12/08): 담당자 확정 값이 없으면 이력·자동 값보다 먼저
+        if not (cell and cell.final_value is not None) and _spec_from_law(row, ctx, law):
+            return
     j = judge_spec(mats, row.text(C_SPEC), table if isinstance(table, dict) else None)
     # 어느 기준으로 판단했는지 근거에 보인다(고시 번호, 12/07 LSY) — 개정되면 바로 알 수 있게
     spec_note = f"{j.evidence} · 기준: {basis}" if basis and j.evidence else j.evidence

@@ -16,7 +16,8 @@ import { RowFilter, emptyFilter, needsCheck, passes } from "@/components/judge/R
 import type { RowFilterState } from "@/components/judge/RowFilter";
 import { scheduleHistorySync } from "@/components/judge/historySync";
 import { useSheetGrid } from "@/components/judge/useSheetGrid";
-import { JUDGE_COLUMNS, JudgeEvidence } from "@/components/judge/JudgeEvidence";
+import { hasRed, useRequiredColumns } from "@/components/judge/cellLevel";
+import { JudgeEvidence } from "@/components/judge/JudgeEvidence";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, PageHeader } from "@/components/ui/Card";
@@ -34,13 +35,6 @@ import { useShipper } from "@/lib/hooks/useShipper";
 const P = JUDGE.page;
 
 // 확인할 행(시연 피드백 ④): 상태가 확인 필요·자료 추가 필요이거나 실적이 비었으면 표 맨 앞에 ⚠ + 옅은 빨강
-function attention(row: HistoryRow): string {
-  if (row.status === "승인") return "";
-  const why: string[] = [];
-  if (row.status === "확인 필요" || row.status === "자료 추가 필요") why.push(row.status);
-  if (!String(shown(row.cells[JUDGE_COLUMNS.record]) ?? "")) why.push(P.noRecord);
-  return why.join(" · ");
-}
 
 const td = { padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.md, verticalAlign: "top" } as const;
 
@@ -104,14 +98,18 @@ export default function JudgePage() {
     if (!shipperId) return;
     // 버튼 줄이기(12/01): [다시 판단]·[신고건 다시 계산]을 없애고 탭을 열 때 자동으로(확정 값·승인 행·수동 신고건은 그대로)
     setBusy(true);
+    // 저장된 결과를 먼저 보여 주고 판단은 뒤에서(12/08 LSY: A사처럼 행이 많으면 판단이 끝날 때까지 빈 화면이었다)
+    void load();
     rejudgeShipper(shipperId, true)
       .catch(() => undefined) // 실패해도 저장된 결과는 보여 준다
       .then((r) => {
-        if (r?.rejudged) scheduleHistorySync(shipperId); // 다시 판단으로 바뀐 값도 시트에
+        if (r?.rejudged) {
+          scheduleHistorySync(shipperId); // 다시 판단으로 바뀐 값도 시트에
+          void load();
+        }
       })
       .finally(() => {
         setBusy(false);
-        void load();
         // 예전 검역 리스트 화면처럼, 서류 등록 정보가 바뀌었으면 자동으로 다시 채운다(확정 값·승인 행은 그대로, 12/06 옮김)
         void fillIfChanged(shipperId)
           .then((auto) => {
@@ -124,6 +122,12 @@ export default function JudgePage() {
   }, [shipperId, load]);
 
   const byId = useMemo(() => new Map(rows.map((r) => [r.row_id, r])), [rows]);
+  // 칸 경고 2단계(12/08 LSY): '확인할 행'·행 앞 ⚠ = 빨강(꼭 필요한 칸이 비었거나 서류끼리 다름)이 있는 행만. 노랑은 세지 않음
+  const req = useRequiredColumns();
+  const attention = useCallback(
+    (row: HistoryRow): string => (hasRed(row, cols.length ? cols : Object.keys(row.cells), req) ? P.levelRed : ""),
+    [cols, req],
+  );
   // 맨 앞 기준 칸은 화면 전체 행으로 한 번만 정한다(신고건마다 칸 순서가 같게, 12/04)
   const keyCol = useMemo(() => primaryColumn(rows, MODEL_COLUMN), [rows]);
   // 신고건 요약표도 엑셀처럼(칸 고르기·이동·Ctrl+C 복사). 펼친 행 표는 따로 동작(12/01)
@@ -266,6 +270,7 @@ export default function JudgePage() {
                           activeId={null}
                           onEdit={(row, column) => setEvidence({ row, column })}
                           attention={attention}
+                          req={req}
                           decl={{ factoryCode: d.key.factory_code, material: d.key.material, recordNos: d.record_nos }}
                           columns={cols}
                           keyColumn={keyCol}

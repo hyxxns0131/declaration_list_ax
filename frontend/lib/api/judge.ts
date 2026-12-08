@@ -332,3 +332,15 @@ export function getSpecOptions(
 ): Promise<{ source: string; options: SpecOption[] }> {
   return api(`/judge/spec-options${qs({ shipper_id: shipperId })}`);
 }
+
+/** 칸 경고 등급 기준(12/08 LSY): 꼭 필요한 칸 목록. 재질 구분은 재질이 4종일 때만 필수 */
+export type RequiredColumns = {
+  required: string[];
+  spec_column: string;
+  material_column: string;
+  spec_families: string[];
+};
+
+export function getRequiredColumns(): Promise<RequiredColumns> {
+  return api("/judge/required-columns");
+}

@@ -7,6 +7,8 @@ import { JUDGE_COLUMNS } from "@/components/judge/JudgeEvidence";
 import { ColorCell } from "@/components/judge/ColorCell";
 import { NoteCell } from "@/components/judge/NoteCell";
 import { useSheetGrid } from "@/components/judge/useSheetGrid";
+import { YELLOW_BG, YELLOW_INK, YELLOW_MARK, cellLevel, hasYellow } from "@/components/judge/cellLevel";
+import type { RequiredColumns } from "@/lib/api/judge";
 import { primaryColumn } from "@/components/judge/groupDiff";
 import { shown } from "@/lib/format";
 import { T } from "@/lib/text/common";
@@ -14,15 +16,7 @@ import { JUDGE } from "@/lib/text/judge";
 import type { HistoryRow } from "@/lib/types/history";
 
 const P = JUDGE.page;
-// 문제 칸(12/07 LSY): 담당자가 확정하지 않았고 flag가 불일치·입력 필요·확인 필요이거나, 편집 칸이 비었을 때
-const BAD_FLAGS = new Set(["mismatch", "need_input", "need_check"]);
-function problemCell(row: HistoryRow, column: string): boolean {
-  if (row.status === "승인") return false;
-  const f = row.cells[column];
-  if (!f || f.final_value != null) return false;
-  if (BAD_FLAGS.has(f.flag)) return true;
-  return EDITABLE.has(column) && !String(shown(f) ?? "").trim();
-}
+// 문제 칸 색: components/judge/cellLevel.ts(12/08 LSY: 빨강 필수 · 노랑 참고)
 
 export const MODEL_COLUMN = "한글 제품명(모델넘버)";
 // 표 칸(체크박스 칸 제외) — 순서 = 복사 순서
@@ -59,6 +53,7 @@ export function DeclarationRowsTable({
   columns,
   keyColumn,
   onDelete,
+  req = null,
 }: {
   rows: HistoryRow[];
   activeId: string | null;
@@ -74,6 +69,8 @@ export function DeclarationRowsTable({
   keyColumn?: string;
   /** 행 지우기(12/08 LSY: 같은 B/L에 남은 '인보이스·PL 자료 추가 필요' 빈 행 정리). 승인 행은 버튼 없음 */
   onDelete?: (row: HistoryRow) => void;
+  /** 칸 경고 2단계 기준(12/08 LSY, page에서 한 번만 받아 내려줌). 없으면 예전처럼 문제 칸 모두 빨강 */
+  req?: RequiredColumns | null;
 }) {
   const base = columns?.length ? columns : BASIC;
   // 맨 앞 = 기준 칸(A사 모델명 / B사 실적번호, 12/04). '구분' 열은 정신없어 뺌(12/04, 탭 5·드라이브 시트에만)
@@ -133,15 +130,21 @@ export function DeclarationRowsTable({
                 }}
               >
                 <td style={{ ...td, whiteSpace: "nowrap" }}>
-                  {why && (
+                  {why ? (
                     <span title={why} aria-label={why} style={{ color: colors.mismatch, fontWeight: 700, marginLeft: 4 }}>
                       ⚠
                     </span>
+                  ) : (
+                    hasYellow(row, COLS, req) && (
+                      <span title={P.levelYellow} aria-label={P.levelYellow} style={{ color: YELLOW_MARK, fontWeight: 700, marginLeft: 4 }}>
+                        ⚠
+                      </span>
+                    )
                   )}
                 </td>
                 {COLS.map((column, c) => {
                   const value = values[r][c];
-                  const bad = problemCell(row, column);
+                  const level = cellLevel(row, column, req);
                   return (
                     <td
                       key={column}
@@ -149,12 +152,20 @@ export function DeclarationRowsTable({
                       style={{
                         ...td,
                         outline: "none",
-                        boxShadow: "none", // 탭 4는 선택 테두리 없음(12/01)
+                        // 탭 4는 선택 테두리 없음(12/01). 빨강 칸만 왼쪽 굵은 줄
+                        boxShadow: level === "red" ? `inset 3px 0 0 ${colors.mismatch}` : "none",
                         cursor: "cell",
                         // 문제 칸만 연한 빨강 + 왼쪽 굵은 빨간 줄(색만이 아니라 줄로도 보이게, 12/07)
-                        ...(bad ? { background: colors.mismatchSoft, boxShadow: `inset 3px 0 0 ${colors.mismatch}` } : {}),
+                        // 12/08: 빨강 = 꼭 필요한 칸(굵은 줄), 노랑 = 참고(점선) — 색만이 아니라 줄 모양·글자로도
+                        ...(level === "red"
+                          ? { background: colors.mismatchSoft }
+                          : level === "yellow"
+                            ? { background: YELLOW_BG, color: YELLOW_INK, fontWeight: 700 }
+                            : {}),
                       }}
+                      title={level === "red" ? P.levelRed : level === "yellow" ? P.levelYellow : undefined}
                     >
+                      <span>
                       {column === MODEL_COLUMN && !onOpen ? (
                         <>
                           <span style={{ fontWeight: 700, whiteSpace: "nowrap" }}>{value}</span>
@@ -220,6 +231,8 @@ export function DeclarationRowsTable({
                           </button>
                         </span>
                       )}
+                      {level === "yellow" && !value ? P.levelYellowEmpty : null}
+                      </span>
                     </td>
                   );
                 })}

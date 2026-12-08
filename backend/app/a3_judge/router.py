@@ -386,6 +386,22 @@ class ProductLinkBody(BaseModel):
     key: str = ""  # 비우면 연결 해제
 
 
+@router.get("/required-columns")
+def required_columns() -> dict:
+    """칸 경고 등급(12/08 LSY): 빨강 = 꼭 있어야 하는 칸(검역이력 필수 14칸, HS 결정 11/26), 노랑 = 그 밖의 칸.
+    재질 구분은 재질이 4종(유리·도자기·법랑·옹기)일 때만 필수. 목록은 백엔드 한 곳(steps.REQUIRED_COLUMNS)."""
+    from app.a1_history.rows.steps import REQUIRED_COLUMNS
+    from app.a3_judge.spec_class.family import FAMILIES
+    from app.core.schema.history import C_MATERIAL, C_SPEC
+
+    return {
+        "required": list(REQUIRED_COLUMNS),
+        "spec_column": C_SPEC,
+        "material_column": C_MATERIAL,
+        "spec_families": list(FAMILIES),
+    }
+
+
 @router.get("/spec-options")
 def spec_options(shipper_id: str = "") -> dict:
     """재질 구분 드롭다운 목록(12/07 LSY, JUJ 기업 설정 '실적별 재질 구분 고정'용).

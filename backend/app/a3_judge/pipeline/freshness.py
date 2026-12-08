@@ -11,6 +11,17 @@ from datetime import date
 
 from app.a4_settings.engine.service import get_rules
 from app.core.config import get_settings
+from app.core.schema.history import (
+    C_MAKER,
+    C_MATERIAL,
+    C_NAME_EN,
+    C_NAME_KO,
+    C_NOTE,
+    C_RECORD,
+    C_SPEC,
+    COLOR_COLUMN,
+    OUTER_COLOR_COLUMN,
+)
 from app.core.storage import work_db, work_db_more
 
 
@@ -26,6 +37,39 @@ def _code_stamp() -> list[tuple[str, int, int]]:
     )
 
 
+# 판단이 스스로 쓰는 칸(12/08 LSY): 이 칸의 프로그램 값·근거·표시는 지문에서 뺀다(담당자 확정 값만 넣음).
+# 넣으면 판단 → 저장 → 검역이력 채우기(fill)·시트 동기화가 값을 조금만 바꿔도 다음에 탭을 열 때마다
+# 처음부터 다시 판단해 A사처럼 행이 많으면 '전체 등록 사항'이 늦게 열렸다.
+_JUDGE_COLUMNS = {
+    C_MAKER,
+    C_MATERIAL,
+    C_SPEC,
+    C_RECORD,
+    C_NAME_KO,
+    C_NAME_EN,
+    C_NOTE,
+    COLOR_COLUMN,
+    OUTER_COLOR_COLUMN,
+}
+_ROW_SKIP = {"status", "updated_at", "declaration_id"}
+
+
+def _row_inputs(r) -> dict:
+    """행에서 판단 입력만(서류 값·담당자 값·모델·부분품 등). 판단 결과 칸은 담당자 확정 값만."""
+    d = r.model_dump(mode="json")
+    cells = {}
+    for col, c in (d.pop("cells", None) or {}).items():
+        if col in _JUDGE_COLUMNS:
+            if c.get("final_value") is not None:  # 빈 칸이 새로 생긴 것은 입력 변화가 아님
+                cells[col] = {"final_value": c.get("final_value")}
+        else:
+            cells[col] = {"ai_value": c.get("ai_value"), "final_value": c.get("final_value")}
+    for k in _ROW_SKIP:
+        d.pop(k, None)
+    d["cells"] = cells
+    return d
+
+
 def fingerprint(shipper_id: str) -> str:
     h = hashlib.sha256()
 
@@ -34,7 +78,7 @@ def fingerprint(shipper_id: str) -> str:
 
     add(date.today().isoformat())
     add(_code_stamp())  # 판단 코드가 바뀌면(git pull 등) 같은 자료라도 다시 판단(12/04)
-    add([r.model_dump(mode="json") for r in work_db.list_rows(shipper_id)])
+    add([_row_inputs(r) for r in work_db.list_rows(shipper_id)])
     add([(rec.model_dump(mode="json"), sid) for rec, sid in work_db_more.list_records(shipper_id)])
     add(work_db_more.list_products(shipper_id))
     add(get_rules(shipper_id).model_dump(mode="json"))

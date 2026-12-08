@@ -228,3 +228,34 @@ def test_partial_test_report_keeps_folder_materials() -> None:
     c = Candidate(cand_id="c", kind="시험성적서", filename="R3 시험성적서.json", receipt_no="R3",
                   materials=["무착색유리제(가열조리용)"])  # fmt: skip
     assert _merge_record(rec, c).materials == ["고무제", "무착색유리제(가열조리용)", "스테인레스"]
+
+
+def test_two_test_reports_merge_samples() -> None:
+    """12/08: 같은 접수번호에 시험성적서, 시험성적서(1)이 있으면 검체를 덮어쓰지 않고 합친다(같은 줄은 한 번)."""
+    from app.a2_registry.upload.models import Candidate, TestSample
+    from app.a2_registry.upload.service import _merge_record
+
+    def rep(name: str, *parts: tuple[str, str, str]) -> Candidate:
+        return Candidate(cand_id=name, kind="시험성적서", filename=name, receipt_no="R9", doc_id=name,
+                         sample_parts=[TestSample(material=m, part=p, color=col) for m, p, col in parts])  # fmt: skip
+
+    rec = _merge_record(None, rep("R9 시험성적서.json", ("도자기제", "본체", "흰색")))
+    rec = _merge_record(rec, rep("R9 시험성적서(1).json", ("도자기제", "본체", "흰색"), ("폴리프로필렌", "뚜껑", "검정")))
+    assert [(s.material, s.part) for s in rec.sample_parts] == [("도자기제", "본체"), ("폴리프로필렌", "뚜껑")]
+    assert len(rec.evidence) == 2
+
+
+def test_resave_same_report_replaces_its_samples() -> None:
+    """12/08: 같은 파일을 다시 저장하면 그 파일 검체만 새 값으로(다른 파일 검체는 그대로)."""
+    from app.a2_registry.upload.models import Candidate, TestSample
+    from app.a2_registry.upload.service import _merge_record
+
+    def rep(name: str, *parts: tuple[str, str, str]) -> Candidate:
+        return Candidate(cand_id=name, kind="시험성적서", filename=name, receipt_no="R8", doc_id=name,
+                         sample_parts=[TestSample(material=m, part=p, color=col) for m, p, col in parts])  # fmt: skip
+
+    by_file: dict = {}
+    rec = _merge_record(None, rep("a.json", ("도자기제", "본체", "흰색")), by_file=by_file)
+    rec = _merge_record(rec, rep("b.json", ("폴리프로필렌", "뚜껑", "검정")), by_file=by_file)
+    rec = _merge_record(rec, rep("a.json", ("도자기제", "본체", "미색")), by_file=by_file)
+    assert [(s.part, s.color) for s in rec.sample_parts] == [("본체", "미색"), ("뚜껑", "검정")]
