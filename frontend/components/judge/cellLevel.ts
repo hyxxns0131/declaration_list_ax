@@ -49,12 +49,7 @@ export function hasRed(row: HistoryRow, columns: string[], req: RequiredColumns 
   return columns.some((c) => cellLevel(row, c, req) === "red");
 }
 
-/** 노랑(참고) 칸은 칸을 칠하지 않고 글자만 노란 알약으로(12/08 LSY, 실적 관리 표와 같은 모양). 빨강은 칸 전체 */
-export const yellowPill = {
-  display: "inline-block",
-  padding: "1px 8px",
-  borderRadius: 999,
-  background: "#fff3c4",
-  color: "#7a5b00",
-  fontWeight: 700,
-} as const;
+/** 칸 색(12/08 LSY): 빨강 = 꼭 필요한 칸, 노랑 = 참고. 둘 다 칸 전체를 칠한다(알약은 글자가 잘려서 뺌).
+ * 노랑은 검역이력 재질 10색의 연노랑(#fff2cc)과 헷갈리지 않게 조금 더 진하게. */
+export const YELLOW_BG = "#ffeb99";
+export const YELLOW_INK = "#6b5200";

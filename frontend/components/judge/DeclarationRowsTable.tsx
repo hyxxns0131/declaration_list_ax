@@ -7,7 +7,7 @@ import { JUDGE_COLUMNS } from "@/components/judge/JudgeEvidence";
 import { ColorCell } from "@/components/judge/ColorCell";
 import { NoteCell } from "@/components/judge/NoteCell";
 import { useSheetGrid } from "@/components/judge/useSheetGrid";
-import { cellLevel, yellowPill } from "@/components/judge/cellLevel";
+import { YELLOW_BG, YELLOW_INK, cellLevel } from "@/components/judge/cellLevel";
 import type { RequiredColumns } from "@/lib/api/judge";
 import { primaryColumn } from "@/components/judge/groupDiff";
 import { shown } from "@/lib/format";
@@ -153,11 +153,13 @@ export function DeclarationRowsTable({
                         // 12/08: 빨강 = 꼭 필요한 칸(굵은 줄), 노랑 = 참고(점선) — 색만이 아니라 줄 모양·글자로도
                         ...(level === "red"
                           ? { background: colors.mismatchSoft }
-                          : {}),
+                          : level === "yellow"
+                            ? { background: YELLOW_BG, color: YELLOW_INK }
+                            : {}),
                       }}
                       title={level === "red" ? P.levelRed : level === "yellow" ? P.levelYellow : undefined}
                     >
-                      <span style={level === "yellow" ? yellowPill : undefined}>
+                      <span>
                       {column === MODEL_COLUMN && !onOpen ? (
                         <>
                           <span style={{ fontWeight: 700, whiteSpace: "nowrap" }}>{value}</span>

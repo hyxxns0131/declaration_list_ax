@@ -24,7 +24,7 @@ import { colors, font, space } from "@/components/ui/tokens";
 import { patchCell } from "@/lib/api/history";
 import type { HistorySheetOut } from "@/lib/api/judge";
 import { fmtCell, shown } from "@/lib/format";
-import { cellLevel, useRequiredColumns, yellowPill } from "@/components/judge/cellLevel";
+import { YELLOW_BG, YELLOW_INK, cellLevel, useRequiredColumns } from "@/components/judge/cellLevel";
 import type { RequiredColumns } from "@/lib/api/judge";
 import { JUDGE } from "@/lib/text/judge";
 import type { CellValue, Declaration, HistoryRow } from "@/lib/types/history";
@@ -154,10 +154,10 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
         const manual = field?.final_value != null;
         const level = c > 0 && !manual ? cellLevel(line.row, columns[c - 1], req) : null;
         const check = level !== null;
-        // 빨강 = 칸 전체 칠함, 노랑 = 칸은 그대로 + 글자만 노란 알약(12/08 LSY, 실적 관리 표와 같게)
+        // 빨강·노랑 모두 칸 전체 칠함(12/08 LSY: 알약은 글자가 잘려 칸 색으로)
         const red = level === "red";
-        const softBg = red ? colors.mismatchSoft : lock ? colors.bgSubtle : colors.bg;
-        const ink = red ? colors.mismatch : colors.text;
+        const softBg = red ? colors.mismatchSoft : YELLOW_BG;
+        const ink = red ? colors.mismatch : YELLOW_INK;
         const canEdit = editable(line.row, columns, c);
         const sel = c >= selFrom && c <= selTo;
         return (
@@ -186,8 +186,8 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
               cursor: canEdit ? "cell" : "default",
               // 문제 칸(12/04): 빨간 굵은 글자로만 표시(LSY: 색·표시 중 하나만). 빈 칸은 '확인 필요'
               color: check ? ink : c === 0 ? colors.muted : colors.text, // 고칠 수 없는 칸도 진하게(12/04)
-              fontWeight: red || (c === 0 && line.newGroup) ? 700 : 400,
-              background: red
+              fontWeight: check || (c === 0 && line.newGroup) ? 700 : 400,
+              background: check
                 ? softBg
                 : c < STICKY_LEFT.length
                   ? lock
@@ -237,7 +237,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                 </span>
               </span>
             ) : check ? (
-              <span style={red ? undefined : yellowPill}>{String(v ?? "").trim() ? v : F.checkEmpty}</span>
+              <span>{String(v ?? "").trim() ? v : F.checkEmpty}</span>
             ) : (
               v
             )}
