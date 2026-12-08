@@ -61,10 +61,10 @@ def test_creates_sheet_in_folder_with_rows(client, fake_google):  # noqa: F811
     assert out["title"].startswith("품목사항_A사_신고건")
     n_rows = len(next(d for d in decls if d["declaration_id"] == did)["row_ids"])
     assert out["rows"] == n_rows
-    # 12/08: 화주 폴더(A기업, 없으면 만듦) → 결과물 폴더를 찾고 없으면 만든 뒤 그 안에 시트
+    # 12/08: 화주 폴더(A사, 없으면 만듦) → 결과물 폴더를 찾고 없으면 만든 뒤 그 안에 시트
     posts = [(u, k) for m, u, k in fake_google if m == "POST" and "drive" in u]
     folder_made, result_made, sheet_made = (p[1]["json"] for p in posts[:3])
-    assert folder_made["name"] == "A기업" and folder_made["parents"] == ["FOLDER-TEST"]
+    assert folder_made["name"] == "A사" and folder_made["parents"] == ["FOLDER-TEST"]
     assert folder_made["mimeType"] == google_sheet.FOLDER_MIME
     assert result_made["name"] == google_sheet.RESULT_DIR and result_made["parents"] == ["SHEET1"]
     assert sheet_made["mimeType"] == google_sheet.SHEET_MIME and sheet_made["parents"] == ["SHEET1"]

@@ -139,8 +139,8 @@ def test_new_shipper_folder_by_alias(monkeypatch):
         "app.a4_settings.engine.service.get_rules",
         lambda sid: SimpleNamespace(display_name="C사" if sid == "S0001" else "A사(가전)"),
     )
-    assert s.shipper_folder_names("S0001") == ["S0001기업", "S0001", "C기업", "C", "C사"]
-    assert s.shipper_folder_names("A")[:2] == ["A기업", "A"]
+    assert s.shipper_folder_names("S0001") == ["C사", "S0001사", "S0001기업", "S0001", "C기업", "C"]
+    assert s.shipper_folder_names("A")[:3] == ["A사", "A기업", "A"]
     from app.a3_judge.item_sheet.google_sheet import folder_name
 
     assert folder_name("S0001") == "C" and folder_name("A") == "A"
