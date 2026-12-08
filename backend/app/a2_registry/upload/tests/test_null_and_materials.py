@@ -240,8 +240,16 @@ def test_two_test_reports_merge_samples() -> None:
                          sample_parts=[TestSample(material=m, part=p, color=col) for m, p, col in parts])  # fmt: skip
 
     rec = _merge_record(None, rep("R9 시험성적서.json", ("도자기제", "본체", "흰색")))
-    rec = _merge_record(rec, rep("R9 시험성적서(1).json", ("도자기제", "본체", "흰색"), ("폴리프로필렌", "뚜껑", "검정")))
-    assert [(s.material, s.part) for s in rec.sample_parts] == [("도자기제", "본체"), ("폴리프로필렌", "뚜껑")]
+    rec = _merge_record(
+        rec,
+        rep(
+            "R9 시험성적서(1).json", ("도자기제", "본체", "흰색"), ("폴리프로필렌", "뚜껑", "검정")
+        ),
+    )
+    assert [(s.material, s.part) for s in rec.sample_parts] == [
+        ("도자기제", "본체"),
+        ("폴리프로필렌", "뚜껑"),
+    ]
     assert len(rec.evidence) == 2
 
 
@@ -259,3 +267,15 @@ def test_resave_same_report_replaces_its_samples() -> None:
     rec = _merge_record(rec, rep("b.json", ("폴리프로필렌", "뚜껑", "검정")), by_file=by_file)
     rec = _merge_record(rec, rep("a.json", ("도자기제", "본체", "미색")), by_file=by_file)
     assert [(s.part, s.color) for s in rec.sample_parts] == [("본체", "미색"), ("뚜껑", "검정")]
+
+
+def test_same_sample_written_two_ways_not_duplicated():
+    """성적서 2개가 같은 검체를 'RED SPOON (2.5 미만)'과 부위 'SPOON (2.5 미만)'·색 'RED'로 적어도 1개로 둔다(12/08)."""
+    from app.a2_registry.upload.service import _add_sample
+    from app.core.schema.record import SamplePart
+
+    out = [SamplePart(material="도자기제", part="RED SPOON (2.5 미만)")]
+    _add_sample(out, SamplePart(material="도자기제", part="SPOON (2.5 미만)", color="RED"))
+    _add_sample(out, SamplePart(material="도자기제", part="SPOON (2.5 미만)", color="BLUE"))
+    assert len(out) == 2
+    assert out[0].color == "RED"  # 빈 색만 채움

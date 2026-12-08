@@ -225,17 +225,35 @@ def merge_parts(have: list[SamplePart], got: list[SamplePart]) -> bool:
         hit = next(
             (g for g in left if _same(p.material, g.material) and p.part and _same(p.part, g.part)),
             None,
-        ) or next((g for g in left if _same(p.material, g.material)), None)
+        )
+        # 재질만 같은 실적DB 줄은, 검체 부위가 비었거나 검체가 1개뿐일 때만 쓴다
+        # (부위가 다른 검체에 엉뚱한 색이 붙던 문제, HS 12/08 재수집 점검)
+        if hit is None and (not p.part or len(have) == 1):
+            hit = next((g for g in left if _same(p.material, g.material)), None)
         if hit is None and not p.material:
             hit = left[0] if left else None
         if hit is None:
             continue
         left.remove(hit)
         for f in ("material", "part", "color", "model", "spec"):
-            if not getattr(p, f) and getattr(hit, f):
-                setattr(p, f, getattr(hit, f))
+            val = _color_for(p, hit.color, len(have)) if f == "color" else getattr(hit, f)
+            if not getattr(p, f) and val:
+                setattr(p, f, val)
                 changed = True
     return changed
+
+
+def _color_for(p: SamplePart, color: str, count: int) -> str:
+    """실적DB 색상 칸 → 이 검체의 색. 쉼표로 여러 색이면 검체 부위 이름에 들어 있는 색 하나만
+    ('CARIBBEAN BLUE SPOON' ← 'CARIBBEAN BLUE, MERINGUE, …'). 못 고르면 검체가 1개일 때만 그대로 쓴다."""
+    items = [c.strip() for c in (color or "").split(",") if c.strip()]
+    if len(items) <= 1:
+        return color.strip() if count == 1 or not p.part or _same(color, p.part) else ""
+    part = p.part.upper()
+    hits = [c for c in items if re.sub(r"\s*(BOWL|SPOON|PLATE|CUP)$", "", c.upper()) in part]
+    if len(hits) == 1:
+        return re.sub(r"\s*(BOWL|SPOON|PLATE|CUP)$", "", hits[0], flags=re.IGNORECASE)
+    return color.strip() if count == 1 else ""
 
 
 def _empty_parts(parts: list[SamplePart]) -> bool:
