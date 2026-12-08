@@ -24,13 +24,14 @@ import { colors, font, space } from "@/components/ui/tokens";
 import { patchCell } from "@/lib/api/history";
 import type { HistorySheetOut } from "@/lib/api/judge";
 import { fmtCell, shown } from "@/lib/format";
+import { cellLevel, useRequiredColumns, yellowPill } from "@/components/judge/cellLevel";
+import type { RequiredColumns } from "@/lib/api/judge";
 import { JUDGE } from "@/lib/text/judge";
 import type { CellValue, Declaration, HistoryRow } from "@/lib/types/history";
 
 const F = JUDGE.finalEdit;
 const COMPUTED = new Set(["가격(USD)", "USD 환율", "CI 통화 환율"]);
 const NUM = new Set(["입수", "카톤 수", "순중량", "가격(수출국)"]);
-const CHECK = new Set(["need_check", "mismatch", "need_input"]);
 const MATERIAL_COL = "재질 (재질 코드명으로 작성, 가나다 순으로 기재)";
 
 const th = {
@@ -114,6 +115,7 @@ type RowProps = {
   picked: boolean; // 품목사항으로 넘길 행(체크)
   pickable: boolean; // 처음 고른 행과 같은 신고건일 때만(12/03 회의)
   onPick: (line: Line) => void;
+  req: RequiredColumns | null; // 칸 경고 2단계 기준(12/08 LSY)
 };
 
 function diffTdOf(line: Line, lock: boolean) {
@@ -124,13 +126,11 @@ function diffTdOf(line: Line, lock: boolean) {
   );
 }
 
-const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, picked, pickable, onPick }: RowProps) {
+const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, picked, pickable, onPick, req }: RowProps) {
   const lock = locked(line.row);
   // 확인할 칸 이름 — 가로로 넘기기 전에도 보이게 맨 앞(신고건 칸)에 ⚠ 표시(피드백 11월 '첫 열에 느낌표', 12/03)
-  const issues = columns.filter((col) => {
-    const f = line.row.cells[col];
-    return !!f && CHECK.has(f.flag) && f.final_value == null;
-  });
+  // 12/08 LSY: ⚠는 빨강(꼭 필요한 칸이 비었거나 서류끼리 다름) 칸만
+  const issues = columns.filter((col) => cellLevel(line.row, col, req) === "red");
   const warn = issues.length > 0 && (
     <span title={F.rowIssues(issues)} aria-label={F.rowIssues(issues)} style={{ color: colors.mismatch, fontWeight: 700 }}>
       ⚠
@@ -152,7 +152,12 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
       {line.vals.map((v, c) => {
         const field = c > 0 ? line.row.cells[columns[c - 1]] : undefined;
         const manual = field?.final_value != null;
-        const check = !!field && CHECK.has(field.flag) && !manual;
+        const level = c > 0 && !manual ? cellLevel(line.row, columns[c - 1], req) : null;
+        const check = level !== null;
+        // 빨강 = 칸 전체 칠함, 노랑 = 칸은 그대로 + 글자만 노란 알약(12/08 LSY, 실적 관리 표와 같게)
+        const red = level === "red";
+        const softBg = red ? colors.mismatchSoft : lock ? colors.bgSubtle : colors.bg;
+        const ink = red ? colors.mismatch : colors.text;
         const canEdit = editable(line.row, columns, c);
         const sel = c >= selFrom && c <= selTo;
         return (
@@ -168,7 +173,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
             }}
             onDoubleClick={() => onStart(r, c)}
             // 검역이력은 엑셀처럼 한 줄(12/04 LSY). 마우스를 올리면 전체 — 비고는 ⚠️마다 줄을 나눠 보임
-            title={c === 0 ? undefined : [columns[c - 1] === NOTE_COL ? String(v ?? "").replace(/\s*(?=⚠)/g, "\n").trim() : v, manual ? F.manual : "", check && field?.memo ? field.memo : ""].filter(Boolean).join(" · ")}
+            title={c === 0 ? undefined : [columns[c - 1] === NOTE_COL ? String(v ?? "").replace(/\s*(?=⚠)/g, "\n").trim() : v, manual ? F.manual : "", check ? (level === "red" ? F.levelRed : F.levelYellow) : "", check && field?.memo ? field.memo : ""].filter(Boolean).join(" · ")}
             style={{
               ...tdBase,
               // 신고건 경계 굵은 선: tr 대신 칸에 그림(선이 칸과 같이 움직이게, 12/05 LSY)
@@ -177,13 +182,13 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
               ...(c === 0
                 ? { width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W }
                 : { width: `var(--w${c}, auto)`, maxWidth: `var(--w${c}, 260px)` }),
-              ...stickyCol(c, check ? colors.needCheckSoft : lock ? colors.bgSubtle : colors.bg),
+              ...stickyCol(c, check ? softBg : lock ? colors.bgSubtle : colors.bg),
               cursor: canEdit ? "cell" : "default",
               // 문제 칸(12/04): 빨간 굵은 글자로만 표시(LSY: 색·표시 중 하나만). 빈 칸은 '확인 필요'
-              color: check ? colors.mismatch : c === 0 ? colors.muted : colors.text, // 고칠 수 없는 칸도 진하게(12/04)
-              fontWeight: check || (c === 0 && line.newGroup) ? 700 : 400,
-              background: check
-                ? colors.needCheckSoft
+              color: check ? ink : c === 0 ? colors.muted : colors.text, // 고칠 수 없는 칸도 진하게(12/04)
+              fontWeight: red || (c === 0 && line.newGroup) ? 700 : 400,
+              background: red
+                ? softBg
                 : c < STICKY_LEFT.length
                   ? lock
                     ? colors.bgSubtle
@@ -232,7 +237,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                 </span>
               </span>
             ) : check ? (
-              <span>{String(v ?? "").trim() ? v : F.checkEmpty}</span>
+              <span style={red ? undefined : yellowPill}>{String(v ?? "").trim() ? v : F.checkEmpty}</span>
             ) : (
               v
             )}
@@ -255,6 +260,7 @@ export function FinalEditTable({
   columns: string[];
 }) {
   const [data, setData] = useState<HistoryRow[]>(rows);
+  const req = useRequiredColumns();
   // 기본은 승인 안 된 행 전체(최종 확인은 전부 봐야 해서 '확인할 것만'은 끔)
   const [filter, setFilter] = useState<RowFilterState>(emptyFilter("active"));
   const [cur, setCur] = useState<Pos | null>(null);
@@ -774,6 +780,7 @@ export function FinalEditTable({
                   line={l}
                   r={r}
                   columns={columns}
+                  req={req}
                   selFrom={inSel && range ? range.c1 : -1}
                   selTo={inSel && range ? range.c2 : -2}
                   curC={cur?.r === r ? cur.c : -1}

@@ -14,6 +14,9 @@ export const JUDGE = {
       color: "색상", model: "제품(모델)", material: "재질", record: "실적접수번호", maker: "제조사" },
     rowMissing: "행 정보를 불러오지 못했습니다",
     deleteRow: "행 지우기",
+    levelRed: "필수 — 꼭 있어야 하는 칸이 비었거나 서류끼리 다름",
+    levelYellow: "참고 — 확인하면 좋은 칸(꼭 필요하지는 않거나 값은 있음)",
+    levelYellowEmpty: "확인 필요",
     noModel: "(모델 없음)",
     deleteConfirm: (name: string) =>
       `이 행을 지울까요?\n${name}\n(승인된 행은 지울 수 없습니다. 같은 서류를 다시 가져오면 다시 생길 수 있습니다)`,
@@ -173,6 +176,8 @@ export const JUDGE = {
   },
 
   finalEdit: {
+    levelRed: "필수 — 꼭 있어야 하는 칸이 비었거나 서류끼리 다름",
+    levelYellow: "참고 — 확인하면 좋은 칸(꼭 필요하지는 않거나 값은 있음)",
     diffTitle: "같은 신고건 안 차이",
     diffHead: (col: string) => `구분(${col})`,
     diffCol: "구분",
