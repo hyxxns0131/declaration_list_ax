@@ -14,6 +14,11 @@ class SamplePart(BaseModel):
     material: str = ""
     part: str = ""
     color: str = ""
+    # 이 검체가 나온 모델(정밀검사 모델). 검역 이력 실적DB '제품명'에서 채움, 모르면 빈 칸(HS 요청 12/08)
+    model: str = ""
+    # 실적DB '규격 구분'(담당자 기록). 실적 관리 표의 묶음 표시용 — 성적서 깊이 글자가 있으면 그것이 먼저.
+    # 판단(a3_judge)은 이 값을 쓰지 않는다(성적서 아님, HS 12/08)
+    spec: str = ""
 
 
 class RecordUse(BaseModel):

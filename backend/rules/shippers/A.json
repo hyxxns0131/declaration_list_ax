@@ -10,6 +10,7 @@
   "spare_same_as_model": true,
   "color_check": false,
   "spec_option_exclude": ["깊이 2.5cm 이상"],
+  "color_skip_on_top": true,
   "prefer_past_factory_code": true,
   "exceptions": [
     {

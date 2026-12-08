@@ -5,6 +5,7 @@ GET /registry/records, GET·PATCH /registry/records/{record_no}, POST /registry/
 GET /registry/records/table · /records/xlsx, POST /registry/records/cells · /records/sheet-sync · /records/fill-blanks (실적 관리 엑셀처럼, 12/07)
 GET /registry/alerts, GET /registry/alerts/preview, POST /registry/alerts/send
 GET /registry/factories, PATCH /registry/factories/{code} (A2-5, factory_codes/router.py)
+GET /registry/law-watch(/{seq}/summary), POST /registry/law-watch/{seq}/confirm (공전 개정 알림, HS 요청 12/08)
 """
 
 from datetime import date
@@ -19,6 +20,7 @@ from app.a1_history.fill import service as fill_service
 from app.a1_history.rows import service as rows_service
 from app.a2_registry.alerts import service as alerts
 from app.a2_registry.factory_codes.router import router as factory_codes_router
+from app.a2_registry.law_watch import service as law_watch
 from app.a2_registry.records import service as records
 from app.a2_registry.records_sheet import fill as records_fill
 from app.a2_registry.records_sheet import service as records_sheet
@@ -42,6 +44,27 @@ class CommitIn(BaseModel):
 
 class RecordPatch(BaseModel):
     changes: dict
+
+
+class LawConfirmIn(BaseModel):
+    on: bool = True
+
+
+@router.get("/law-watch")
+def law_watch_status(refresh: bool = False) -> dict:
+    """기구 및 용기·포장 공전 개정 목록·확인 안 한 알림(법제처 API, 6시간마다 또는 refresh)."""
+    return law_watch.status(refresh)
+
+
+@router.get("/law-watch/{seq}/summary")
+def law_watch_summary(seq: str) -> dict:
+    """[?] 요약: 대상 재질·우리 재질·바뀐 기준·주요 내용(공전 API + 법제처, AI 없음)."""
+    return law_watch.summary_for(seq)
+
+
+@router.post("/law-watch/{seq}/confirm")
+def law_watch_confirm(seq: str, body: LawConfirmIn) -> dict:
+    return law_watch.confirm(seq, body.on)
 
 
 @router.post("/upload")
@@ -171,6 +194,8 @@ class CellIn(BaseModel):
     record_no: str
     column: str
     value: str = ""
+    sample: int | None = None  # 모델 × 검체 행: 검체 번호(-1 = 검체 없음), HS 12/08
+    model: str | None = None  # 모델 × 검체 행의 모델
 
 
 class CellsIn(BaseModel):
@@ -207,7 +232,7 @@ def records_cells(body: CellsIn) -> dict:
             raise AppError("not_found", f"이 화주의 실적 {no}이(가) 없습니다.", 404)
         work, changes = got[0], {}
         for c in cells:
-            ch = records_sheet.to_change(c.column, c.value, work)
+            ch = records_sheet.to_change(c.column, c.value, work, c.sample, c.model)
             work = work.model_copy(update=ch)
             changes.update(ch)
         records.update_record(no, changes)
@@ -221,7 +246,9 @@ def records_fill_blanks(shipper_id: str, request: Request) -> dict:
     """빈 검체 재질·부품·색상·신청일만 채운다(검역 이력 공유본 실적DB·화주 탭 → 검역이력 행 → 유니패스).
     있는 값은 덮지 않는다(HS 12/07)."""
     sess = getattr(request.state, "session", None) or {}
-    return records_fill.fill_blanks(shipper_id, user_token=sess.get("remote_token"))
+    return records_fill.fill_blanks(
+        shipper_id, user_token=sess.get("remote_token"), known_materials=load_known_names()
+    )
 
 
 @router.post("/records/sheet-sync")

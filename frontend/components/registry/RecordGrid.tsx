@@ -18,6 +18,7 @@ type Pos = { r: number; c: number };
 type Edit = Pos & { text: string };
 
 /** 엑셀 복사 형식: 탭·줄바꿈·따옴표가 있으면 따옴표로 감싼다 */
+const MISSING_FILL = "#ff1744"; // 형광 빨강: 진짜 빠진 자료 칸 전체(HS 요청 12/08)
 const tsvCell = (v: string) => (/[\t\n"]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 export const toTsv = (rows: string[][]) => rows.map((r) => r.map(tsvCell).join("\t")).join("\n");
 
@@ -178,8 +179,16 @@ export function RecordGrid({
         continue;
       }
       if (row.values[c] === value) continue;
-      cells.push({ record_no: row.record_no, column: cols[c], value });
-      before.push({ record_no: row.record_no, column: cols[c], value: row.values[c] });
+      // 모델 × 검체 줄: 그 검체·모델만 고친다(HS 12/08). 제품명을 되돌릴 때는 바뀐 이름을 찾아 원래 이름으로
+      const at = { sample: row.sample, model: row.model };
+      cells.push({ record_no: row.record_no, column: cols[c], value, ...at });
+      before.push({
+        record_no: row.record_no,
+        column: cols[c],
+        value: row.values[c],
+        ...at,
+        ...(cols[c] === "제품명" && row.model !== undefined ? { model: value } : {}),
+      });
     }
     if (skipped.size) onReadonly([...skipped]);
     if (!cells.length) return;
@@ -281,6 +290,8 @@ export function RecordGrid({
     const isFocus = focus.r === r && focus.c === c;
     const expired = row.status === "만료";
     const soon = row.status === "만료 임박" && cols[c] === "만료일";
+    // 진짜 빠진 자료: 칸 전체를 형광 빨강으로 채운다(HS 요청 12/08). 노란 '확인 필요'는 그대로 알약
+    const missing = !row.values[c] && !!row.need?.includes(c) && !row.soft?.includes(c);
     return {
       border: "1px solid #b7b7b7",
       outline: isFocus ? `2px solid ${colors.primary}` : undefined,
@@ -290,9 +301,9 @@ export function RecordGrid({
       whiteSpace: "nowrap" as const,
       overflow: "hidden",
       textOverflow: "ellipsis",
-      background: sel ? colors.primarySoft : soon ? "#f6b26b" : expired ? "#efefef" : canEdit(c) ? colors.bg : colors.bgSubtle,
-      color: expired ? colors.expired : colors.text,
-      fontWeight: soon ? 700 : undefined,
+      background: missing ? MISSING_FILL : sel ? colors.primarySoft : soon ? "#f6b26b" : expired ? "#efefef" : canEdit(c) ? colors.bg : colors.bgSubtle,
+      color: missing ? "#fff" : expired ? colors.expired : colors.text,
+      fontWeight: missing || soon ? 700 : undefined,
       textDecoration: expired ? "line-through" : undefined,
       cursor: canEdit(c) ? "text" : "cell",
       userSelect: "none" as const,
@@ -461,7 +472,20 @@ export function RecordGrid({
                       }}
                       style={cellStyle(r, c, row)}
                     >
-                      {v || (row.need?.includes(c) ? <span style={{ color: colors.mismatch, fontWeight: 600 }}>{S.needCheck}</span> : null)}
+                      {v ||
+                        (row.need?.includes(c) ? (
+                          // 노랑 = 비어도 실적 쓰는 데 문제없음(검체 1개의 부품·색상), 빨강 = 진짜 빠진 자료(HS 요청 12/08)
+                          row.soft?.includes(c) ? (
+                            <span
+                              title={S.softHint}
+                              style={{ color: colors.needInputText, background: colors.needInput, fontWeight: 600, padding: "1px 6px", borderRadius: 4 }}
+                            >
+                              {S.needCheck}
+                            </span>
+                          ) : (
+                            <span title={S.needHint}>{S.needCheck}</span>
+                          )
+                        ) : null)}
                     </td>
                   );
                 })}

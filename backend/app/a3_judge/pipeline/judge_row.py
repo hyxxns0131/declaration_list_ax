@@ -935,6 +935,32 @@ def _spec_from_past(row: HistoryRow, past: HistoryRow | None) -> None:
     row.set_note(TAG_SPEC, None)
 
 
+def _spec_report_first(row: HistoryRow, ctx: JudgeContext, past: HistoryRow | None) -> None:
+    """재질 구분 순서(HS 요청 12/08): 다른 칸은 같은 모델 이력이 먼저지만, 재질 구분만은 성적서(검체 부위·납·카드뮴
+    기준)·파일 이름이 먼저고 그것으로 못 정할 때 같은 모델 이력을 쓴다. 담당자 값(final_value)은 건드리지 않는다.
+    지난 판단에서 넣은 프로그램 값은 비우고 이 순서로 다시 고른다(이력 값이 남아 성적서가 늘 밀리던 문제)."""
+    cell = row.cells.get(C_SPEC)
+    if cell and cell.final_value is not None:
+        _spec(row, ctx)
+        return
+    if cell:
+        cell.ai_value, cell.evidence, cell.memo, cell.flag = None, [], "", "ok"
+    _spec(row, ctx)  # ① 성적서·파일 이름
+    cell = row.cells.get(C_SPEC)
+    if cell and any(e.source == "TEST_REPORT" for e in cell.evidence):
+        return
+    keep = cell.model_copy(deep=True) if cell else None
+    if cell:
+        cell.ai_value, cell.evidence, cell.memo, cell.flag = None, [], "", "ok"
+    _spec_from_past(row, past)  # ② 같은 모델 이력(재질이 같을 때)
+    cell = row.cells.get(C_SPEC)
+    if cell and any(e.source == "HISTORY" for e in cell.evidence):
+        _spec(row, ctx)  # 이력 값에 모자란 입력(깊이·용량) 확인
+        return
+    if keep is not None:  # 이력도 없으면 ①의 결과(입력 필요 등)를 그대로
+        row.cells[C_SPEC] = keep
+
+
 def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
     """재질 구분(RULES 11-5). 칸이 비면 자동 값 또는 '칸 입력 필요', 담당자가 적었으면 바꾸지 않고 모자란 입력만 비고에."""
     mats = material_list(row.text(C_MATERIAL))
@@ -1715,8 +1741,7 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
         m.flag, m.memo = "need_check", "모델 코드 없음: 영문명으로 찾은 이력 — 확인 필요"
     row.set_ai(C_MATERIAL, m.value, m.evidence, flag=m.flag, memo=m.memo)
 
-    _spec_from_past(row, past)  # ① 같은 모델 이력(재질이 같을 때)
-    _spec(row, ctx)
+    _spec_report_first(row, ctx, past)  # 재질 구분만 성적서 → 같은 모델 이력 순서(HS 요청 12/08)
     maker_detail = _maker(row, past, ctx, product)
     record_detail = _record(row, past, ctx, maker_detail.get("address", ""))
     _color_from_report(row, ctx)  # 실적을 고른 뒤: 색상 칸이 비면 성적서 검체 색(B사)

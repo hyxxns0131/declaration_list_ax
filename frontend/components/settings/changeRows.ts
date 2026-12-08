@@ -1,7 +1,7 @@
 // 저장 확인 팝업의 '변경 항목 / 이전 / 변경 후' 줄 만들기(회의 결정 12/05). 담당: JUJ
 // 코드 키 대신 catalog의 설정 이름·선택지 문구를 쓴다. 표시 묶음(combos, 예: 실적 구분 기준)은 묶음 이름 한 줄로 보인다.
 // 값을 바꾸지 않는 순수 함수 — 저장은 팝업에서 [확인하고 적용]을 눌렀을 때만 한다.
-import { comboIndex, type CatalogWithCombos } from "@/components/settings/RuleGroups";
+import { colorOnTop, comboIndex, combosFor } from "@/components/settings/RuleGroups";
 import { SETTINGS } from "@/lib/text/settings";
 import type { Catalog, RuleDef, RuleValue, ShipperException, ShipperValues, SpecOverride } from "@/lib/types/settings";
 
@@ -71,7 +71,7 @@ function showExceptions(v: RuleValue | undefined, rules: RuleDef[]): string {
 /** 저장된 값(before)과 지금 입력(after)의 차이. 바뀐 것이 없으면 빈 목록 */
 export function changeRows(catalog: Catalog, before: ShipperValues, after: ShipperValues): ChangeRow[] {
   const rules = catalog.groups.flatMap((g) => g.rules);
-  const combos = (catalog as CatalogWithCombos).combos ?? [];
+  const combos = combosFor(catalog, after); // A사(color_skip_on_top)는 색상 없는 묶음
   const done = new Set<string>();
   const out: ChangeRow[] = [];
 
@@ -94,6 +94,12 @@ export function changeRows(catalog: Catalog, before: ShipperValues, after: Shipp
     }
     for (const r of g.rules) {
       if (done.has(r.key) || r.fixed || same(before[r.key], after[r.key])) continue;
+      if (r.key === "color_check" && colorOnTop(after)) {
+        // 화면 맨 위 '시험성적서 색상 비교를 하지 않음' 체크박스와 같은 말로(체크 = color_check 끔, 12/08)
+        const show = (v: RuleValue | undefined) => (v === false ? SETTINGS.colorSkip.checked : SETTINGS.colorSkip.unchecked);
+        out.push({ key: r.key, label: SETTINGS.colorSkip.label, before: show(before[r.key]), after: show(after[r.key]) });
+        continue;
+      }
       out.push({ key: r.key, label: r.label, before: showValue(r, before[r.key]), after: showValue(r, after[r.key]) });
     }
   }
@@ -101,7 +107,7 @@ export function changeRows(catalog: Catalog, before: ShipperValues, after: Shipp
     // 화주별 특이사항(메모): 규칙이 아니라 버전 기록에는 들어가지 않지만 무엇을 저장하는지 팝업에 보인다
     out.push({
       key: "shipper_notes",
-      label: SETTINGS.notes.title,
+      label: colorOnTop(after) ? `${SETTINGS.notes.cardTitle} ${SETTINGS.notes.memoTitle}` : SETTINGS.notes.title,
       before: SETTINGS.notes.summary(before.shipper_notes),
       after: SETTINGS.notes.summary(after.shipper_notes),
     });

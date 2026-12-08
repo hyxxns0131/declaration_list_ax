@@ -25,6 +25,7 @@ from app.a4_settings.engine.service import (
     RULES_DIR,
     base_layer,
     get_rules,
+    merge_rules,
     normalize_record_spec_match,
     preview_rules,
 )
@@ -120,7 +121,14 @@ def get_shipper(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
     diff = sorted(
         k for k in rule_index(catalog(rules_dir)) if k in merged and merged.get(k) != base.get(k)
     )
-    return {"settings": merged, "differs_from_default": diff, "default": base}
+    # 이 화주의 저장소 기본(default.json + 저장소 화주 파일, 화면 저장 값 제외) — 화면 '기본 순서로 돌아가기' 등(12/08)
+    shipper_default = merge_rules(base, base_layer(shipper_id, rules_dir), shipper_id)
+    return {
+        "settings": merged,
+        "differs_from_default": diff,
+        "default": base,
+        "shipper_default": shipper_default.model_dump(),
+    }
 
 
 # 화주별 특이사항(서술형 메모, 12/07): 규칙이 아니라 메모. catalog meta_keys에 있고 규칙 버전에서 뺀다(versions EXCLUDED_KEYS)
@@ -227,6 +235,10 @@ def validate(data: dict, rules_dir: Path = RULES_DIR) -> ShipperSettings:
     excl = data.get(SPEC_EXCLUDE_KEY, [])
     if not isinstance(excl, list) or not all(isinstance(w, str) for w in excl):
         raise AppError("invalid_input", "재질 구분 선택지 제외 목록은 글자 목록이어야 합니다.")
+    if not isinstance(data.get("color_skip_on_top", False), bool):
+        raise AppError(
+            "invalid_input", "화면 배치 스위치(color_skip_on_top)는 켬/끔 값이어야 합니다."
+        )
     notes = data.get(NOTES_KEY)
     if NOTES_KEY in data and (not isinstance(notes, str) or len(notes) > NOTES_MAX):
         raise AppError("invalid_input", f"화주별 특이사항: {NOTES_MAX}자 이내 글자로 적어 주세요.")

@@ -157,7 +157,16 @@ export const undoModelRecord = (shipperId: string, model: string, recordNo: stri
 
 // 실적 관리(엑셀처럼, HS 요청 12/07): 표·칸 저장·xlsx·구글 시트 반영. 칸 순서는 백엔드 records_sheet.COLUMNS 한 곳
 /** need = 비어 있어 회색 '확인 필요'로 보일 칸 번호(근거를 못 찾은 칸) */
-export type RecordTableRow = { record_no: string; status: string; values: string[]; need?: number[] };
+/** 한 줄 = 모델 × 검체(부품) (HS 요청 12/08). sample = 검체 번호(-1 = 검체 없음), model = 그 줄의 모델 */
+export type RecordTableRow = {
+  record_no: string;
+  status: string;
+  values: string[];
+  need?: number[];
+  soft?: number[];
+  sample?: number;
+  model?: string;
+};
 /** 줄 모양(12/07, 회사 실적관리 시트와 같게): 업소 → ■ 재질 띠 → 머리글 → 실적(최신이 위) → 빈 줄 */
 export type RecordLine =
   | { kind: "factory"; text: string }
@@ -174,7 +183,7 @@ export type RecordTableOut = {
 };
 export const getRecordTable = (shipperId: string) =>
   api<RecordTableOut>(`/registry/records/table${qs({ shipper_id: shipperId })}`);
-export type RecordCell = { record_no: string; column: string; value: string };
+export type RecordCell = { record_no: string; column: string; value: string; sample?: number; model?: string };
 export const saveRecordCells = (shipperId: string, cells: RecordCell[]) =>
   api<{ saved: number }>("/registry/records/cells", {
     method: "POST",
@@ -190,3 +199,35 @@ export const fillRecordBlanks = (shipperId: string) =>
   api<RecordFillOut>(`/registry/records/fill-blanks${qs({ shipper_id: shipperId })}`, { method: "POST" });
 export const syncRecordSheet = (shipperId: string) =>
   api<RecordSheetOut>(`/registry/records/sheet-sync${qs({ shipper_id: shipperId })}`, { method: "POST" });
+
+/** 기구 및 용기·포장 공전 개정 알림(법제처, HS 요청 12/08) */
+export type LawRevision = {
+  seq: string;
+  name: string;
+  no: string;
+  kind: string;
+  issued: string;
+  effective: string;
+  url: string;
+  found_at: string;
+  confirmed_at: string;
+  baseline?: boolean;
+};
+export type LawWatchOut = { law: string; unconfirmed: LawRevision[]; recent: LawRevision[]; checked_at: string; error: string };
+export const getLawWatch = (refresh = false) => api<LawWatchOut>(`/registry/law-watch${qs({ refresh: refresh || undefined })}`);
+export const confirmLawRevision = (seq: string, on: boolean) =>
+  api<LawWatchOut>(`/registry/law-watch/${encodeURIComponent(seq)}/confirm`, {
+    method: "POST",
+    body: JSON.stringify({ on }),
+  });
+/** 알림 줄 [?] 요약: 대상 재질·우리 재질·기준·주요 내용(공전 API + 법제처, HS 요청 12/08) */
+export type LawSummary = {
+  related: boolean;
+  head: string;
+  target: string;
+  ours: string;
+  items: { category: string; lines: string[] }[];
+  main: string;
+  source: string;
+};
+export const getLawSummary = (seq: string) => api<LawSummary>(`/registry/law-watch/${encodeURIComponent(seq)}/summary`);

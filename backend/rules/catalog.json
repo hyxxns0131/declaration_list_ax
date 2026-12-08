@@ -68,9 +68,9 @@
         {"key": "color_check", "type": "bool", "label": "시험성적서 색상과 현품 색상 비교",
          "description": "색이 다르면 그 실적을 쓰지 않고 추가 정밀검사로 안내합니다."},
         {"key": "material_source_order", "type": "order", "label": "재질 판단 근거 순서", "proposal": true, "advanced": true,
-         "description": "재질을 정할 때 근거를 보는 순서입니다. 사진은 단독으로 재질을 정하지 않습니다.",
+         "description": "재질을 정할 때 근거를 보는 순서입니다. 손잡이를 잡고 위아래로 끌거나, 손잡이에서 ↑·↓ 키로 순서를 바꿉니다. 사진은 단독으로 재질을 정하지 않습니다.",
          "options": [
-           {"value": "HISTORY", "label": "이력"}, {"value": "IMPORT_DECL", "label": "이전 수입신고서"},
+           {"value": "HISTORY", "label": "기존 검역이력"}, {"value": "IMPORT_DECL", "label": "이전 수입신고서"},
            {"value": "TEST_REPORT", "label": "시험성적서"}, {"value": "PHOTO", "label": "현품사진·라벨"}
          ]}
       ]
@@ -110,7 +110,8 @@
   ],
   "_notes_comment": "shipper_notes = 화주별 특이사항(서술형 메모, 12/07). 규칙이 아니라 메모라 실적·판단 로직은 읽지 않고, 규칙 버전·규칙 기간에도 넣지 않는다(versions EXCLUDED_KEYS). 화면 맨 위에 보인다. 실제 화주명은 쓰지 않는다(AGENTS 0-3).",
   "_spec_exclude_comment": "spec_option_exclude = 이 화주의 '실적별 재질 구분 고정' 선택지에서 뺄 재질 구분(선택지 value에 이 글자가 들면 뺌, 빈칸 무시). 화주 설정 파일 전용·화면 편집 없음. 선택지에서만 빼고 이미 저장된 값·과거 기록은 그대로 둔다(12/07).",
-  "meta_keys": ["shipper_id", "display_name", "mask_names", "exceptions", "shipper_notes", "spec_option_exclude"],
+  "_color_skip_comment": "color_skip_on_top = 화면 배치 스위치(화주 설정 파일 전용, 화면 편집 없음, 규칙 버전에 안 들어감). true면 맨 위를 '화주 특이사항' 카드(① 화주 특징 메모 + ② '시험성적서 색상 비교를 하지 않음' 체크박스 = color_check 뒤집기)로 그리고, 실적 구분 기준 묶음에서 색상을 빼 같은 값을 두 곳에서 바꾸지 않게 한다. 기본 false(기존 메모 칸·4개 선택지 그대로, 새 화주). A사·B사 true(12/08).",
+  "meta_keys": ["shipper_id", "display_name", "mask_names", "exceptions", "shipper_notes", "spec_option_exclude", "color_skip_on_top"],
   "_combos_comment": "화면 표시 전용 묶음(DESIGN 7장 '실적 구분 기준'). 새 설정 키가 아니며 저장 값은 keys의 기존 규칙 그대로. 키 정의·검사는 groups에 있는 그대로 쓴다. '규격'의 업무 뜻은 PM 확인 전 — 지금은 same_record_same_spec 그대로만 뜻한다(docs/notes/JUJ/record-basis-pm-questions.md)",
   "combos": [
     {"id": "record_basis", "label": "실적 구분 기준", "group": "intake",

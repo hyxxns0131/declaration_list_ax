@@ -7,6 +7,7 @@ import { DriveFolderAuto } from "@/components/settings/DriveFolderAuto";
 import { FolderSearchCheck } from "@/components/settings/FolderSearchCheck";
 import { PhotoSettings } from "@/components/settings/PhotoSettings";
 import { ShipperNotes } from "@/components/settings/ShipperNotes";
+import { SourceOrderList } from "@/components/settings/SourceOrderList";
 import { SpecOverridesTable } from "@/components/settings/SpecOverridesTable";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -14,8 +15,6 @@ import { Modal } from "@/components/ui/Modal";
 import { colors, font, radius, space } from "@/components/ui/tokens";
 import { SETTINGS } from "@/lib/text/settings";
 import type { Catalog, RuleDef, RuleValue, ShipperException, ShipperValues, SpecOverride } from "@/lib/types/settings";
-
-const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨"];
 
 /** catalog.combos: 기존 bool 규칙 여러 개를 한 칸(드롭다운)으로 묶어 보여 주는 표시 전용 묶음(새 설정 키 아님).
  *  예: 실적 구분 기준 = same_record_same_spec + color_check (DESIGN 7장, 12/04). 저장 값은 각 규칙 키 그대로. */
@@ -40,6 +39,33 @@ type UnsetRule = RuleDef & { allow_unset?: boolean; unset_label?: string };
 const isUnset = (rule: RuleDef, v: RuleValue | undefined) =>
   Boolean((rule as UnsetRule).allow_unset) && (v === null || v === undefined);
 const unsetLabel = (rule: RuleDef) => (rule as UnsetRule).unset_label ?? SETTINGS.unsetFallback;
+
+/** 화면 배치 스위치(화주 설정 파일 color_skip_on_top, A사 12/08): 맨 위 '화주 특이사항' 카드에 ② 색상 비교를 둔다 */
+export const colorOnTop = (values: ShipperValues) => values.color_skip_on_top === true;
+
+/** 이 화주에게 보일 묶음. color_skip_on_top이면 color_check를 묶음에서 빼고(색상 끔 선택지만, 색상 부분 없이) —
+ *  맨 위 체크박스 하나로만 바꾸게(같은 값 두 곳 입력 방지). 아니면 catalog 그대로(B사·새 화주: 4개 선택지). */
+export function combosFor(catalog: Catalog, values: ShipperValues): RuleCombo[] {
+  const combos = (catalog as CatalogWithCombos).combos ?? [];
+  if (!colorOnTop(values)) return combos;
+  return combos
+    .map((c) =>
+      !c.keys.includes("color_check")
+        ? c
+        : {
+            ...c,
+            keys: c.keys.filter((k) => k !== "color_check"),
+            description: `${c.description} ${SETTINGS.colorSkip.comboNote}`,
+            options: c.options
+              .filter((o) => o.values.color_check === false)
+              .map((o) => ({
+                label: o.label,
+                values: Object.fromEntries(Object.entries(o.values).filter(([k]) => k !== "color_check")),
+              })),
+          },
+    )
+    .filter((c) => c.keys.length > 0);
+}
 
 /** 지금 값에 맞는 선택지 번호. 값이 켬/끔이 아니거나 맞는 선택지가 없으면 -1 */
 export function comboIndex(combo: RuleCombo, values: ShipperValues): number {
@@ -104,10 +130,13 @@ function RuleInput({
   rule,
   value,
   onChange,
+  shipperDefault,
 }: {
   rule: RuleDef;
   value: RuleValue;
   onChange: (v: RuleValue) => void;
+  /** 선택 화주의 저장소 기본값(이 규칙 키). 근거 순서 '기본 순서로 돌아가기'에 쓴다 */
+  shipperDefault?: RuleValue;
 }) {
   if (rule.type === "bool") {
     return (
@@ -174,58 +203,15 @@ function RuleInput({
     );
   }
   if (rule.type === "order") {
-    // 누른 순서대로 ①②③: 안 고른 자료를 누르면 맨 뒤에 붙고, 고른 자료를 다시 누르면 빠지며 번호가 다시 매겨진다.
-    // 자료 이름·목록은 catalog options 그대로. 값은 고른 순서의 목록이며 규칙 [저장]으로 저장된다.
-    const options = rule.options ?? [];
-    const known = new Set(options.map((o) => String(o.value)));
-    const list = (Array.isArray(value) ? (value as string[]) : []).filter((v) => known.has(v));
-    const toggle = (v: string) => onChange(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+    // 세로 목록 + 손잡이로 끌어 순서 바꾸기(12/08). 자료 이름·목록은 catalog options 그대로, 값은 판단에 그대로 가는 순서 목록.
     return (
-      <div style={{ display: "flex", flexDirection: "column", gap: space.sm, width: "100%", maxWidth: 560 }}>
-        <div role="group" aria-label={rule.label} style={{ display: "flex", flexWrap: "wrap", gap: space.sm }}>
-          {options.map((o) => {
-            const v = String(o.value);
-            const n = list.indexOf(v) + 1 || null;
-            return (
-              <button
-                key={v}
-                type="button"
-                aria-pressed={n !== null}
-                aria-label={SETTINGS.orderPick(o.label, n)}
-                onClick={() => toggle(v)}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: space.xs,
-                  padding: `${space.xs + 2}px ${space.sm + 2}px`,
-                  border: `1px solid ${n ? colors.primary : colors.border}`,
-                  borderRadius: radius,
-                  background: n ? colors.primarySoft : colors.bg,
-                  color: colors.text,
-                  cursor: "pointer",
-                  font: "inherit",
-                }}
-              >
-                <span aria-hidden style={{ minWidth: "1.4em", fontWeight: 700, color: n ? colors.primary : colors.muted }}>
-                  {n ? CIRCLED[n - 1] ?? `${n}.` : "○"}
-                </span>
-                {o.label}
-              </button>
-            );
-          })}
-          <Button small onClick={() => onChange([])} disabled={list.length === 0}>
-            {SETTINGS.orderReset}
-          </Button>
-        </div>
-        <span style={{ fontSize: font.sm, color: colors.muted }}>
-          {SETTINGS.orderHint}{" "}
-          {list.length === 0
-            ? SETTINGS.orderEmpty(options.map((o) => o.label).join(" → "))
-            : list.length < options.length
-              ? SETTINGS.orderUnused
-              : ""}
-        </span>
-      </div>
+      <SourceOrderList
+        label={rule.label}
+        options={rule.options ?? []}
+        value={Array.isArray(value) ? (value as string[]).filter((x): x is string => typeof x === "string") : []}
+        defaultOrder={Array.isArray(shipperDefault) ? (shipperDefault as unknown[]).filter((x): x is string => typeof x === "string") : null}
+        onChange={onChange}
+      />
     );
   }
   // select_list: 정렬 기준(앞이 우선). 비우면 서류 순서 (로직 점검 반영 11/25)
@@ -270,6 +256,7 @@ export function RuleGroups({
   catalog,
   values,
   defaults,
+  shipperDefaults,
   onChange,
   unsaved = false,
   savedCount = 0,
@@ -277,6 +264,8 @@ export function RuleGroups({
   catalog: Catalog;
   values: ShipperValues;
   defaults: ShipperValues;
+  /** 선택 화주의 저장소 기본(default.json + 저장소 화주 파일, 화면 저장 값 제외). 없으면 기본 순서 복원 버튼을 끈다 */
+  shipperDefaults?: ShipperValues | null;
   onChange: (key: string, value: RuleValue, exception?: ShipperException) => void;
   /** 저장하지 않은 변경이 있는지([검색 확인]은 저장 뒤에만) */
   unsaved?: boolean;
@@ -284,9 +273,11 @@ export function RuleGroups({
   savedCount?: number;
 }) {
   const exceptions = (Array.isArray(values.exceptions) ? values.exceptions : []) as ShipperException[];
-  const combos = (catalog as CatalogWithCombos).combos ?? [];
+  const combos = combosFor(catalog, values);
   const comboKeys = new Set(combos.flatMap((c) => c.keys));
   const allRules = catalog.groups.flatMap((g) => g.rules);
+  // 색상 비교(color_check)는 맨 위 '화주 특이사항'에만 그린다(규칙 영역·묶음에서 중복으로 보이지 않게, 12/08)
+  const colorRule = colorOnTop(values) ? allRules.find((r) => r.key === "color_check") : undefined;
 
   // 신고 묶음 중요 조건(모선·제조업소·재질·색상)을 끌 때는 먼저 묻는다(12/07). [해제]해도 편집 상태만 바뀌고
   // 실제 저장은 기존 [저장] → 저장 확인 팝업으로 한다. 취소·X·Esc면 체크를 그대로 둔다.
@@ -320,7 +311,31 @@ export function RuleGroups({
         key={`${String(values.shipper_id ?? "")}|${savedCount}`}
         value={typeof values.shipper_notes === "string" ? values.shipper_notes : ""}
         onChange={(text) => onChange("shipper_notes", text)}
-      />
+        card={Boolean(colorRule)}
+      >
+        {colorRule && (
+          // ② 색상 비교: 기존 color_check를 뒤집어 보인다(체크 = 비교 안 함 = false). 새 키 없음, 규칙이라 기존 저장·버전 흐름(12/08)
+          <div style={{ marginTop: space.md, paddingTop: space.sm + 4, borderTop: `1px solid ${colors.line}` }}>
+            <h4 style={{ margin: 0, paddingBottom: space.sm, fontSize: font.md, fontWeight: 700, color: colors.text }}>
+              {SETTINGS.colorSkip.title}
+            </h4>
+            <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
+              <input
+                type="checkbox"
+                id="color-skip"
+                checked={values.color_check === false}
+                onChange={(e) => change(colorRule, !e.target.checked)}
+              />
+              <label htmlFor="color-skip">{SETTINGS.colorSkip.label}</label>
+              {JSON.stringify(values.color_check) !== JSON.stringify(defaults.color_check) && (
+                <Badge tone="info">{SETTINGS.differs}</Badge>
+              )}
+            </div>
+            <Note indent>{SETTINGS.colorSkip.description}</Note>
+            <Note indent>{SETTINGS.colorSkip.separate}</Note>
+          </div>
+        )}
+      </ShipperNotes>
       {askOff && (
         <Modal
           title={SETTINGS.confirmOff.title}
@@ -389,7 +404,7 @@ export function RuleGroups({
 
           {g.rules.map((r) => {
             // 묶음에 든 규칙은 원래 자리에 그리지 않는다(같은 값을 두 곳에서 바꾸지 않게)
-            if (comboKeys.has(r.key)) return null;
+            if (comboKeys.has(r.key) || (colorRule && r.key === "color_check")) return null;
             // 현품 사진 설정 3개 키는 한 영역(PhotoSettings)으로 묶어 '받는 서류' 바로 아래에 그린다
             if (r.key === "photo_color_required" || r.key === "photo_color_products") return null;
             if (r.key === "photo_submission_mode") {
@@ -425,7 +440,7 @@ export function RuleGroups({
                   onChange={(rows) => change(r, rows)}
                 />
               ) : (
-                <RuleInput rule={r} value={v ?? null} onChange={(nv) => change(r, nv)} />
+                <RuleInput rule={r} value={v ?? null} onChange={(nv) => change(r, nv)} shipperDefault={shipperDefaults?.[r.key]} />
               );
             return (
               <Row key={r.key}>

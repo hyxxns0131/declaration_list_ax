@@ -54,6 +54,8 @@ export interface ShipperDetail {
   settings: ShipperValues;
   differs_from_default: string[];
   default: ShipperValues;
+  /** 이 화주의 저장소 기본(default.json + 저장소 화주 파일, 화면 저장 값 제외) 12/08 */
+  shipper_default?: ShipperValues;
   rebuilt?: { bls: number; removed: number; kept: number };
 }
 

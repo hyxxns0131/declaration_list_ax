@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { RecordGrid, toTsv } from "@/components/registry/RecordGrid";
+import { LawWatchButton } from "@/components/registry/LawWatchButton";
 import { SpecLawButton } from "@/components/registry/SpecLawButton";
 import { Button } from "@/components/ui/Button";
 import { EmptyState, ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
@@ -183,6 +184,7 @@ export function RecordSheetPanel({
         {table && <span style={{ fontSize: font.sm, color: colors.muted }}>{S.shown(rowCount(lines), table.counts.all)}</span>}
         <span style={{ marginLeft: "auto", display: "flex", gap: space.xs }}>
           <SpecLawButton />
+          <LawWatchButton />
           <Button small disabled={!table?.counts.all} onClick={copyAll}>
             {S.copy}
           </Button>
