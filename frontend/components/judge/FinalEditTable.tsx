@@ -407,7 +407,8 @@ export function FinalEditTable({
     linesRef.current = lines;
   }, [lines]);
   // 되돌리기(Ctrl+Z): 고치기 한 번(입력·붙여넣기·지우기)마다 고치기 전 확정 값을 쌓아 둔다
-  const undoRef = useRef<{ rowId: string; column: string; prev: CellValue | null }[][]>([]);
+  // 신고건 합치기·빼기·초기화는 하기 전 묶음(행마다 손 묶음 id)을 쌓는다(12/08 LSY, 묶음 되돌리기)
+  const undoRef = useRef<({ rowId: string; column: string; prev: CellValue | null }[] | { group: Record<string, string | null> })[]>([]);
   const remember = (batch: { row: HistoryRow; column: string }[]) => {
     if (!batch.length) return;
     undoRef.current.push(batch.map((b) => ({ rowId: b.row.row_id, column: b.column, prev: (b.row.cells[b.column]?.final_value ?? null) as CellValue | null })));
@@ -534,11 +535,37 @@ export function FinalEditTable({
   const oneDecl = pickedDecls.length === 1;
   const [groupBusy, setGroupBusy] = useState(false);
   const [groupNote, setGroupNote] = useState("");
-  const groupAct = async (fn: () => Promise<string>) => {
+  const [canUndoGroup, setCanUndoGroup] = useState(false);
+  const snapGroups = () => Object.fromEntries(data.map((r) => [r.row_id, r.group_override ?? null]));
+  // 묶음 되돌리기: 하기 전 손 묶음 그대로 다시 옮기고, 그때 자동이던 행은 자동으로. 옮길 신고건이 없어졌으면 새 신고건으로(같은 행끼리는 그대로 묶임)
+  const restoreGroups = async (prev: Record<string, string | null>) => {
+    const byTarget = new Map<string, string[]>();
+    const toAuto: string[] = [];
+    for (const [id, g] of Object.entries(prev)) {
+      if (g == null) toAuto.push(id);
+      else byTarget.set(g, [...(byTarget.get(g) ?? []), id]);
+    }
+    await groupAct(async () => {
+      for (const [g, ids] of byTarget) {
+        const now = ids.filter((id) => data.find((r) => r.row_id === id)?.group_override !== g);
+        if (!now.length) continue;
+        await moveToGroup(shipperId, now, g).catch(() => moveToGroup(shipperId, now, "new"));
+      }
+      if (toAuto.length) await undoGroups(shipperId, { rowIds: toAuto });
+      return F.groupUndone;
+    }, false);
+  };
+  const groupAct = async (fn: () => Promise<string>, record = true) => {
+    const before = snapGroups();
     setGroupBusy(true);
     setError(null);
     try {
       setGroupNote(await fn());
+      if (record) {
+        undoRef.current.push({ group: before });
+        if (undoRef.current.length > 50) undoRef.current.shift();
+      }
+      setCanUndoGroup(undoRef.current.some((u) => !Array.isArray(u)));
       clearPick();
       onGroupsChanged?.();
     } catch (e) {
@@ -559,9 +586,18 @@ export function FinalEditTable({
       await moveToGroup(shipperId, picked.ids, "new");
       return F.split(picked.ids.length);
     });
-  const manualPicked = picked.ids.filter((id) => data.find((r) => r.row_id === id)?.group_override);
-  const undoPicked = () =>
-    groupAct(async () => F.undone((await undoGroups(shipperId, { rowIds: manualPicked })).rows));
+  const manualAll = data.filter((r) => r.group_override).map((r) => r.row_id);
+  const resetAll = () => {
+    if (!window.confirm(F.resetConfirm(manualAll.length))) return;
+    void groupAct(async () => F.undone((await undoGroups(shipperId, { rowIds: manualAll })).rows));
+  };
+  // 버튼 옆 [되돌리기]: 표를 안 눌러도 바로 전 묶음 작업 1번 되돌림(Ctrl+Z와 같은 기록)
+  const undoLastGroup = () => {
+    const i = undoRef.current.map((u) => !Array.isArray(u)).lastIndexOf(true);
+    if (i < 0) return;
+    const [step] = undoRef.current.splice(i, 1);
+    if (!Array.isArray(step)) void restoreGroups(step.group);
+  };
   const goItems = () => {
     if (!picked.ids.length) return;
     // decls: 행마다 신고건(같은 순서). 여러 신고건이면 품목사항 화면이 신고건마다 표로 나눈다(12/08).
@@ -671,6 +707,10 @@ export function FinalEditTable({
   const undo = () => {
     const last = undoRef.current.pop();
     if (!last) return;
+    if (!Array.isArray(last)) {
+      void restoreGroups(last.group);
+      return;
+    }
     void runBatch(
       [...last].reverse().map((u) => ({ rowId: u.rowId, column: u.column, body: u.prev == null ? { column: u.column, clear: true } : { column: u.column, value: u.prev } })),
     );
@@ -778,8 +818,11 @@ export function FinalEditTable({
         <Button small disabled={!picked.ids.length || groupBusy} onClick={splitPicked} title={F.splitHint}>
           {F.splitBtn}
         </Button>
-        <Button small disabled={!manualPicked.length || groupBusy} onClick={undoPicked} title={F.undoHint}>
+        <Button small disabled={!canUndoGroup || groupBusy} onClick={undoLastGroup} title={F.undoHint}>
           {F.undo}
+        </Button>
+        <Button small disabled={!manualAll.length || groupBusy} onClick={resetAll} title={F.resetHint}>
+          {F.reset}
         </Button>
         {picked.ids.length > 0 && (
           <Button small onClick={clearPick}>
