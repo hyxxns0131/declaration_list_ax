@@ -9,7 +9,7 @@
 from pydantic import BaseModel
 from pydantic import Field as PField
 
-from app.a3_judge.label_read.fields import LabelFields, label_score, parse_fields
+from app.a3_judge.label_read.fields import LabelFields, from_title, label_score, parse_fields
 from app.a3_judge.label_read.material_map import MaterialMap, map_label_materials
 from app.a3_judge.label_read.media import extract_media
 from app.a3_judge.label_read.ocr import read_lines
@@ -93,7 +93,9 @@ def read_model_label(
     lines, src, notes = read_label_lines(files)
     if not lines:
         return LabelResult(reason="라벨로 보이는 글자를 찾지 못함", notes=notes)
-    fields = parse_fields(lines, expect_model=model)
+    fields = parse_fields(from_title(lines), expect_model=model)
+    if not fields.model_confirmed and parse_fields(lines, expect_model=model).model_confirmed:
+        fields.model_confirmed = True  # 모델명이 제목 위에 적힌 라벨
     if not fields.model_confirmed:
         notes.append(f"라벨 글자에서 모델 {model}을(를) 찾지 못함 — 다른 모델 라벨인지 확인")
     mats = map_label_materials(fields.material, load_known_names(), load_aliases())

@@ -36,3 +36,12 @@ def test_rotated_retry_when_few_lines(monkeypatch):
 def test_no_ocr_pc_returns_none(monkeypatch):
     monkeypatch.setattr(ocr, "ocr_engine", lambda png: None)
     assert ocr.read_lines(_png(100, 100)) is None
+
+
+def test_title_photo_beats_text_heavy_photo():
+    from app.a3_judge.label_read.fields import from_title, label_score
+
+    label = ["식품표시광고법에 의한 한글표시사항", "재질: 도자기"]
+    busy = ["재질: 유리", "제품명: 그릇", "원산지: 중국", "제조원: 공장", "수입원: 회사"] * 5
+    assert label_score(label) > label_score(busy)
+    assert from_title(["광고 문구", "식품표시광고법에 의한 한글표시사항", "재질: 도자기"])[0].startswith("식품표시")
