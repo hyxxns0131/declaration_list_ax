@@ -46,3 +46,21 @@ def test_depth_compare_words():
         canonical("깊이 2.5cm 이상, 용량 600mL 이상 3L 미만")
         == "깊이 2.5cm 이상, 용량 600mL 이상 3L 미만"
     )
+
+
+def test_volume_not_asked_when_table_depth_rows_have_no_volume():
+    """12/08: 유리제 깊이 2.5cm 미만은 면적당 기준 → 용량 입력 필요를 띄우지 않음. 2.5 이상은 용량으로 나뉘어 계속 묻는다."""
+    from app.a3_judge.spec_class.classify import judge_spec
+
+    table = {
+        "유리제": [
+            {"label": "a", "depth_max_cm": 2.5},
+            {"label": "b", "depth_min_cm": 2.5, "volume_max_ml": 600},
+            {"label": "c", "depth_min_cm": 2.5, "volume_min_ml": 600},
+        ]
+    }
+    low = judge_spec(["무착색유리제(가열조리용)"], "깊이 2.5cm 미만, 가열조리용", table)
+    assert "용량" not in low.missing and "용량" not in low.note
+    high = judge_spec(["무착색유리제(가열조리용)"], "깊이 2.5cm 이상, 가열조리용", table)
+    assert "용량" in high.missing
+    assert "용량" in judge_spec(["무착색유리제(가열조리용)"], "깊이 2.5cm 미만", None).missing

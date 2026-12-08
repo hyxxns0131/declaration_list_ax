@@ -10,7 +10,13 @@
 from pydantic import BaseModel
 
 from app.a3_judge.spec_class.family import FAMILIES, families_in
-from app.a3_judge.spec_class.parse import HEAT_WORDS, missing_inputs, parse_spec
+from app.a3_judge.spec_class.parse import (
+    HEAT_WORDS,
+    SpecInput,
+    effective,
+    missing_inputs,
+    parse_spec,
+)
 from app.a3_judge.spec_class.tables import lookup
 
 __all__ = ["FAMILIES", "SpecJudgement", "auto_spec", "families_in", "judge_spec"]
@@ -57,6 +63,32 @@ class SpecJudgement(BaseModel):
     label: str | None = None  # 구분표 설정이 있을 때 구분 이름
 
 
+def _drop_unused_volume(
+    missing: list[str], fams: list[str], spec: SpecInput, table: dict | None
+) -> list[str]:
+    """구분표에서 이 깊이에 해당하는 행이 용량으로 나뉘지 않으면 '용량'은 묻지 않는다(12/08 LSY).
+    예: 공전 유리제 '깊이 2.5cm 미만'은 면적당(㎍/㎠) 기준이라 용량이 필요 없다. 구분표가 없으면 그대로 묻는다."""
+    if (
+        "용량" not in missing
+        or spec.depth_cm is None
+        or len(fams) != 1
+        or not isinstance(table, dict)
+    ):
+        return missing
+    rows = [r for r in table.get(fams[0]) or [] if isinstance(r, dict)]
+    depth = effective(spec.depth_cm, spec.depth_cmp)
+    hit = [
+        r
+        for r in rows
+        if (r.get("depth_max_cm") is None or depth < r["depth_max_cm"])
+        and (r.get("depth_min_cm") is None or depth >= r["depth_min_cm"])
+        and (r.get("depth_max_cm") is not None or r.get("depth_min_cm") is not None)
+    ]
+    if hit and all(r.get("volume_min_ml") is None and r.get("volume_max_ml") is None for r in hit):
+        return [m for m in missing if m != "용량"]
+    return missing
+
+
 def judge_spec(materials: list[str], cell_text: str, table: dict | None = None) -> SpecJudgement:
     """재질·칸 글자 → 판단. cell_text = 지금 칸 값(담당자 확정 값 우선)."""
     fams = families_in(materials)
@@ -71,7 +103,7 @@ def judge_spec(materials: list[str], cell_text: str, table: dict | None = None) 
             out.note = memo
         return out
     spec = parse_spec(text)
-    out.missing = missing_inputs(spec)
+    out.missing = _drop_unused_volume(missing_inputs(spec), fams, spec, table)
     notes: list[str] = []
     if out.missing:
         notes.append(f"{'·'.join(fams)}: {', '.join(out.missing)} 입력 필요")
