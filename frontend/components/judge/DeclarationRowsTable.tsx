@@ -58,6 +58,7 @@ export function DeclarationRowsTable({
   decl,
   columns,
   keyColumn,
+  onDelete,
 }: {
   rows: HistoryRow[];
   activeId: string | null;
@@ -71,6 +72,8 @@ export function DeclarationRowsTable({
   columns?: string[];
   /** 맨 앞 기준 칸을 화면 전체에서 하나로(12/04: 신고건마다 칸 순서가 달라지지 않게) */
   keyColumn?: string;
+  /** 행 지우기(12/08 LSY: 같은 B/L에 남은 '인보이스·PL 자료 추가 필요' 빈 행 정리). 승인 행은 버튼 없음 */
+  onDelete?: (row: HistoryRow) => void;
 }) {
   const base = columns?.length ? columns : BASIC;
   // 맨 앞 = 기준 칸(A사 모델명 / B사 실적번호, 12/04). '구분' 열은 정신없어 뺌(12/04, 탭 5·드라이브 시트에만)
@@ -94,7 +97,7 @@ export function DeclarationRowsTable({
         ref={grid.ref}
         onKeyDown={grid.onKeyDown}
         // 엑셀처럼 신고건이 달라도 칸 너비가 같게(12/04): 고정 너비 + 넘치면 가로 스크롤
-        style={{ width: COLS.reduce((n, c) => n + colWidth(c), 28), tableLayout: "fixed", borderCollapse: "collapse" }}
+        style={{ width: COLS.reduce((n, c) => n + colWidth(c), 28 + (onDelete ? 32 : 0)), tableLayout: "fixed", borderCollapse: "collapse" }}
         aria-label={P.gridLabel}
       >
         <colgroup>
@@ -102,6 +105,7 @@ export function DeclarationRowsTable({
           {COLS.map((c) => (
             <col key={c} style={{ width: colWidth(c) }} />
           ))}
+          {onDelete && <col style={{ width: 32 }} />}
         </colgroup>
         <thead>
           <tr>
@@ -111,6 +115,7 @@ export function DeclarationRowsTable({
                 {c.split(" (")[0]}
               </th>
             ))}
+            {onDelete && <th style={{ ...th, width: 32 }} />}
           </tr>
         </thead>
         <tbody>
@@ -218,6 +223,21 @@ export function DeclarationRowsTable({
                     </td>
                   );
                 })}
+                {onDelete && (
+                  <td style={{ ...td, textAlign: "center" }}>
+                    {row.status !== "승인" && (
+                      <button
+                        type="button"
+                        onClick={() => onDelete(row)}
+                        title={P.deleteRow}
+                        aria-label={P.deleteRow}
+                        style={{ border: "none", background: "none", cursor: "pointer", color: colors.muted, padding: 0, fontSize: font.lg }}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </td>
+                )}
               </tr>
             );
           })}

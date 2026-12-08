@@ -76,4 +76,13 @@ def review(
             f"칸 재질에 없는 자료 재질: {', '.join(extra)} → 이번 물품에 그 부위가 있는지 확인"
         )
     note = " / ".join(w.removeprefix("⚠️ ") for w in warnings) or None
-    return {"lines": lines + warnings, "warnings": warnings, "note": note}
+    # 라벨에서만 나온 차이인지(신고서 재질은 칸에 다 있음) — 판단 쪽에서 '참고'로 낮출 때 쓴다(12/08 LSY)
+    label_side_only = (
+        not _not_in(decl_mats, cell_materials, aliases, known) if cell_materials else False
+    )
+    return {
+        "lines": lines + warnings,
+        "warnings": warnings,
+        "note": note,
+        "label_side_only": bool(warnings) and label_side_only,
+    }

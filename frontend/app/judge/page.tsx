@@ -22,7 +22,7 @@ import { Button } from "@/components/ui/Button";
 import { Card, PageHeader } from "@/components/ui/Card";
 import { EmptyState, ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
-import { fillIfChanged, getColumns, getHistory } from "@/lib/api/history";
+import { deleteRow, fillIfChanged, getColumns, getHistory } from "@/lib/api/history";
 import { getDeclarations, rejudgeShipper } from "@/lib/api/judge";
 import { fmtDate, shown } from "@/lib/format";
 import { T } from "@/lib/text/common";
@@ -269,6 +269,11 @@ export default function JudgePage() {
                           decl={{ factoryCode: d.key.factory_code, material: d.key.material, recordNos: d.record_nos }}
                           columns={cols}
                           keyColumn={keyCol}
+                          onDelete={(row) => {
+                            if (window.confirm(P.deleteConfirm(row.model || P.noModel))) {
+                              void deleteRow(row.row_id).then(load).catch(setError);
+                            }
+                          }}
                         />
                         {d.row_ids.some((id) => !byId.get(id)) && (
                           <div style={{ color: colors.muted, fontSize: font.sm }}>{P.rowMissing}</div>

@@ -13,6 +13,10 @@ export const JUDGE = {
     rowCols: {
       color: "색상", model: "제품(모델)", material: "재질", record: "실적접수번호", maker: "제조사" },
     rowMissing: "행 정보를 불러오지 못했습니다",
+    deleteRow: "행 지우기",
+    noModel: "(모델 없음)",
+    deleteConfirm: (name: string) =>
+      `이 행을 지울까요?\n${name}\n(승인된 행은 지울 수 없습니다. 같은 서류를 다시 가져오면 다시 생길 수 있습니다)`,
     part: "부분품",
     noRecord: "실적 없음",
     flaggedRows: (n: number) => `확인할 행 ${n}개`,

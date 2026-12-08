@@ -12,17 +12,29 @@ import { ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { getRules, getShipper } from "@/lib/api/settings";
 import { JUDGE } from "@/lib/text/judge";
-import type { Catalog, RuleDef, RuleValue, ShipperValues } from "@/lib/types/settings";
+import type {
+  Catalog,
+  RuleDef,
+  RuleValue,
+  ShipperValues,
+} from "@/lib/types/settings";
 
 const R = JUDGE.rules;
 
 function show(rule: RuleDef, value: RuleValue | undefined): string {
   if (value === undefined || value === null || value === "") return R.none;
   if (typeof value === "boolean") return value ? R.on : R.off;
-  const label = (v: string | null) => rule.options?.find((o) => o.value === v)?.label ?? String(v);
+  const label = (v: string | null) =>
+    rule.options?.find((o) => o.value === v)?.label ?? String(v);
   if (Array.isArray(value)) {
     if (!value.length) return R.none;
-    const parts = value.map((v) => (typeof v === "string" ? label(v) : v.key));
+    const parts = value.map((v) =>
+      typeof v === "string"
+        ? label(v)
+        : "record_no" in v
+          ? `${v.record_no}${v.model ? `(${v.model})` : ""} → ${v.spec}`
+          : v.key,
+    );
     return rule.type === "order" ? parts.join(" → ") : parts.join(", ");
   }
   return typeof value === "string" ? label(value) : String(value);
@@ -48,19 +60,33 @@ export function AppliedRules({ shipperId }: { shipperId: string }) {
       .catch(setError);
   }, [shipperId]);
 
-  const groups = (catalog?.groups ?? []).filter((g) => (R.groups as readonly string[]).includes(g.id));
+  const groups = (catalog?.groups ?? []).filter((g) =>
+    (R.groups as readonly string[]).includes(g.id),
+  );
   const allRules = groups.flatMap((g) => g.rules);
   const orderRule = allRules.find((r) => r.type === "order");
-  const diffRules = allRules.filter((r) => changed.includes(r.key) && r !== orderRule);
+  const diffRules = allRules.filter(
+    (r) => changed.includes(r.key) && r !== orderRule,
+  );
   // 펼친 표에서는 값이 '없음'인 규칙(안 쓰는 규칙)은 뺀다
-  const used = (rule: RuleDef) => values !== null && show(rule, values[rule.key]) !== R.none;
+  const used = (rule: RuleDef) =>
+    values !== null && show(rule, values[rule.key]) !== R.none;
 
   return (
     <Card
       title={R.title}
       actions={
-        <span style={{ display: "inline-flex", gap: space.sm, alignItems: "center" }}>
-          <Link href="/settings/rules/" style={{ fontSize: font.sm, color: colors.primary }}>
+        <span
+          style={{
+            display: "inline-flex",
+            gap: space.sm,
+            alignItems: "center",
+          }}
+        >
+          <Link
+            href="/settings/rules/"
+            style={{ fontSize: font.sm, color: colors.primary }}
+          >
             {R.edit}
           </Link>
           <Button small variant="ghost" onClick={() => setOpen(!open)}>
@@ -74,7 +100,14 @@ export function AppliedRules({ shipperId }: { shipperId: string }) {
       {values && (
         <div style={{ display: "grid", gap: 6, fontSize: font.sm }}>
           {/* 규칙마다 작은 칩: 이름(보통 글씨) + 값(켬/끔 작은 표). 한 줄에 다 붙이면 읽기 어려워서(12/01) */}
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: 6,
+            }}
+          >
             <span style={{ color: colors.muted }}>{R.differs}</span>
             {diffRules.length ? (
               diffRules.map((r) => (
@@ -127,10 +160,27 @@ export function AppliedRules({ shipperId }: { shipperId: string }) {
             marginTop: space.sm,
           }}
         >
-          <p style={{ gridColumn: "1 / -1", margin: 0, color: colors.muted, fontSize: font.sm }}>{R.legend}</p>
+          <p
+            style={{
+              gridColumn: "1 / -1",
+              margin: 0,
+              color: colors.muted,
+              fontSize: font.sm,
+            }}
+          >
+            {R.legend}
+          </p>
           {groups.map((g) => (
             <div key={g.id}>
-              <div style={{ fontWeight: 700, fontSize: font.sm, marginBottom: space.xs }}>{g.label}</div>
+              <div
+                style={{
+                  fontWeight: 700,
+                  fontSize: font.sm,
+                  marginBottom: space.xs,
+                }}
+              >
+                {g.label}
+              </div>
               <div>
                 {g.rules.filter(used).map((rule) => (
                   <div
@@ -146,14 +196,24 @@ export function AppliedRules({ shipperId }: { shipperId: string }) {
                       fontSize: font.sm,
                     }}
                   >
-                    <span style={{ color: colors.text, flex: "1 1 auto", minWidth: 0 }}>{rule.label}</span>
+                    <span
+                      style={{
+                        color: colors.text,
+                        flex: "1 1 auto",
+                        minWidth: 0,
+                      }}
+                    >
+                      {rule.label}
+                    </span>
                     <span
                       style={{
                         flex: "0 1 auto",
                         maxWidth: rule.type === "order" ? "100%" : "55%",
                         textAlign: rule.type === "order" ? "left" : "right",
                         fontWeight: changed.includes(rule.key) ? 700 : 400,
-                        color: changed.includes(rule.key) ? colors.primary : colors.muted,
+                        color: changed.includes(rule.key)
+                          ? colors.primary
+                          : colors.muted,
                       }}
                     >
                       {rule.type === "order"
