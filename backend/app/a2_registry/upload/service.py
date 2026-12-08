@@ -369,7 +369,8 @@ def _merge_samples(
 ) -> None:
     """같은 접수번호 성적서 여러 개(시험성적서, 시험성적서(1) …)의 검체를 합친다(LSY 12/08).
     by_file(파일 이름 → 그 파일 검체)이 있으면 같은 파일을 다시 저장할 때 그 파일 검체만 새 값으로 바꾼다.
-    어느 파일 것인지 모르는 예전 검체는 그대로 둔다(단, 근거가 이 파일뿐이면 이 파일 것으로 본다)."""
+    어느 파일 것인지 모르는 예전 검체(실적DB 빈 칸 채우기로 들어온 부품·색상 등)는 늘 그대로 둔다
+    (12/08 고침: 예전엔 근거가 이 파일뿐이면 지워서, 다시 가져올 때 채워 둔 색상·부품이 사라졌다)."""
     if by_file is None:
         seen = {_sample_key(p) for p in rec.sample_parts}
         for p in new_parts:
@@ -378,9 +379,7 @@ def _merge_samples(
                 rec.sample_parts.append(p)
         return
     known = {_sample_key(p) for parts in by_file.values() for p in parts}
-    reports = {e.note for e in rec.evidence if e.source == "TEST_REPORT"}
-    only_this = not by_file and reports <= {f"{c.kind} {c.filename}"}
-    legacy = [] if only_this else [p for p in rec.sample_parts if _sample_key(p) not in known]
+    legacy = [p for p in rec.sample_parts if _sample_key(p) not in known]
     by_file[c.filename] = new_parts
     out: list[SamplePart] = []
     seen = set()
