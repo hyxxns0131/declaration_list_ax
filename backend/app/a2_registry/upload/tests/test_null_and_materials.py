@@ -228,3 +228,18 @@ def test_partial_test_report_keeps_folder_materials() -> None:
     c = Candidate(cand_id="c", kind="시험성적서", filename="R3 시험성적서.json", receipt_no="R3",
                   materials=["무착색유리제(가열조리용)"])  # fmt: skip
     assert _merge_record(rec, c).materials == ["고무제", "무착색유리제(가열조리용)", "스테인레스"]
+
+
+def test_two_test_reports_merge_samples() -> None:
+    """12/08: 같은 접수번호에 시험성적서, 시험성적서(1)이 있으면 검체를 덮어쓰지 않고 합친다(같은 줄은 한 번)."""
+    from app.a2_registry.upload.models import Candidate, TestSample
+    from app.a2_registry.upload.service import _merge_record
+
+    def rep(name: str, *parts: tuple[str, str, str]) -> Candidate:
+        return Candidate(cand_id=name, kind="시험성적서", filename=name, receipt_no="R9", doc_id=name,
+                         sample_parts=[TestSample(material=m, part=p, color=col) for m, p, col in parts])  # fmt: skip
+
+    rec = _merge_record(None, rep("R9 시험성적서.json", ("도자기제", "본체", "흰색")))
+    rec = _merge_record(rec, rep("R9 시험성적서(1).json", ("도자기제", "본체", "흰색"), ("폴리프로필렌", "뚜껑", "검정")))
+    assert [(s.material, s.part) for s in rec.sample_parts] == [("도자기제", "본체"), ("폴리프로필렌", "뚜껑")]
+    assert len(rec.evidence) == 2

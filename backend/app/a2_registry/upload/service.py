@@ -373,7 +373,9 @@ def _merge_record(
     rec.factory_name = rec.factory_name or c.maker_name
     rec.factory_address = rec.factory_address or c.maker_address
     if c.kind == "시험성적서":
-        rec.sample_parts = [
+        # 같은 접수번호 성적서가 여러 개(시험성적서, 시험성적서(1) …)면 검체를 덮어쓰지 않고 합친다.
+        # 재질·부위·색이 모두 같은 줄은 한 번만(LSY 12/08)
+        new_parts = [
             SamplePart(
                 material="" if is_sample_no(s.material) else s.material,
                 part=part_with_remark_spec(s.part, s.remark, s.unit),
@@ -381,6 +383,11 @@ def _merge_record(
             )
             for s in c.sample_parts
         ]
+        seen = {(p.material, p.part, p.color) for p in rec.sample_parts}
+        for p in new_parts:
+            if (p.material, p.part, p.color) not in seen:
+                seen.add((p.material, p.part, p.color))
+                rec.sample_parts.append(p)
         # 실적 재질은 같은 접수번호 수입신고서 재질을 우선한다. 성적서 검체는 '검체(1)'처럼 부실할 때가 있다(LSY 12/04)
         if not any(e.source == "IMPORT_DECL" for e in rec.evidence):
             # 빈 '정밀 실적' 폴더로만 만든 실적(근거 RULE뿐)의 재질은 같은 모델 신고서에서 빌린 추정값이다.
