@@ -88,7 +88,7 @@ type Pos = { r: number; c: number };
 
 const NOTE_COL = "비고"; // 마우스 올림 글자만 ⚠️마다 줄바꿈(칸은 한 줄)
 const WIDTH_KEY = "lsy.finalEdit.colWidths";
-type Line = { row: HistoryRow; group: string; newGroup: boolean; vals: string[]; declId: string; declRows: string[]; matColor?: string; diff?: string };
+type Line = { row: HistoryRow; group: string; newGroup: boolean; vals: string[]; declId: string; declRows: string[]; matColor?: string; diff?: string; diffShort?: string };
 
 function toValue(column: string, text: string): CellValue {
   const t = text.trim();
@@ -128,7 +128,7 @@ type RowProps = {
 function diffTdOf(line: Line, lock: boolean) {
   return (
     <td key="diff" title={line.diff || undefined} style={{ ...tdBase, ...diffCell(lock ? colors.bgSubtle : colors.bg), color: colors.text }}>
-      {line.diff ?? ""}
+      {line.diffShort ?? line.diff ?? ""}
     </td>
   );
 }
@@ -374,7 +374,7 @@ export function FinalEditTable({
   // 신고건 순서대로, 신고건 밖 행은 맨 뒤. 칸 글자는 행이 바뀔 때만 다시 만든다
   const all = useMemo(() => {
     const byId = new Map(data.map((r) => [r.row_id, r]));
-    const out: { row: HistoryRow; group: string; declId: string; declRows: string[]; diff?: string }[] = [];
+    const out: { row: HistoryRow; group: string; declId: string; declRows: string[]; diff?: string; diffShort?: string }[] = [];
     const used = new Set<string>();
     decls.forEach((d, i) => {
       d.row_ids.forEach((id) => {
@@ -386,6 +386,18 @@ export function FinalEditTable({
       });
     });
     data.filter((r) => !used.has(r.row_id)).forEach((r) => out.push({ row: r, group: F.noGroup, declId: "", declRows: [], diff: diffValue(r, diffCol) }));
+    // 구분 칸은 좁아서 앞부분이 같으면(예: 'STONEWARE (…') 다 똑같아 보임 → 같은 신고건 안에서 공통 앞부분을 빼고 다른 부분만 보임(12/08 LSY). 전체는 마우스를 올리면
+    const byDecl = new Map<string, typeof out>();
+    out.forEach((l) => byDecl.set(l.declId || l.row.row_id, [...(byDecl.get(l.declId || l.row.row_id) ?? []), l]));
+    for (const ls of byDecl.values()) {
+      const vals = ls.map((l) => l.diff ?? "").filter(Boolean);
+      if (vals.length < 2 || new Set(vals).size < 2) continue;
+      let n = 0;
+      while (vals.every((v) => n < v.length && v[n] === vals[0][n])) n += 1;
+      const cut = vals[0].slice(0, n).search(/[\s(,/-][^\s(,/-]*$/); // 단어 경계까지만 자름
+      const k = cut > 0 ? cut + 1 : 0;
+      if (k >= 4) ls.forEach((l) => (l.diffShort = l.diff ? `…${l.diff.slice(k)}` : l.diff));
+    }
     return out;
   }, [data, decls, diffCol]);
 
