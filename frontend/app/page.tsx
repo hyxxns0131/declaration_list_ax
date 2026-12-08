@@ -1,5 +1,6 @@
 "use client";
 // 탭 1. 만료 알림 (첫 화면, 12/06 팀 회의 탭 간소화: 예전 홈 자리). 배치만 한다. 담당: KHS
+// 맨 위: 확인 안 한 공전 개정 알림(있을 때만, HS 요청 12/08)
 // 위: 1개월 이내 / 1~3개월 × 해외제조업소 코드 · 정밀검사 실적 4칸(전체 화주). 메일 보내기는 없앰(HS 결정 12/06)
 // [드라이브에서 가져오기] 버튼을 눌렀을 때만 화주마다 구글 드라이브에서 가져오고 식약처 만료일도 채운다(HS 요청 12/07, 자동 가져오기 없앰)
 // 아래(지금 고른 화주): 왼쪽 해외제조업소 코드 자세히(예전 탭 2 해외제조업소 코드) | 오른쪽 정밀검사 실적 자세히(예전 탭 2 실적 현황)
@@ -7,6 +8,7 @@ import { useState } from "react";
 
 import { ExpiryGrid } from "@/components/registry/ExpiryGrid";
 import { FactoryCodeTable } from "@/components/registry/FactoryCodeTable";
+import { LawAlertBanner } from "@/components/registry/LawWatchButton";
 import { RecordsPanel } from "@/components/registry/RecordsPanel";
 import { Button } from "@/components/ui/Button";
 import { Card, PageHeader } from "@/components/ui/Card";
@@ -104,6 +106,7 @@ export default function AlertsHomePage() {
         }
       />
       {drive.status && <Notice>{drive.status}</Notice>}
+      <LawAlertBanner />
       <ExpiryGrid reloadKey={reloadKey} />
 
       <div style={{ display: "flex", alignItems: "center", gap: space.sm, color: colors.muted, fontSize: font.sm, margin: `${space.lg}px 0 ${space.md}px` }}>

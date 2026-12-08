@@ -15,6 +15,7 @@ import hashlib
 import io
 import json
 import re
+import unicodedata
 from datetime import date, datetime
 
 import httpx
@@ -22,6 +23,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from app.a2_registry.records import service as records
+from app.a2_registry.records_sheet.fill import _edit1
 from app.a3_judge.item_sheet.alias_mask import alias_values
 from app.a3_judge.item_sheet.google_sheet import folder_id, shipper_folder
 from app.core.config import get_settings
@@ -52,9 +54,26 @@ HEADERS = [c[0] for c in COLUMNS]
 # 비어 있으면 화면·엑셀·구글 시트에 빨간 '확인 필요'(근거를 못 찾은 칸, 채우기는 fill.py). HS 12/07
 NEED_HEADS = ("검체 재질", "부품", "색상", "신청일")
 NEED_TEXT = "확인 필요"
-NEED_COLOR = "D64545"  # 빨간 글씨(HS 요청 12/07, 화면 tokens.mismatch와 같은 색)
+NEED_COLOR = "FF1744"  # 형광 빨강 칸 + 흰 글씨(HS 요청 12/07 글씨 → 12/08 칸 채우기 → 12/08 형광 빨강, 화면 RecordGrid MISSING_FILL과 같은 색)
+# 노란 '확인 필요'(HS 요청 12/08): 비어 있어도 실적 쓰는 데 문제없는 칸. 부품·색상 없이도 검체끼리 구분되면
+# (검체 1개 등) 노랑. 검체 재질·신청일, 같은 검체를 그 칸으로만 나눌 수 있는데 빈 부품·색상은 진짜 빠진 자료 → 빨강
+SOFT_HEADS = ("부품", "색상")
+SOFT_FILL = "FDF6CF"  # 화면 tokens.needInput
+SOFT_COLOR = "80580F"  # 화면 tokens.needInputText
 # 시험성적서 기준 단위 태그(LSY PR #58: 부위 뒤 '[단위 µg/cm2 | 납 8]', 재질 구분 짐작용). 표에는 숨기고, 부품을 고쳐도 지키게 한다
 UNIT_TAG = re.compile(r"\s*\[단위[^\]]*\]")
+# 성적서 부위 칸의 깊이 글자('볼 *2.5cm이상', '(2.5 이상)'). 판단(재질 구분)이 쓰도록 저장은 그대로 두고
+# 실적 관리 표·시트·엑셀의 '부품' 칸에서만 숨긴다(HS 12/08: 부품 칸엔 진짜 부품 이름만)
+SPEC_TAG = re.compile(
+    r"\s*\*?\s*\(?\s*\d+(?:\.\d+)?\s*(?:cm|㎝|mm|㎜)?\s*(?:이상|미만|이하|초과)\s*\)?", re.I
+)
+
+
+def part_name(part: str) -> str:
+    """보이는 부품 이름: 단위 태그·깊이 글자를 뺀다. 깊이만 있던 칸('(2.5cm 이상)')은 빈 칸 → '확인 필요'."""
+    return SPEC_TAG.sub("", UNIT_TAG.sub("", part or "")).strip(" *,")
+
+
 # 재질 띠 색(재질마다 돌려 씀) · 만료 임박 만료일 칸 · 만료 줄
 BAND_COLORS = ["FFE699", "F4CCCC", "D9EAD3", "CFE2F3", "D9D2E9", "FCE5CD"]
 HEAD_FILL = "CCCCCC"
@@ -77,7 +96,7 @@ def _cell(rec: Record, head: str) -> str:
     if head == "검체 재질":
         return _uniq([p.material for p in parts if "검체" not in p.material])
     if head == "부품":
-        return _uniq([UNIT_TAG.sub("", p.part) for p in parts])
+        return _uniq([part_name(p.part) for p in parts])
     if head == "색상":
         return _uniq([p.color for p in parts])
     if head == "실적접수번호":
@@ -112,28 +131,271 @@ def _newest(rec: Record) -> str:
     return rec.approved_on or rec.applied_on or ""
 
 
-def grouped(recs: list[Record]) -> list[dict]:
-    """[{factory, materials: [{material, spec, records: [Record…]}]}]. 업소·재질은 이름 순, 재질 안은 최신 승인일이 위."""
-    by_f: dict[str, dict[str, list[Record]]] = {}
-    for r in recs:
-        by_f.setdefault(factory_label(r), {}).setdefault(material_label(r), []).append(r)
-    out = []
-    for f in sorted(by_f):
-        mats = []
-        for m in sorted(by_f[f]):
-            rs = sorted(by_f[f][m], key=lambda r: (_newest(r), r.record_no), reverse=True)
-            spec = _uniq([r.spec_class for r in rs])
-            mats.append({"material": m, "spec": spec, "records": rs})
-        out.append({"factory": f, "materials": mats})
+def _models(rec: Record) -> list[str]:
+    """실적 인정 모델(제품) 목록. 없으면 [''] → 한 행."""
+    names = [x.strip() for x in (rec.products or rec.product_names) if x and x.strip()]
+    return list(dict.fromkeys(names)) or [""]
+
+
+def _mkey(model: str) -> str:
+    return re.sub(r"[^0-9A-Z가-힣]", "", (model or "").upper())
+
+
+def _owner(rec: Record, models: list[str]) -> str:
+    """모델이 적히지 않은 검체(성적서에서 온 검체)의 모델: 정밀검사로 쓴 모델 → 모델이 하나뿐이면 그것 → 모름('')."""
+    keys = {_mkey(m): m for m in models if m}
+    for u in rec.uses:
+        if u.kind == "정밀" and _mkey(u.model) in keys:
+            return keys[_mkey(u.model)]
+    named = [m for m in models if m]
+    return named[0] if len(named) == 1 else ""
+
+
+UNKNOWN_MODEL = "검체 모델 확인 필요"
+
+
+def split_variants(name: str) -> list[str]:
+    """쉼표로 여러 색·모델을 적은 제품명 → 하나씩(HS 12/08 'B사 제품명 쉼표 나누기').
+    마지막 칸의 '-뒤 글자'는 공통 꼬리로 보고 모두에 붙인다: 'A, B, C-BOWL SET' → A-BOWL SET, B-BOWL SET, C-BOWL SET.
+    쉼표가 없으면 그대로 1개."""
+    parts = [x.strip() for x in (name or "").split(",") if x.strip()]
+    if len(parts) < 2:
+        return [name]
+    tail = ""
+    if "-" in parts[-1]:
+        parts[-1], tail = (x.strip() for x in parts[-1].rsplit("-", 1))
+    return [f"{x}-{tail}" if tail else x for x in parts]
+
+
+def _words(text: str) -> list[str]:
+    return [w for w in re.split(r"[^0-9A-Z가-힣]+", (text or "").upper()) if w]
+
+
+def _near(a: str, b: str) -> bool:
+    """낱말이 같거나, 5자 이상이면서 한 글자만 다름(COSTAL ↔ COASTAL 같은 오타)."""
+    if a == b:
+        return True
+    return min(len(a), len(b)) >= 5 and _edit1(a, b)
+
+
+def _variant_of(sp: SamplePart, variants: list[str]) -> str:
+    """검체 색상·부품 글자가 가리키는 변형 1개(꼬리 '-…' 뺀 이름의 낱말이 모두 들어 있어야). 여럿·없음이면 ''."""
+    have = _words(f"{sp.color} {sp.part}")
+    hits = [
+        v
+        for v in variants
+        if (core := _words(v.rsplit("-", 1)[0] if "-" in v else v))
+        and all(any(_near(c, h) for h in have) for c in core)
+    ]
+    return hits[0] if len(hits) == 1 else ""
+
+
+def _split_models(rec: Record, models: list[str]) -> tuple[list[str], dict[int, str]]:
+    """쉼표 제품명을 변형별 모델로 나눈다. 모델이 적히지 않은 검체가 색상·부품으로 변형에 짝지어질 때만 나눈다
+    (짝이 하나도 없으면 세트 제품일 수 있어 그대로 둔다). 짝을 못 찾은 검체는 원래 이름(합친 이름) 행에 남는다.
+    돌려주는 것: (새 모델 목록, 검체 번호 → 모델)."""
+    out: list[str] = []
+    pre: dict[int, str] = {}
+    free = [i for i, sp in enumerate(rec.sample_parts) if not sp.model]
+    for m in models:
+        variants = split_variants(m)
+        if len(variants) < 2:
+            out.append(m)
+            continue
+        hit = {
+            i: v for i in free if i not in pre and (v := _variant_of(rec.sample_parts[i], variants))
+        }
+        if not hit:
+            out.append(m)
+            continue
+        pre.update(hit)
+        if any(i not in pre for i in free):
+            out.append(m)  # 짝 없는 검체는 합친 이름 행에
+        out.extend(variants)
+    return list(dict.fromkeys(out)), pre
+
+
+def model_samples(rec: Record) -> list[tuple[str, list[int]]]:
+    """[(모델, 그 모델의 검체 번호들)] (HS 요청 12/08: 모델별로 나누고, 모델 안에서 부품별로).
+    검체의 모델 = 검체에 적힌 모델(실적DB 제품명) → 같은 실적의 다른 검체가 모두 한 모델이면 그 모델(같은 성적서)
+    → 정밀검사 모델 → 모델이 하나뿐이면 그것. 그래도 모르면 '검체 모델 확인 필요' 행에 모은다.
+    검체가 없는 모델(서류검사로만 쓴 모델)은 빈 목록."""
+    models, pre = _split_models(rec, _models(rec))
+    keys = {_mkey(m): m for m in models if m}
+    tagged: list[str | None] = []
+    for i, sp in enumerate(rec.sample_parts):
+        if i in pre:
+            tagged.append(pre[i])
+            continue
+        m = keys.get(_mkey(sp.model)) if sp.model else None
+        # 실적 모델 목록에 없던 모델: 영문이 든 이름만(실적DB 제품명 칸에 '폴리아미드 갈색' 같은 글이 있을 때가 있음)
+        if sp.model and m is None and re.search(r"[A-Za-z]", sp.model):
+            m = sp.model.strip()
+            keys[_mkey(m)] = m
+        tagged.append(m)
+    seen = list(dict.fromkeys(m for m in tagged if m))
+    owner = seen[0] if len(seen) == 1 else _owner(rec, models)
+    by: dict[str, list[int]] = {m: [] for m in models}
+    for i, m in enumerate(tagged):
+        m = m or owner or (UNKNOWN_MODEL if [x for x in models if x] else "")
+        by.setdefault(m, []).append(i)
+    if "" in by and not by[""] and len(by) > 1:
+        del by[""]
+    return list(by.items())
+
+
+def _spec_table() -> dict | None:
+    from app.a3_judge.spec_class.law_table import law_spec_table
+
+    return law_spec_table() or None
+
+
+def sample_spec(
+    rec: Record, sp: SamplePart, settings=None, model: str = "", table: dict | None = None
+) -> str:
+    """검체 한 줄의 규격 구분(재질 구분). 유리제·도자기제·법랑·옹기류 검체만(공전 총칙 3.자, 최신본 확인 필요).
+    순서: 기업 설정 '실적별 재질 구분 고정' → 성적서 깊이 글자('볼 *2.5cm이상') → 성적서 시험 단위(공전 표)
+    → 검역 이력 실적DB '규격 구분'. 판단(a3_judge)과 같은 함수를 쓴다. 표시용이라 저장하지 않는다."""
+    from app.a3_judge.pipeline.judge_row import spec_conditions, unit_conditions
+    from app.a3_judge.spec_class.family import families_in
+    from app.a4_settings.engine import service as engine
+
+    mats = [sp.material] if sp.material else list(rec.materials)
+    if settings is not None:
+        hit = engine.spec_override_for(settings, rec.record_no, model, sp.material)
+        if hit:
+            return str(hit["spec"])
+    if not families_in(mats):
+        return ""
+    got = spec_conditions(f"{sp.part} {sp.material}") or unit_conditions(
+        sp.part, [sp.material or "", *rec.materials], table
+    )
+    if got and sp.spec and got[0] in sp.spec:
+        return sp.spec  # 실적DB 값이 성적서와 같고 '가열조리용'처럼 더 자세함
+    if got:
+        v = " / ".join(got)
+        if "가열조리용" in (sp.material or "") and "가열조리용" not in v:
+            v += " / 가열조리용"
+        return v
+    return sp.spec
+
+
+def _soft_in(samples: list[SamplePart], head: str) -> bool:
+    """빈 부품·색상이 노란 '확인 필요'(참고)인지: 이 칸 없이도 같은 모델의 검체끼리 구분되면 노랑(HS 12/08)."""
+    if head not in SOFT_HEADS:
+        return False
+    if len(samples) <= 1:
+        return True
+    keys = {
+        (p.material.strip(), part_name(p.part) if head == "색상" else p.color.strip())
+        for p in samples
+    }
+    return len(keys) == len(samples)
+
+
+def is_soft(rec: Record, head: str) -> bool:
+    return _soft_in(rec.sample_parts, head)
+
+
+def doc_only_note(owners: list[str]) -> str:
+    own = ", ".join(o for o in owners if o and o != UNKNOWN_MODEL)
+    return f"서류검사 모델(검체: {own})" if own else "서류검사 모델"
+
+
+def record_rows(rec: Record, settings=None, table: dict | None = None) -> list[dict]:
+    """실적 하나 → 표 행들: 모델마다, 그 모델 안에서 검체(부품)마다 한 행(HS 요청 12/08).
+    행: {values, need, soft, sample(검체 번호, 없으면 -1), model, spec}. 실적번호·신청일·승인일·만료일·비고는 반복."""
+    base = row_values(rec)
+    H = HEADERS.index
+    groups = model_samples(rec)
+    owners = [m for m, idx in groups if idx]
+    has_samples = bool(rec.sample_parts)
+    specs = [sample_spec(rec, sp, settings, "", table) for sp in rec.sample_parts]
+    fam = list(dict.fromkeys(x for x in specs if x))
+    rec_spec = (fam[0] if len(fam) == 1 else "") or rec.spec_class
+    out: list[dict] = []
+    for model, idx in groups:
+        name = model or base[H("제품명")]
+        if idx:
+            sps = [rec.sample_parts[i] for i in idx]
+            for i in idx:
+                sp = rec.sample_parts[i]
+                vals = list(base)
+                vals[H("제품명")] = name
+                vals[H("검체 재질")] = "" if "검체" in sp.material else sp.material
+                vals[H("부품")] = part_name(sp.part)
+                vals[H("색상")] = sp.color
+                need = [j for j, h in enumerate(HEADERS) if h in NEED_HEADS and not vals[j]]
+                soft = [j for j in need if _soft_in(sps, HEADERS[j])]
+                spec = sample_spec(rec, sp, settings, model, table) or rec_spec
+                out.append(
+                    {
+                        "values": vals,
+                        "need": need,
+                        "soft": soft,
+                        "sample": i,
+                        "model": model,
+                        "spec": spec,
+                    }
+                )
+        else:
+            vals = list(base)
+            vals[H("제품명")] = name
+            for h in ("검체 재질", "부품", "색상"):
+                vals[H(h)] = ""
+            if has_samples:  # 검체는 다른 모델(정밀검사 모델)에 있음 → 빈 검체 칸은 정상
+                need = [
+                    j
+                    for j, h in enumerate(HEADERS)
+                    if h in NEED_HEADS and h not in ("검체 재질", "부품", "색상") and not vals[j]
+                ]
+                if not vals[H("비고")]:
+                    vals[H("비고")] = doc_only_note(owners)
+            else:
+                need = [j for j, h in enumerate(HEADERS) if h in NEED_HEADS and not vals[j]]
+            soft = [j for j in need if HEADERS[j] in SOFT_HEADS]
+            out.append(
+                {
+                    "values": vals,
+                    "need": need,
+                    "soft": soft,
+                    "sample": -1,
+                    "model": model,
+                    "spec": rec_spec,
+                }
+            )
     return out
 
 
-def lines(recs: list[Record]) -> list[dict]:
-    """화면·복사·엑셀·구글 시트가 같이 쓰는 줄 목록.
-    kind: factory(업소 이름) · material(■ 재질 띠, spec=규격 구분) · header(머리글) · row(실적) · blank(묶음 사이)."""
+def grouped(recs: list[Record], settings=None) -> list[dict]:
+    """[{factory, materials: [{material, spec, rows: [(Record, 행)…]}]}].
+    해외제조업소 → 재질 + 규격 구분 묶음(HS 요청 12/08, 2번 사진처럼). 업소·재질은 이름 순, 묶음 안은 최신 승인일이 위."""
+    table = _spec_table()
+    by_f: dict[str, dict[tuple[str, str], list[tuple[Record, dict]]]] = {}
+    for r in sorted(recs, key=lambda r: (_newest(r), r.record_no), reverse=True):
+        for row in record_rows(r, settings, table):
+            by_f.setdefault(factory_label(r), {}).setdefault(
+                (material_label(r), row["spec"]), []
+            ).append((r, row))
+    return [
+        {
+            "factory": f,
+            "materials": [
+                {"material": m, "spec": sp, "rows": by_f[f][(m, sp)]} for m, sp in sorted(by_f[f])
+            ],
+        }
+        for f in sorted(by_f)
+    ]
+
+
+def lines(recs: list[Record], per_model: bool = True, settings=None) -> list[dict]:
+    """화면·복사·엑셀·구글 시트가 같이 쓰는 줄 목록(모두 같은 모양, HS 요청 12/08).
+    kind: factory(업소 이름) · material(■ 재질 띠, spec=규격 구분) · header(머리글) · row(모델 × 검체) · blank(묶음 사이).
+    per_model은 예전 호출 호환용(늘 모델·검체별 행)."""
+    del per_model
     out: list[dict] = []
     band = 0
-    for gi, g in enumerate(grouped(recs)):
+    for gi, g in enumerate(grouped(recs, settings)):
         if gi:
             out.append({"kind": "blank"})
         out.append({"kind": "factory", "text": g["factory"]})
@@ -150,16 +412,17 @@ def lines(recs: list[Record]) -> list[dict]:
             )
             band += 1
             out.append({"kind": "header", "values": HEADERS})
-            for r in m["records"]:
-                vals = row_values(r)
-                need = [i for i, h in enumerate(HEADERS) if h in NEED_HEADS and not vals[i]]
+            for r, row in m["rows"]:
                 out.append(
                     {
                         "kind": "row",
                         "record_no": r.record_no,
                         "status": r.status,
-                        "values": vals,
-                        "need": need,  # 빈 칸 중 '확인 필요'로 보일 칸 번호
+                        "values": row["values"],
+                        "need": row["need"],  # 빈 칸 중 '확인 필요'로 보일 칸 번호
+                        "soft": row["soft"],  # 그중 노란색(비어도 문제없음)으로 보일 칸 번호
+                        "sample": row["sample"],  # 고칠 때 이 검체만(-1 = 검체 없음 → 새 검체)
+                        "model": row["model"],  # 고칠 때 이 모델만
                     }
                 )
     return _mask(out)
@@ -196,8 +459,43 @@ def plain_rows(ls: list[dict]) -> list[list[str]]:
     return out
 
 
+def _text_width(text: str) -> int:
+    """글자 폭(한글·전각 2, 나머지 1). 여러 줄이면 가장 긴 줄."""
+    return max(
+        (
+            sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1 for ch in line)
+            for line in text.splitlines() or [""]
+        ),
+        default=0,
+    )
+
+
+def column_widths(ls: list[dict], lo: int = 8, hi: int = 60) -> list[int]:
+    """열마다 머리글·실적 행 글자 폭에 맞춘 너비(엑셀 글자 단위, lo~hi). 업소·재질 띠 줄은 넓게 걸쳐 쓰므로 뺀다.
+    빈 칸은 '확인 필요'로 보이므로 그 글자로 잰다. 팀원 요청 12/08."""
+    n = len(HEADERS)
+    w = [_text_width(h) for h in HEADERS]
+    for x in ls:
+        if x["kind"] != "row":
+            continue
+        need = set(x.get("need", []))
+        for i, v in enumerate(x["values"][:n]):
+            w[i] = max(w[i], _text_width(v or (NEED_TEXT if i in need else "")))
+    return [min(hi, max(lo, v + 2)) for v in w]
+
+
 def _records(shipper_id: str) -> list[Record]:
     return records.list_records(shipper_id)
+
+
+def _settings(shipper_id: str):
+    """화주 설정(실적별 재질 구분 고정 읽기용). 못 읽으면 None."""
+    from app.a4_settings.engine.service import get_rules
+
+    try:
+        return get_rules(shipper_id)
+    except Exception:  # noqa: BLE001 — 설정이 없어도 표는 보인다
+        return None
 
 
 def table(shipper_id: str) -> dict:
@@ -210,7 +508,7 @@ def table(shipper_id: str) -> dict:
         "columns": HEADERS,
         "editable": {h: f for h, f, _ in COLUMNS if f},
         "list_columns": [h for h, f, li in COLUMNS if li],
-        "lines": lines(recs),
+        "lines": lines(recs, settings=_settings(shipper_id)),
         "counts": counts,
     }
 
@@ -220,10 +518,13 @@ def _items(text: str) -> list[str]:
 
 
 def _set_part(p: SamplePart, attr: str, value: str) -> None:
-    """부품을 고칠 때는 숨긴 단위 태그를 그대로 붙여 둔다(재질 구분 짐작이 사라지지 않게)."""
+    """부품을 고칠 때는 숨긴 단위 태그·깊이 글자를 그대로 붙여 둔다(재질 구분 짐작이 사라지지 않게)."""
     if attr == "part":
-        tag = "".join(UNIT_TAG.findall(p.part)).strip()
-        value = f"{UNIT_TAG.sub('', value).strip()} {tag}".strip()
+        old = p.part or ""
+        tag = " ".join(
+            x.strip() for x in [*SPEC_TAG.findall(UNIT_TAG.sub("", old)), *UNIT_TAG.findall(old)]
+        )
+        value = f"{part_name(value)} {tag}".strip()
     setattr(p, attr, value)
 
 
@@ -251,16 +552,59 @@ def _date(head: str, text: str) -> date | None:
     return d
 
 
-def to_change(head: str, text: str, rec: Record | None = None) -> dict:
+def _one_sample_change(rec: Record | None, attr: str, text: str, sample: int, model: str) -> dict:
+    """모델 × 검체 행에서 고친 검체 칸: 그 검체만 바꾼다. 검체가 없는 행(-1)이면 그 모델의 검체를 새로 만든다(HS 12/08)."""
+    parts = [p.model_copy() for p in (rec.sample_parts if rec else [])]
+    if 0 <= sample < len(parts):
+        _set_part(parts[sample], attr, text)
+    elif text:
+        sp = SamplePart(model="" if model == UNKNOWN_MODEL else model)
+        _set_part(sp, attr, text)
+        parts.append(sp)
+    return {"sample_parts": parts}
+
+
+def _model_change(rec: Record | None, old: str, text: str) -> dict:
+    """모델 × 검체 행에서 고친 제품명: 그 모델 이름만 바꾸고, 그 모델에 붙은 검체의 모델도 같이 바꾼다."""
+    new = "" if text == NO_NAME else text
+    prods = list(rec.products if rec else [])
+    whole = next((p for p in prods if old and old != p and old in split_variants(p)), None)
+    if whole:  # 쉼표 제품명에서 나눈 모델을 고치면 합친 이름 대신 나눈 이름들로 저장
+        i = prods.index(whole)
+        prods[i : i + 1] = split_variants(whole)
+    if old and old in prods:
+        prods = [new if p == old else p for p in prods if p != old or new]
+    elif new and new not in prods:
+        prods.append(new)
+    parts = [p.model_copy() for p in (rec.sample_parts if rec else [])]
+    for p in parts:
+        if old and p.model and _mkey(p.model) == _mkey(old):
+            p.model = new
+    return {"products": list(dict.fromkeys(prods)), "sample_parts": parts}
+
+
+def to_change(
+    head: str,
+    text: str,
+    rec: Record | None = None,
+    sample: int | None = None,
+    model: str | None = None,
+) -> dict:
     """표 칸 하나의 글자 → records.update_record에 넘길 값. 고칠 수 없는 칸이면 오류.
-    rec: 지금 실적(검체 칸은 기존 검체 위에 고친다)."""
+    rec: 지금 실적(검체 칸은 기존 검체 위에 고친다). sample·model: 모델 × 검체 행이면 그 검체·모델만(HS 12/08)."""
     hit = next((c for c in COLUMNS if c[0] == head), None)
     if not hit or not hit[1]:
         raise AppError("invalid_input", f"고칠 수 없는 칸: {head}")
     _, field, is_list = hit
     text = text.strip()
     if field.startswith("sample_parts:"):
+        if sample is not None:
+            return _one_sample_change(rec, field.split(":", 1)[1], text, sample, model or "")
         return _parts_change(rec, field.split(":", 1)[1], text)
+    if field == "products" and model is not None:
+        return _model_change(rec, model, text)
+    if field == "memo" and text.startswith("서류검사 모델"):
+        return {"memo": ""}  # 화면에만 보이는 안내 글자
     if field == "expires":
         # 만료일 = 승인일 + 설정 연수(RECORD_VALID_YEARS) → 승인일 = 만료일 - 연수. 근거·연수는 records.service 주석
         d = _date(head, text)
@@ -284,7 +628,7 @@ def to_change(head: str, text: str, rec: Record | None = None) -> dict:
 
 def export_xlsx(shipper_id: str) -> tuple[str, bytes]:
     """회사 실적관리 시트 모양: 업소 → ■ 재질 띠 → 머리글 → 실적(최신이 위) → 빈 줄."""
-    ls = lines(_records(shipper_id))
+    ls = lines(_records(shipper_id), settings=_settings(shipper_id))
     n = len(HEADERS)
     wb = Workbook()
     ws = wb.active
@@ -314,13 +658,18 @@ def export_xlsx(shipper_id: str) -> tuple[str, bytes]:
                 c.border = box
         elif k == "row":
             need = set(x.get("need", []))
+            soft = set(x.get("soft", []))
             for col, v in enumerate(x["values"], start=1):
                 c = ws.cell(i, col, v or (NEED_TEXT if col - 1 in need else v))
                 c.number_format = "@"  # 번호·날짜가 숫자로 바뀌지 않게
                 c.border = box
                 c.alignment = Alignment(vertical="center", wrap_text=True)
-                if col - 1 in need:
-                    c.font = Font(bold=True, color=NEED_COLOR)
+                if col - 1 in soft:
+                    c.font = Font(bold=True, color=SOFT_COLOR)
+                    c.fill = PatternFill("solid", fgColor=SOFT_FILL)
+                elif col - 1 in need:
+                    c.font = Font(bold=True, color="FFFFFF")
+                    c.fill = PatternFill("solid", fgColor=NEED_COLOR)
                 if x["status"] == "만료":
                     c.fill = PatternFill("solid", fgColor=EXPIRED_FILL)
                     c.font = Font(strike=True, color="808080")
@@ -328,7 +677,7 @@ def export_xlsx(shipper_id: str) -> tuple[str, bytes]:
                 c = ws.cell(i, exp)
                 c.fill = PatternFill("solid", fgColor=SOON_FILL)
                 c.font = Font(bold=True)
-    for i, w in enumerate([34, 16, 18, 22, 16, 12, 12, 12, 24], start=1):
+    for i, w in enumerate(column_widths(ls), start=1):
         ws.column_dimensions[ws.cell(1, i).column_letter].width = w
     buf = io.BytesIO()
     wb.save(buf)
@@ -545,11 +894,18 @@ def _format(sid: str, h: dict[str, str], ls: list[dict]) -> None:
                     )
                 )
             for c in x.get("need", []):
+                soft = c in x.get("soft", [])
                 reqs.append(
                     fmt(
                         r,
-                        {"textFormat": {"bold": True, "foregroundColor": rgb(NEED_COLOR)}},
-                        "textFormat",
+                        {
+                            "textFormat": {
+                                "bold": True,
+                                "foregroundColor": rgb(SOFT_COLOR if soft else "FFFFFF"),
+                            },
+                            "backgroundColor": rgb(SOFT_FILL if soft else NEED_COLOR),
+                        },
+                        "textFormat,backgroundColor",
                         c,
                         c + 1,
                     )
@@ -567,15 +923,23 @@ def _format(sid: str, h: dict[str, str], ls: list[dict]) -> None:
                     }
                 }
             )
-    reqs.append(
-        {
-            "updateDimensionProperties": {
-                "range": {"sheetId": gid, "dimension": "COLUMNS", "startIndex": 0, "endIndex": n},
-                "properties": {"pixelSize": 140},
-                "fields": "pixelSize",
+    for c, w in enumerate(
+        column_widths(ls)
+    ):  # 글자 폭에 맞춘 열 너비(엑셀과 같은 기준, 1글자 ≈ 7px)
+        reqs.append(
+            {
+                "updateDimensionProperties": {
+                    "range": {
+                        "sheetId": gid,
+                        "dimension": "COLUMNS",
+                        "startIndex": c,
+                        "endIndex": c + 1,
+                    },
+                    "properties": {"pixelSize": w * 7 + 10},
+                    "fields": "pixelSize",
+                }
             }
-        }
-    )
+        )
     _call("POST", f"{SHEETS_API}/{sid}:batchUpdate", h, json={"requests": reqs})
 
 
@@ -591,7 +955,7 @@ def sync(shipper_id: str) -> dict:
     if not h:
         return {"ok": False, "reason": "구글 로그인 필요(token.json 없음 또는 만료)."}
     recs = _records(shipper_id)
-    ls = lines(recs)
+    ls = lines(recs, settings=_settings(shipper_id))
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
     folder = shipper_folder(root, shipper_id, h)
     sid, url = _find_or_create(shipper_id, folder, h)

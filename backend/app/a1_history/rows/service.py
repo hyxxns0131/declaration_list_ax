@@ -21,7 +21,7 @@ from app.a1_history.crosscheck.service import (
     merge_ai,
 )
 from app.a1_history.groups.service import recompute  # 자동 묶기 + 사람이 정한 신고건(HS 11/30)
-from app.a1_history.missing.service import DOC_LABELS, missing_docs
+from app.a1_history.missing.service import DOC_LABELS, is_mark, missing_docs
 from app.a1_history.price.service import fill_prices
 from app.a1_history.rows.build import build_rows, find_bl, merge_with_existing
 from app.a1_history.rows.names import apply_name_style
@@ -221,6 +221,13 @@ def rebuild_bl(
     new_rows = build_rows(shipper_id, docs, settings, cargo)
     existing = [r for r in existing if not r.manual]  # 직접 추가한 행은 서류 행과 짝짓지 않는다
     rows, created, updated = merge_with_existing(new_rows, existing)
+    if any(
+        r.model for r in rows
+    ):  # 모델 행이 생기면 B/L만 있을 때 만든 빈 행은 지운다(LSY 요청 12/08)
+        used = set(created) | set(updated)
+        work_db_more.delete_rows(
+            [o.row_id for o in existing if o.row_id not in used and _placeholder(o)]
+        )
     for r in rows:
         if r.row_id in updated:
             old = next((o for o in existing if o.row_id == r.row_id), None)
@@ -236,6 +243,21 @@ def rebuild_bl(
     work_db.save_rows(rows)
     recompute(shipper_id)
     return created, updated
+
+
+def _placeholder(row: HistoryRow) -> bool:
+    """B/L 서류만 있을 때 만든 빈 행: 모델 없음, 제품명 칸이 '○○ 자료 추가 필요' 표시뿐,
+    담당자 확정 값·승인번호·확인함 없음, 직접 추가한 행 아님. 이런 행만 자동으로 지운다."""
+    name = row.cells.get(C_NAME_KO)
+    return (
+        not row.model
+        and not row.manual
+        and not row.locked
+        and not row.confirmed
+        and name is not None
+        and is_mark(name.ai_value)
+        and all(c.final_value is None for c in row.cells.values())
+    )
 
 
 def simulate(
