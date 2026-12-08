@@ -24,7 +24,7 @@ import { colors, font, space } from "@/components/ui/tokens";
 import { patchCell } from "@/lib/api/history";
 import type { HistorySheetOut } from "@/lib/api/judge";
 import { fmtCell, shown } from "@/lib/format";
-import { YELLOW_BG, YELLOW_INK, cellLevel, useRequiredColumns } from "@/components/judge/cellLevel";
+import { YELLOW_BG, YELLOW_INK, YELLOW_MARK, cellLevel, useRequiredColumns } from "@/components/judge/cellLevel";
 import type { RequiredColumns } from "@/lib/api/judge";
 import { JUDGE } from "@/lib/text/judge";
 import type { CellValue, Declaration, HistoryRow } from "@/lib/types/history";
@@ -130,9 +130,12 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
   const lock = locked(line.row);
   // 확인할 칸 이름 — 가로로 넘기기 전에도 보이게 맨 앞(신고건 칸)에 ⚠ 표시(피드백 11월 '첫 열에 느낌표', 12/03)
   // 12/08 LSY: ⚠는 빨강(꼭 필요한 칸이 비었거나 서류끼리 다름) 칸만
-  const issues = columns.filter((col) => cellLevel(line.row, col, req) === "red");
+  // 빨강 칸이 있으면 빨간 ⚠, 확인할(노랑) 칸만 있으면 노란 ⚠
+  const reds = columns.filter((col) => cellLevel(line.row, col, req) === "red");
+  const yellows = reds.length ? [] : columns.filter((col) => cellLevel(line.row, col, req) === "yellow");
+  const issues = reds.length ? reds : yellows;
   const warn = issues.length > 0 && (
-    <span title={F.rowIssues(issues)} aria-label={F.rowIssues(issues)} style={{ color: colors.mismatch, fontWeight: 700 }}>
+    <span title={F.rowIssues(issues)} aria-label={F.rowIssues(issues)} style={{ color: reds.length ? colors.mismatch : YELLOW_MARK, fontWeight: 700 }}>
       ⚠
     </span>
   );
@@ -186,7 +189,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
               cursor: canEdit ? "cell" : "default",
               // 문제 칸(12/04): 빨간 굵은 글자로만 표시(LSY: 색·표시 중 하나만). 빈 칸은 '확인 필요'
               color: check ? ink : c === 0 ? colors.muted : colors.text, // 고칠 수 없는 칸도 진하게(12/04)
-              fontWeight: check || (c === 0 && line.newGroup) ? 700 : 400,
+              fontWeight: red || (c === 0 && line.newGroup) ? 700 : 400,
               background: check
                 ? softBg
                 : c < STICKY_LEFT.length

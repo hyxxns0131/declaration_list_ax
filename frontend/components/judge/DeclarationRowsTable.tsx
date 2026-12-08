@@ -7,7 +7,7 @@ import { JUDGE_COLUMNS } from "@/components/judge/JudgeEvidence";
 import { ColorCell } from "@/components/judge/ColorCell";
 import { NoteCell } from "@/components/judge/NoteCell";
 import { useSheetGrid } from "@/components/judge/useSheetGrid";
-import { YELLOW_BG, YELLOW_INK, cellLevel } from "@/components/judge/cellLevel";
+import { YELLOW_BG, YELLOW_INK, YELLOW_MARK, cellLevel, hasYellow } from "@/components/judge/cellLevel";
 import type { RequiredColumns } from "@/lib/api/judge";
 import { primaryColumn } from "@/components/judge/groupDiff";
 import { shown } from "@/lib/format";
@@ -130,10 +130,16 @@ export function DeclarationRowsTable({
                 }}
               >
                 <td style={{ ...td, whiteSpace: "nowrap" }}>
-                  {why && (
+                  {why ? (
                     <span title={why} aria-label={why} style={{ color: colors.mismatch, fontWeight: 700, marginLeft: 4 }}>
                       ⚠
                     </span>
+                  ) : (
+                    hasYellow(row, COLS, req) && (
+                      <span title={P.levelYellow} aria-label={P.levelYellow} style={{ color: YELLOW_MARK, fontWeight: 700, marginLeft: 4 }}>
+                        ⚠
+                      </span>
+                    )
                   )}
                 </td>
                 {COLS.map((column, c) => {
