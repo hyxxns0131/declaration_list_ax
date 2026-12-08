@@ -106,9 +106,21 @@ def test_part_word_and_all_candidates_in_evidence():
     assert _spec_from_reports(_row("STONEWARE (CREAM)"), _ctx(parts))[0] == "깊이 2.5cm 이상"
     r = _row("식탁용식기")
     r.set_ai(C_MATERIAL, "도자기제")
-    r.set_ai(C_NAME_EN, "STONEWARE (MERINGUE/CAMOMILLE)")
+    r.set_ai(C_NAME_EN, "STONEWARE (CAMOMILLE)")
     _spec(r, _ctx(parts))
     c = r.cells[C_SPEC]
     assert c.ai_value is None and "후보 5개는 근거에" in c.memo
     assert any("COOL MINT 접시 깊이 2.5cm 미만" in e.note for e in c.evidence)
     assert len([e for e in c.evidence if e.source == "TEST_REPORT"]) == 5
+
+
+def test_names_in_product_give_all_their_specs():
+    """12/08 LSY: 제품명 속 이름(MERINGUE)에 맞는 검체가 BOWL(이상)·SPOON(미만)이면 두 구분 모두."""
+    parts = [
+        SamplePart(part="MERINGUE BOWL (2.5 이상)", material="도자기제"),
+        SamplePart(part="MERINGUE SPOON (2.5 미만)", material="도자기제"),
+        SamplePart(part="CREAM BOWL (2.5 이상)", material="도자기제"),
+    ]
+    got = _spec_from_reports(_row("STONEWARE (MERINGUE/CAMOMILLE/NUTMEG BABY)"), _ctx(parts))
+    assert got and got[0] == "깊이 2.5cm 이상 / 깊이 2.5cm 미만"
+    assert "MERINGUE SPOON" in got[1] and "CREAM" not in got[1]

@@ -671,7 +671,22 @@ def _spec_from_reports(
                 items = pick
                 break
         else:
-            return None
+            # 제품명 속 이름(MERINGUE/CAMOMILLE …)에 맞는 검체가 여러 구분이면 그 구분을 모두 넣는다(12/08 LSY).
+            # 세트 제품이면 구분이 여럿일 수 있다 — 노란 확인 칸, 어느 검체에서 왔는지 근거에
+            named = [
+                x
+                for x in items
+                if _part_name_hits(x[1].split(" · ")[0], text)
+                or _part_word_hits(x[1].split(" · ")[0], text)
+            ]
+            if not named:
+                return None
+            conds = list(dict.fromkeys(x[0] for x in named))
+            parts = ", ".join(dict.fromkeys(f"{x[1]}({x[0]})" for x in named))
+            nos = ", ".join(dict.fromkeys(x[3] for x in named))
+            return " / ".join(
+                conds
+            ), f"{SPEC_REPORT_NOTE}: 실적 {nos} 제품명 속 이름의 검체 {parts}"
     c, part, color, no = items[0]
     detail = f" 검체 '{part}'" if part else ""
     if color and color_words_in(color, up):
