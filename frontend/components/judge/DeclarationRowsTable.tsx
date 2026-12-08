@@ -7,7 +7,7 @@ import { JUDGE_COLUMNS } from "@/components/judge/JudgeEvidence";
 import { ColorCell } from "@/components/judge/ColorCell";
 import { NoteCell } from "@/components/judge/NoteCell";
 import { useSheetGrid } from "@/components/judge/useSheetGrid";
-import { YELLOW_BG, YELLOW_INK, YELLOW_MARK, cellLevel, hasYellow } from "@/components/judge/cellLevel";
+import { YELLOW_BG, YELLOW_INK, YELLOW_MARK, cellLevel, hasYellow, specNotNeeded } from "@/components/judge/cellLevel";
 import type { RequiredColumns } from "@/lib/api/judge";
 import { primaryColumn } from "@/components/judge/groupDiff";
 import { shown } from "@/lib/format";
@@ -25,7 +25,7 @@ export const COLOR_COLUMN = "색상";
 const NOTE_COLUMN = "비고";
 // 색상 칸은 늘 보임(12/01, B사 시트 모양). [근거]를 누르면 칸 아래에 근거가 열림(12/07, ColorCell)
 const BASIC = [MODEL_COLUMN, JUDGE_COLUMNS.maker, JUDGE_COLUMNS.material, COLOR_COLUMN, JUDGE_COLUMNS.record];
-const EDITABLE = new Set<string>([JUDGE_COLUMNS.material, JUDGE_COLUMNS.record, JUDGE_COLUMNS.maker]);
+const EDITABLE = new Set<string>([JUDGE_COLUMNS.material, JUDGE_COLUMNS.record, JUDGE_COLUMNS.maker, JUDGE_COLUMNS.spec]);
 
 const th = { textAlign: "left", padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.sm } as const;
 const td = { padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.md, verticalAlign: "top", overflow: "hidden", overflowWrap: "anywhere" } as const;
@@ -201,8 +201,16 @@ export function DeclarationRowsTable({
                         <NoteCell text={value} />
                       ) : column === COLOR_COLUMN ? (
                         <ColorCell row={row} column={column} value={value} />
-                      ) : !EDITABLE.has(column) ? (
-                        <span title={value} style={{ display: "inline-block", maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "bottom" }}>
+                      ) : !EDITABLE.has(column) || (!value && specNotNeeded(row, column, req)) ? (
+                        // 제품명은 줄을 바꿔 전부 보임(12/08 LSY: 영문 제품명이 '…'로 잘려 재질 구분 판단을 못 봄)
+                        <span
+                          title={value}
+                          style={
+                            column.includes("제품명")
+                              ? { display: "inline-block", maxWidth: "100%", whiteSpace: "normal", overflowWrap: "anywhere" }
+                              : { display: "inline-block", maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "bottom" }
+                          }
+                        >
                           {value}
                         </span>
                       ) : (

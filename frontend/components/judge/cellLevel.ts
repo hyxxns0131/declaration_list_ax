@@ -29,6 +29,11 @@ function isRequired(row: HistoryRow, column: string, req: RequiredColumns | null
   return req.spec_families.some((f) => mat.includes(f)); // 재질 구분은 유리·도자기·법랑·옹기일 때만
 }
 
+/** 재질 구분 칸인데 재질이 4종(유리·도자기·법랑·옹기)이 아니라 구분이 필요 없는 칸(12/08 LSY: '자료 없음' 안 띄움) */
+export function specNotNeeded(row: HistoryRow, column: string, req: RequiredColumns | null): boolean {
+  return !!req && column === req.spec_column && !isRequired(row, column, req);
+}
+
 /** 기준 목록을 못 받으면(null) 예전처럼 문제 표시가 있는 칸은 모두 빨강 */
 export function cellLevel(row: HistoryRow, column: string, req: RequiredColumns | null): CellLevel {
   if (row.status === "승인") return null;
