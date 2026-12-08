@@ -147,7 +147,7 @@ export function ItemSheetView({ embedded = false }: { embedded?: boolean } = {})
         ) : rows.length === 0 ? (
           <EmptyState text={P.empty} />
         ) : (
-          <FinalEditTable shipperId={shipperId} rows={rows} decls={decls} columns={cols} />
+          <FinalEditTable shipperId={shipperId} rows={rows} decls={decls} columns={cols} onGroupsChanged={load} />
         )}
       </Card>
 

@@ -21,7 +21,7 @@ import { toTsv } from "@/components/judge/useSheetGrid";
 import { Button } from "@/components/ui/Button";
 import { ErrorLine } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
-import { patchCell } from "@/lib/api/history";
+import { moveToGroup, patchCell, undoGroups } from "@/lib/api/history";
 import type { HistorySheetOut } from "@/lib/api/judge";
 import { fmtCell, shown } from "@/lib/format";
 import { ROW_LINE } from "@/components/judge/rowLine";
@@ -258,11 +258,13 @@ export function FinalEditTable({
   rows,
   decls,
   columns,
+  onGroupsChanged,
 }: {
   shipperId: string;
   rows: HistoryRow[];
   decls: Declaration[];
   columns: string[];
+  onGroupsChanged?: () => void; // 신고건 합치기·나누기 뒤 행·신고건 다시 읽기(12/08)
 }) {
   const [data, setData] = useState<HistoryRow[]>(rows);
   const req = useRequiredColumns();
@@ -511,18 +513,56 @@ export function FinalEditTable({
 
   // 엑셀에서 복사한 칸(탭·줄바꿈)을 고른 칸부터 붙여 넣기(12/01). 고칠 수 없는 칸(승인 행·계산 칸)은 건너뜀
   const [pasteNote, setPasteNote] = useState("");
-  // 품목사항으로 넘길 행 고르기(12/03 회의): 처음 고른 행의 신고건 안에서만 자유롭게. 다 빼면 다른 신고건도 고를 수 있음
+  // 행 고르기: 품목사항으로 넘기기(한 신고건 안에서만, 12/03 회의) + 신고건 합치기·나누기(여러 신고건, 12/08 기업 피드백).
+  // declId = 처음 고른 행의 신고건(합치기는 여기로 모은다), decls = 고른 행들의 신고건
   const router = useRouter();
-  const [picked, setPicked] = useState<{ declId: string; ids: string[] }>({ declId: "", ids: [] });
+  const [picked, setPicked] = useState<{ declId: string; ids: string[]; decls: Record<string, string> }>({ declId: "", ids: [], decls: {} });
+  const clearPick = () => setPicked({ declId: "", ids: [], decls: {} });
   const onPick = useCallback((line: Line) => {
     setPicked((p) => {
-      if (!line.declId || (p.declId && p.declId !== line.declId)) return p;
-      const ids = p.ids.includes(line.row.row_id) ? p.ids.filter((x) => x !== line.row.row_id) : [...p.ids, line.row.row_id];
-      return { declId: ids.length ? line.declId : "", ids };
+      if (!line.declId) return p;
+      const id = line.row.row_id;
+      const decls = { ...p.decls };
+      const ids = p.ids.includes(id) ? p.ids.filter((x) => x !== id) : [...p.ids, id];
+      if (ids.includes(id)) decls[id] = line.declId;
+      else delete decls[id];
+      return { declId: ids.length ? decls[ids[0]] : "", ids, decls };
     });
   }, []);
+  const pickedDecls = [...new Set(Object.values(picked.decls))];
+  const oneDecl = pickedDecls.length === 1;
+  const [groupBusy, setGroupBusy] = useState(false);
+  const [groupNote, setGroupNote] = useState("");
+  const groupAct = async (fn: () => Promise<string>) => {
+    setGroupBusy(true);
+    setError(null);
+    try {
+      setGroupNote(await fn());
+      clearPick();
+      onGroupsChanged?.();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setGroupBusy(false);
+    }
+  };
+  const groupName = (did: string) => all.find((x) => x.declId === did)?.group ?? did;
+  const mergePicked = () =>
+    groupAct(async () => {
+      const into = picked.declId;
+      await moveToGroup(shipperId, picked.ids, into);
+      return F.merged(picked.ids.length, groupName(into));
+    });
+  const splitPicked = () =>
+    groupAct(async () => {
+      await moveToGroup(shipperId, picked.ids, "new");
+      return F.split(picked.ids.length);
+    });
+  const manualPicked = picked.ids.filter((id) => data.find((r) => r.row_id === id)?.group_override);
+  const undoPicked = () =>
+    groupAct(async () => F.undone((await undoGroups(shipperId, { rowIds: manualPicked })).rows));
   const goItems = () => {
-    if (!picked.ids.length) return;
+    if (!picked.ids.length || !oneDecl) return;
     router.push(
       `/judge/items/?rows=${encodeURIComponent(picked.ids.join(","))}&decl=${encodeURIComponent(picked.declId)}`,
     ); // decl: 품목사항 화면이 열리면 그 신고건 구글 시트를 자동으로 만든다(12/04)
@@ -724,16 +764,33 @@ export function FinalEditTable({
       )}
       {error !== null && <ErrorLine error={error} />}
       <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
-        <Button small variant="primary" disabled={!picked.ids.length} onClick={goItems}>
+        <Button small variant="primary" disabled={!picked.ids.length || !oneDecl || groupBusy} onClick={goItems} title={oneDecl ? undefined : F.itemsOneDecl}>
           {F.toItems(picked.ids.length)}
         </Button>
+        <span style={{ color: colors.border }}>|</span>
+        <Button small disabled={pickedDecls.length < 2 || groupBusy} onClick={mergePicked} title={F.mergeHint}>
+          {F.merge}
+        </Button>
+        <Button small disabled={!picked.ids.length || groupBusy} onClick={splitPicked} title={F.splitHint}>
+          {F.splitBtn}
+        </Button>
+        <Button small disabled={!manualPicked.length || groupBusy} onClick={undoPicked} title={F.undoHint}>
+          {F.undo}
+        </Button>
         {picked.ids.length > 0 && (
-          <Button small onClick={() => setPicked({ declId: "", ids: [] })}>
+          <Button small onClick={clearPick}>
             {F.pickClear}
           </Button>
         )}
-        <span style={{ fontSize: font.sm, color: colors.muted }}>{picked.ids.length ? F.pickedIn(all.find((x) => x.declId === picked.declId)?.group ?? "") : F.pickHint}</span>
+        <span style={{ fontSize: font.sm, color: colors.muted }}>
+          {picked.ids.length ? (oneDecl ? F.pickedIn(groupName(picked.declId)) : F.pickedMany(pickedDecls.length, picked.ids.length)) : F.pickHint}
+        </span>
       </div>
+      {groupNote && (
+        <div style={{ fontSize: font.sm, color: colors.muted }} aria-live="polite">
+          {groupNote}
+        </div>
+      )}
       <RowFilter value={filter} onChange={setFilter} columns={columns} shown={nRows} total={all.length} unit="행" />
       {nRows === 0 && <div style={{ fontSize: font.sm, color: colors.muted }}>{JUDGE.rowFilter.none}</div>}
       <div style={{ overflow: "auto", maxHeight: "70vh" }}>
@@ -803,7 +860,7 @@ export function FinalEditTable({
                   onDown={onDown}
                   onStart={onStart}
                   picked={picked.ids.includes(l.row.row_id)}
-                  pickable={!!l.declId && (!picked.declId || picked.declId === l.declId)}
+                  pickable={!!l.declId}
                   onPick={onPick}
                 />
               );

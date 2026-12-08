@@ -143,7 +143,6 @@ def test_new_shipper_folder_by_alias(monkeypatch):
     assert s.shipper_folder_name("A") == "A사"
 
 
-
 # --- 12/02 B사: 모델 폴더 대신 실적번호 폴더, 파일 이름 제각각 ---
 B_TREE = {
     "ROOT": [{"id": "b", "name": "B사", "mimeType": DIR}],

@@ -9,6 +9,9 @@ from app.core.schema.history import C_BL, HistoryRow
 from app.core.schema.shipper import ShipperSettings
 
 KEY_LABELS = ("모선", "제조사", "재질", "색상")
+# 담당자가 직접 한 신고건으로 합친 행(같은 group_override, 12/08 기업 피드백: 실적번호가 달라도 한 건으로 묶는 경우)은
+# 재질·색상이 달라도 막지 않는다. 모선·제조사는 신고건의 반드시 조건이라 계속 막는다(AGENTS 4-5 grouping/split).
+HARD_KEYS = 2
 
 
 def check_one_declaration(rows: list[HistoryRow], settings: ShipperSettings) -> list[str]:
@@ -23,9 +26,11 @@ def check_one_declaration(rows: list[HistoryRow], settings: ShipperSettings) -> 
             f"화주가 다른 행이 섞여 있습니다({', '.join(shippers)}사) → 화주별로 나눠 고르세요"
         )
     first = key_tuple(row_key(rows[0], settings))
+    manual = rows[0].group_override
+    checked = HARD_KEYS if manual and all(r.group_override == manual for r in rows) else 4
     for r in rows[1:]:
         k = key_tuple(row_key(r, settings))
-        diff = [KEY_LABELS[i] for i in range(4) if k[i] != first[i]]
+        diff = [KEY_LABELS[i] for i in range(checked) if k[i] != first[i]]
         if diff:
             reasons.append(
                 f"{r.text(C_BL)} {r.model}: 첫 행({rows[0].text(C_BL)} {rows[0].model})과 "
