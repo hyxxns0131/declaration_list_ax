@@ -24,6 +24,7 @@ import { colors, font, space } from "@/components/ui/tokens";
 import { patchCell } from "@/lib/api/history";
 import type { HistorySheetOut } from "@/lib/api/judge";
 import { fmtCell, shown } from "@/lib/format";
+import { ROW_LINE } from "@/components/judge/rowLine";
 import { YELLOW_BG, YELLOW_INK, YELLOW_MARK, cellLevel, useRequiredColumns } from "@/components/judge/cellLevel";
 import type { RequiredColumns } from "@/lib/api/judge";
 import { JUDGE } from "@/lib/text/judge";
@@ -67,7 +68,7 @@ const diffCell = (bg: string) =>
   }) as const;
 const tdBase = {
   padding: "4px 8px",
-  borderBottom: `1px solid ${colors.border}`,
+  borderBottom: `1px solid ${ROW_LINE}`, // 가로줄 진하게(12/08 기업 피드백)
   borderRight: `1px solid ${colors.border}`, // 연한 세로 구분선(엑셀 격자)
   userSelect: "none" as const, // 끌어서 칸 고를 때 브라우저 글자 선택(회색 칠) 막음 — 복사는 Ctrl+C(칸 단위), 12/08 LSY
   fontSize: font.sm,
