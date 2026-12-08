@@ -461,7 +461,7 @@ export function RecordGrid({
                       }}
                       style={cellStyle(r, c, row)}
                     >
-                      {v || (row.need?.includes(c) ? <span style={{ color: colors.muted, fontStyle: "italic" }}>{S.needCheck}</span> : null)}
+                      {v || (row.need?.includes(c) ? <span style={{ color: colors.mismatch, fontWeight: 600 }}>{S.needCheck}</span> : null)}
                     </td>
                   );
                 })}
