@@ -202,7 +202,15 @@ export function DeclarationRowsTable({
                       ) : column === COLOR_COLUMN ? (
                         <ColorCell row={row} column={column} value={value} />
                       ) : !EDITABLE.has(column) || (!value && specNotNeeded(row, column, req)) ? (
-                        <span title={value} style={{ display: "inline-block", maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "bottom" }}>
+                        // 제품명은 줄을 바꿔 전부 보임(12/08 LSY: 영문 제품명이 '…'로 잘려 재질 구분 판단을 못 봄)
+                        <span
+                          title={value}
+                          style={
+                            column.includes("제품명")
+                              ? { display: "inline-block", maxWidth: "100%", whiteSpace: "normal", overflowWrap: "anywhere" }
+                              : { display: "inline-block", maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "bottom" }
+                          }
+                        >
                           {value}
                         </span>
                       ) : (
