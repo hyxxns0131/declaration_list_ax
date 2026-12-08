@@ -301,6 +301,7 @@ export const JUDGE = {
     basis: "근거",
     candidates: "후보",
     noCandidates: "고를 후보가 없습니다 — 확인 필요로 둡니다",
+    specParts: (parts: string[]) => (parts.length ? `성적서 검체: ${parts.join(", ")}` : "성적서"),
     direct: "직접 입력",
     apply: "이 값으로",
     noEvidence: "근거 없음 — 확인 필요",
