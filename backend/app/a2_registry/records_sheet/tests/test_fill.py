@@ -31,7 +31,7 @@ def test_fill_record_keeps_existing_and_uses_unipass(monkeypatch):
     )
     rec = Record(record_no="202300000001")
     done = fill.fill_record(rec, [_row("202300000001", "도자기제")], ["2BB"])
-    assert done == ["신청일", "검체 재질"]
+    assert set(done) == {"신청일", "검체 재질"}
     assert rec.applied_on == "2023-01-01" and rec.sample_parts[0].material == "도자기제"
     assert {e.source for e in rec.evidence} == {"UNIPASS", "HISTORY"}
     kept = Record(
@@ -47,3 +47,45 @@ def test_fill_record_without_unipass():
     rec = Record(record_no="202300000003")
     assert fill.fill_record(rec, [], None) == []
     assert rec.applied_on is None
+
+
+def test_db_samples_a_style_and_b_style():
+    a = [
+        {
+            "실적접수번호": "202300000001.0",
+            "부품": "뚜껑",
+            "검체 재질": "금속제",
+            "재질 구분": "금속제, 고무제",
+        },
+        {"실적접수번호": "202300000001.0", "재질 구분": "금속제, 고무제", "자동 비고": "서류"},
+    ]
+    assert [(p.material, p.part) for p in fill.db_samples(a)] == [("금속제", "뚜껑")]
+    b = [
+        {"실적접수번호": "202300000002.0", "재질 구분": "도자기제", "색상": "CHAMBRAY BOWL"},
+        {"실적접수번호": "202300000002.0", "재질 구분": "도자기제", "색상": "-"},
+    ]
+    got = fill.db_samples(b)
+    assert [(p.material, p.color) for p in got] == [("도자기제", "CHAMBRAY BOWL"), ("도자기제", "")]
+
+
+def test_fill_record_from_db_fills_only_blanks():
+    rec = Record(
+        record_no="202300000002",
+        sample_parts=[SamplePart(), SamplePart(material="고무제", color="검정")],
+    )
+    db = [
+        {
+            "실적접수번호": "202300000002",
+            "부품": "본체",
+            "검체 재질": "도자기제",
+            "색상": "흰색",
+            "신청일": "2023-01-05 00:00:00",
+            "규격 구분": "깊이 2.5cm 이상",
+        },
+        {"실적접수번호": "202300000002", "부품": "패킹", "검체 재질": "고무제", "색상": "회색"},
+    ]
+    done = fill.fill_record(rec, [], None, db)
+    assert "신청일" in done and rec.applied_on == "2023-01-05"
+    assert rec.spec_class == "깊이 2.5cm 이상"
+    assert (rec.sample_parts[0].material, rec.sample_parts[0].part) == ("도자기제", "본체")
+    assert (rec.sample_parts[1].part, rec.sample_parts[1].color) == ("패킹", "검정")

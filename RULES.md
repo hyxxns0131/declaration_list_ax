@@ -398,14 +398,14 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 
 | 조건 | 강도 | 근거 |
 |---|---|---|
-| 같은 모선 (화물관리번호 앞 11자리) | **반드시** | [미팅][PDF] — 앞 11자리 판정은 확인 필요 2 |
-| 같은 해외제조업소 코드 | **반드시** | [미팅][기존 `group_by_maker`] — 코드로 비교, 코드가 없을 때만 이름(HS 결정 12/04) |
+| 같은 모선 (화물관리번호 앞 11자리) | 기본 켬(화주 설정 `group_by_vessel`) | [미팅][PDF] — 앞 11자리 판정은 확인 필요 2 |
+| 같은 해외제조업소 코드 | 기본 켬(화주 설정 `group_by_maker`) | [미팅][기존 `group_by_maker`] — 코드로 비교, 코드가 없을 때만 이름(HS 결정 12/04) |
 | 같은 재질 | 보통(화주 설정) | [미팅][기존] |
 | 같은 색상 / 같은 내색 | 화주·제품별(설정) | [미팅][제안서 개선 ②] |
 | 신고건당 최대 행 수 | 화주 설정 | [제안서][PDF] B사 5개 |
 | 정렬 기준(품목군 등) | 화주 설정 | [제안서 개선 ②] |
 
-- 반드시 조건을 어기는 묶음은 만들지 않는다. 사람이 강제로 묶으면 `warnings`에 남긴다.
+- 묶음 조건 4개(모선·제조사·재질·색상)는 모두 화주 설정으로 끌 수 있다(HS 요청 12/07, 전에는 모선·제조사가 '반드시'). 끌 때 화면이 "정말 해제하시겠습니까?"를 묻는다. 켜진 조건을 어기는 묶음은 만들지 않고, 사람이 강제로 묶으면 `warnings`에 남긴다. 모선·제조사 끄기의 실제 묶음 반영은 LSY `a3_judge/grouping` 연결 뒤(그 전에는 화면에 '연결 전').
 - **사람이 바꾼 묶음을 존중한다:** 빈 행 구간 = 신고 1건. 재질이 섞여 있어도 한 건으로 보고, 묶음 재질 = 합집합. 행 이동은 수정으로 보지 않는다 [기존].
 - **묶음 재질 규칙:** 한 신고건에 재질이 다른 행이 있으면, 그 신고가 쓰는 실적 중 하나가 모든 재질을 포함해야 한다. 아니면 재질 칸에 "신고 묶음 규칙 위배" 표시(`one_record_per_declaration`, B사는 끔) [기존].
 
@@ -482,7 +482,7 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 - 신청서의 다른 칸(공통사항, 한글표시사항 7개 항목, 현품사진 첨부)은 범위 밖이다. 필수 칸 범위는 확인 필요 5.
 
 ### 11-11. 화주별 특이 규칙
-화주별 차이는 코드가 아니라 `backend/rules/shippers/<id>.json`의 스위치로만 둔다. 키 이름은 기존 도구 `CompanyRules` 필드 이름을 그대로 쓰고, 기존에 없는 키는 (제안)이다. A3가 쓰는 키(`prefer_past_factory_code` `spare_same_as_model` `group_by_maker` `group_by_color` `one_record_per_declaration` `same_record_same_spec`)는 `core/schema/shipper.py`에 기본값과 함께 정식으로 적었다(LSY 요청, KHS 12/04). 화면 묶음은 [DESIGN.md 7장](DESIGN.md#7-화주-설정-첨부-화면-2).
+화주별 차이는 코드가 아니라 `backend/rules/shippers/<id>.json`의 스위치로만 둔다. 키 이름은 기존 도구 `CompanyRules` 필드 이름을 그대로 쓰고, 기존에 없는 키는 (제안)이다. A3가 쓰는 키(`prefer_past_factory_code` `spare_same_as_model` `group_by_vessel` `group_by_maker` `group_by_color` `one_record_per_declaration` `same_record_same_spec`)는 `core/schema/shipper.py`에 기본값과 함께 정식으로 적었다(LSY 요청, KHS 12/04). 화면 묶음은 [DESIGN.md 7장](DESIGN.md#7-화주-설정-첨부-화면-2).
 
 | 화면 묶음 | 키 | 뜻 | 기본 | A사(가전) | B사(주방용품) |
 |---|---|---|---|---|---|
@@ -495,7 +495,8 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 | 재질·실적 | `same_record_same_spec` | 같은 실적을 쓰는 행은 재질 구분도 같게 | true | 확인 필요 | 확인 필요 |
 | 재질·실적 | `color_check` | 시험성적서 색상과 현품 색상 비교 | true | false (접촉부 색 변화 거의 없음) | true (실적이 색상별) |
 | 재질·실적 | `material_source_order` (제안) | 재질 판단 근거 순서 | 이력·신고서·성적서·사진 | 기본 | 확인 필요 |
-| 신고 묶음 | `group_by_maker` | 제조사가 같아야 같은 신고 | true (끌 수 없음) | true | true |
+| 신고 묶음 | `group_by_vessel` | 모선이 같아야 같은 신고 | true | true | true |
+| 신고 묶음 | `group_by_maker` | 제조사가 같아야 같은 신고 | true | true | true |
 | 신고 묶음 | `group_by_material` (제안) | 재질이 같아야 같은 신고 | true | true | true |
 | 신고 묶음 | `group_by_color` | 색상이 같아야 같은 신고 | false | false | true |
 | 신고 묶음 | `color_basis` (제안, 신규 설정 — 기존 도구에 없음, 제안서 개선 ②) | 색상 기준(내색/외색) | — | — | 내색 |
