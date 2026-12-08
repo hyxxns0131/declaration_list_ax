@@ -52,8 +52,11 @@ const STICKY_LEFT = [0]; // 신고건 칸만 고정(B/L은 고정 안 함), 너�
 const stickyCol = (c: number, bg: string) =>
   c < STICKY_LEFT.length ? ({ position: "sticky", left: STICKY_LEFT[c], background: bg, zIndex: 3, boxSizing: "border-box" } as const) : {};
 // 신고건 칸 고정 너비 + 그 옆 구분 칸(따로 한 칸, 12/04 LSY): 둘 다 왼쪽 고정, 구분 오른쪽에 진한 선으로 B/L과 나눔
-const GROUP_W = 150;
-const DIFF_W = 170;
+// 머리글 오른쪽 끝을 끌어 바꿀 수 있음(표의 CSS 변수 --gw·--dw, 12/08 LSY). 구분 칸 기본은 좁게(170 → 110)
+const GROUP_KEY = "__group";
+const DIFF_KEY = "__diff";
+const GROUP_W = "var(--gw, 150px)";
+const DIFF_W = "var(--dw, 110px)";
 const diffCell = (bg: string) =>
   ({
     position: "sticky",
@@ -315,11 +318,26 @@ export function FinalEditTable({
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
   };
+  const resizer = (key: string) => (
+    <span
+      role="separator"
+      aria-orientation="vertical"
+      title={F.resizeCol}
+      onMouseDown={(e) => startResize(e, key)}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        setWidth(key, undefined);
+      }}
+      style={{ position: "absolute", top: 0, right: 0, width: 7, height: "100%", cursor: "col-resize", zIndex: 6 }}
+    />
+  );
   const colVars = useMemo(() => {
     const out: Record<string, string> = {};
     columns.forEach((c, j) => {
       if (widths[c]) out[`--w${j + 1}`] = `${widths[c]}px`;
     });
+    if (widths[GROUP_KEY]) out["--gw"] = `${widths[GROUP_KEY]}px`;
+    if (widths[DIFF_KEY]) out["--dw"] = `${widths[DIFF_KEY]}px`;
     return out;
   }, [columns, widths]);
 
@@ -422,8 +440,17 @@ export function FinalEditTable({
     window.addEventListener("mouseup", up);
     return () => window.removeEventListener("mouseup", up);
   }, []);
+  // 머리글 누르면 그 열 전체 선택 + 복사 때 머리글도 같이(엑셀처럼, 12/08 LSY). Shift+누르기 = 열 범위 넓히기
+  const [withHead, setWithHead] = useState(false);
+  const pickCol = (c: number, shift: boolean) => {
+    if (!nRows) return;
+    if (!shift || !withHead) setAnchor({ r: 0, c });
+    setCur({ r: nRows - 1, c });
+    setWithHead(true);
+  };
   const onDown = useCallback((r: number, c: number, shift: boolean) => {
     dragRef.current = true;
+    setWithHead(false);
     setCur({ r, c });
     if (!shift) setAnchor({ r, c });
   }, []);
@@ -654,7 +681,8 @@ export function FinalEditTable({
     if (!range) return;
     // 신고 사이트 숫자 칸에 바로 붙도록 숫자의 천 단위 쉼표는 빼고 복사(화면 표시는 그대로, 12/02 기업 피드백)
     const plain = (v: string) => (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(v) ? v.replace(/,/g, "") : v);
-    const text = toTsv(lines.slice(range.r1, range.r2 + 1).map((l) => l.vals.slice(range.c1, range.c2 + 1).map(plain)));
+    const head = withHead ? [[F.groupCol, ...columns].slice(range.c1, range.c2 + 1)] : [];
+    const text = toTsv([...head, ...lines.slice(range.r1, range.r2 + 1).map((l) => l.vals.slice(range.c1, range.c2 + 1).map(plain))]);
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -852,16 +880,24 @@ export function FinalEditTable({
         >
           <thead>
             <tr>
-              <th style={{ ...th, ...stickyCol(0, th.background), width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W, zIndex: 5 /* 옆으로 넘길 때 다른 머리글이 위로 지나가지 않게(12/04) */ }}>{F.groupCol}</th>
+              <th onMouseDown={(e) => pickCol(0, e.shiftKey)} style={{ ...th, cursor: "pointer", ...stickyCol(0, th.background), width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W, zIndex: 5 /* 옆으로 넘길 때 다른 머리글이 위로 지나가지 않게(12/04) */ }}>
+                {F.groupCol}
+                {resizer(GROUP_KEY)}
+              </th>
               <th title={diffCol ? F.diffHead(diffCol) : F.diffTitle} style={{ ...th, ...diffCell(th.background), zIndex: 5, overflow: "hidden", textOverflow: "ellipsis" }}>
                 {F.diffCol}
                 {diffCol && <span style={{ color: colors.muted, fontWeight: 400 }}> {diffCol.split(" (")[0].split("(")[0]}</span>}
+                {resizer(DIFF_KEY)}
               </th>
               {columns.map((c, j) => (
                 <th
                   key={c}
+                  onMouseDown={(e) => {
+                    if ((e.target as HTMLElement).getAttribute("role") !== "separator") pickCol(j + 1, e.shiftKey);
+                  }}
                   style={{
                     ...th,
+                    cursor: "pointer",
                     ...(j === 0 ? stickyCol(1, th.background) : {}),
                     color: COMPUTED.has(c) ? colors.muted : colors.text,
                     width: widths[c],

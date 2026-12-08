@@ -14,7 +14,7 @@ import { shown } from "@/lib/format";
 import { T } from "@/lib/text/common";
 import { JUDGE } from "@/lib/text/judge";
 import type { HistoryRow } from "@/lib/types/history";
-import { COL_LINE, HEAD_LINE, ROW_LINE } from "@/components/judge/rowLine";
+// 전체 등록 사항 표는 검은 격자선 없이 연한 선만(12/08 LSY, 검은 선은 검역이력 표만)
 
 const P = JUDGE.page;
 // 문제 칸 색: components/judge/cellLevel.ts(12/08 LSY: 빨강 필수 · 노랑 참고)
@@ -28,8 +28,8 @@ const NOTE_COLUMN = "비고";
 const BASIC = [MODEL_COLUMN, JUDGE_COLUMNS.maker, JUDGE_COLUMNS.material, COLOR_COLUMN, JUDGE_COLUMNS.record];
 const EDITABLE = new Set<string>([JUDGE_COLUMNS.material, JUDGE_COLUMNS.record, JUDGE_COLUMNS.maker, JUDGE_COLUMNS.spec]);
 
-const th = { textAlign: "left", padding: space.xs, borderBottom: `1px solid ${HEAD_LINE}`, borderRight: `1px solid ${COL_LINE}`, fontSize: font.sm } as const;
-const td = { padding: space.xs, borderBottom: `1px solid ${ROW_LINE}`, borderRight: `1px solid ${COL_LINE}`, fontSize: font.md, verticalAlign: "top", overflow: "hidden", overflowWrap: "anywhere" } as const;
+const th = { textAlign: "left", padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.sm } as const;
+const td = { padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.md, verticalAlign: "top", overflow: "hidden", overflowWrap: "anywhere" } as const;
 
 // 칸 너비(px). 이름에 든 낱말로 정한다 — 모든 신고건 표가 같은 값을 쓴다(12/04)
 const WIDE = ["제품명", "제조사", "재질 (", "실적접수번호", "비고"];
