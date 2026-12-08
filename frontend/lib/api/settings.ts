@@ -34,10 +34,11 @@ export type SaveShipperResult = ShipperDetail & {
 
 /** 설정 저장(저장 확인 팝업에서 [확인하고 적용]을 눌렀을 때만). 규칙 버전 날짜는 서버가 저장 성공 시각으로 자동 기록한다
  *  (회의 결정 12/05: 종료일 입력 없음) */
-export const saveShipper = (id: string, settings: ShipperValues) =>
+export const saveShipper = (id: string, settings: ShipperValues, unset?: string[]) =>
   api<SaveShipperResult>(`/settings/shippers/${encodeURIComponent(id)}`, {
     method: "PUT",
-    body: JSON.stringify({ settings }),
+    // unset: 아직 고르지 않은 채로 둘 규칙 키(새 화주, 12/08). 그 키의 값(null)은 서버가 저장하지 않는다
+    body: JSON.stringify(unset ? { settings, unset } : { settings }),
   });
 
 /** 저장 전 경고(HS 결정 12/04 (가)): 확정(확인함·승인) 안 된 행 수 — 규칙 버전 기록엔 개수만 남는다 */
@@ -54,32 +55,32 @@ export const fixRuleVersionEnd = (id: string, versionId: number, validTo: string
 /** 신규 화주 미리 검사 결과(형식·중복). 서버는 통관고유부호를 되돌려주지 않는다. A4-1 개편 11/26 */
 export interface NewShipperField {
   ok: boolean;
-  reason: string | null; // required · format · duplicate · deleted_code · prod_test_blocked · prod_not_ready
+  reason: string | null; // required · format · too_long · duplicate · deleted_code · prod_test_blocked · prod_not_ready
   message: string;
 }
 
 export interface NewShipperCheck {
   mode: "dev" | "prod";
   code: NewShipperField;
-  alias: NewShipperField;
+  name: NewShipperField;
 }
 
-/** 신규 화주 등록: 통관고유부호 + 화주 별칭만 보낸다. 내부 id는 서버가 만든다(응답 settings.shipper_id). */
-export const createShipper = (customsCode: string, alias: string) =>
+/** 신규 화주 등록: 통관고유부호 + 화주명만 보낸다(12/08). 내부 id·가명은 서버가 만든다(응답 settings.shipper_id). */
+export const createShipper = (customsCode: string, shipperName: string) =>
   api<ShipperDetail>("/settings/shippers", {
     method: "POST",
-    body: JSON.stringify({ customs_code: customsCode, alias }),
+    body: JSON.stringify({ customs_code: customsCode, shipper_name: shipperName }),
   });
 
 /** 추가 전 미리 검사. 부호가 URL·접근 로그에 남지 않게 본문(POST)으로 보낸다. */
 export const checkNewShipper = (
   customsCode: string,
-  alias: string,
+  shipperName: string,
   signal?: AbortSignal,
 ) =>
   api<NewShipperCheck>("/settings/shippers/check", {
     method: "POST",
-    body: JSON.stringify({ customs_code: customsCode, alias }),
+    body: JSON.stringify({ customs_code: customsCode, shipper_name: shipperName }),
     signal,
   });
 

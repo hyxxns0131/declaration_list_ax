@@ -4,6 +4,8 @@
 // - 화주명 옆 [⚙ 화주설정] = 그 화주의 설정 팝업(ShipperManager 한 화주 모드). 작업 화주는 바꾸지 않는다.
 //   두 버튼은 서로 감싸지 않는 별개 버튼이라 클릭이 섞이지 않는다.
 // - 목록 아래 [＋ 화주 추가] = 기존 등록 창. 등록·삭제 뒤 notifyShippersChanged로 공통 목록을 바로 다시 읽는다.
+//   등록 성공(2차 기업 미팅 12/08): 창을 닫고 목록을 다시 읽은 뒤 새 화주를 작업 화주로 고르고, 그 화주의 설정 팝업을
+//   바로 연다(공통 기본 규칙이 들어간 상태). 실패하면 등록 창이 입력값과 오류를 그대로 보이고 설정은 열지 않는다.
 // 사이드바(AuthGate, KHS)는 이 부품 한 줄만 넣는다.
 // 팝업(설정·추가)은 createPortal로 document.body에 그린다(12/03): 사이드바 안(position: sticky)에 그리면 그 쌓임 맥락에
 // 갇혀 오른쪽 화면의 카드가 팝업 위로 올라오기 때문. 공통 Modal은 고치지 않는다. 안쪽 창(시험 실행·삭제 확인)은
@@ -58,7 +60,7 @@ function BodyPortal({ children }: { children: ReactNode }) {
 }
 
 export function ShipperSidebarList({ open }: { open: boolean }) {
-  const { shippers, shipperId, setShipperId, chosen, loaded, error } = useShipper();
+  const { shippers, shipperId, setShipperId, chosen, loaded, error, reload } = useShipper();
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -73,9 +75,13 @@ export function ShipperSidebarList({ open }: { open: boolean }) {
     setDirty(false);
   };
 
-  const onCreated = () => {
+  const onCreated = async (id: string) => {
     setAdding(false);
-    notifyShippersChanged(); // 공통 목록에 바로 보이게(작업 화주는 그대로 — 고르려면 이름을 누른다)
+    await reload(); // 새 화주 이름이 목록·팝업 제목에 바로 보이게
+    notifyShippersChanged(); // 다른 부품의 공통 목록도
+    setShipperId(id); // 방금 만든 화주를 작업 화주로
+    setDirty(false);
+    setSettingsFor(id); // 버튼을 누르지 않아도 그 화주의 화주설정을 바로 연다
   };
 
   const nameOf = (id: string) => shippers.find((s) => s.shipper_id === id)?.display_name ?? id;
@@ -205,7 +211,7 @@ export function ShipperSidebarList({ open }: { open: boolean }) {
       )}
       {adding && (
         <BodyPortal>
-          <NewShipperDialog onClose={() => setAdding(false)} onCreated={onCreated} />
+          <NewShipperDialog onClose={() => setAdding(false)} onCreated={(id) => void onCreated(id)} />
         </BodyPortal>
       )}
     </section>

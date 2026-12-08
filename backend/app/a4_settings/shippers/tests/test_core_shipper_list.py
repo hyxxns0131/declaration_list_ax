@@ -48,8 +48,8 @@ def _a4(c) -> list[str]:
     return [s["shipper_id"] for s in c.get("/api/settings/shippers").json()]
 
 
-def _create(c, alias: str = "Q") -> str:
-    r = c.post("/api/settings/shippers", json={"customs_code": CODE, "alias": alias})
+def _create(c, name: str = "주식회사 한국무역") -> str:
+    r = c.post("/api/settings/shippers", json={"customs_code": CODE, "shipper_name": name})
     assert r.status_code == 200
     return r.json()["settings"]["shipper_id"]
 
@@ -69,7 +69,7 @@ def test_new_shipper_appears_in_core_list(client):
     assert sid in _a4(client)
     assert sid in _core(client)  # 화주 선택·관리·모든 탭에 보여야 한다
     names = {s["shipper_id"]: s["display_name"] for s in client.get("/api/core/shippers").json()}
-    assert names[sid] == "Q사"
+    assert names[sid] == "주식회사 한국무역"  # 화면에는 입력한 화주명(12/08)
 
 
 def test_deleted_shipper_removed_from_core_list(client):

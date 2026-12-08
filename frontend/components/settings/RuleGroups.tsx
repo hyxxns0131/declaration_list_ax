@@ -39,6 +39,18 @@ type UnsetRule = RuleDef & { allow_unset?: boolean; unset_label?: string };
 const isUnset = (rule: RuleDef, v: RuleValue | undefined) =>
   Boolean((rule as UnsetRule).allow_unset) && (v === null || v === undefined);
 const unsetLabel = (rule: RuleDef) => (rule as UnsetRule).unset_label ?? SETTINGS.unsetFallback;
+/** 고르기 칸의 '선택해 주세요' 자리 값(선택지 값과 겹치지 않게) */
+const PENDING = "__pending__";
+
+/** 미설정 규칙을 '직접 고른 빈 값'으로 정하는 버튼의 값·문구. 고르기·순서는 직접 골라야 해서 버튼이 없다 */
+function emptyChoice(rule: RuleDef): { value: RuleValue; label: string } | null {
+  if (rule.type === "bool") return { value: false, label: SETTINGS.pending.off };
+  if (rule.type === "multi" || rule.type === "select_list" || rule.type === "spec_overrides")
+    return { value: [], label: SETTINGS.pending.none };
+  if (rule.type === "int") return { value: null, label: SETTINGS.pending.blank };
+  if (rule.type === "text") return { value: "", label: SETTINGS.pending.blank };
+  return null;
+}
 
 /** 화면 배치 스위치(화주 설정 파일 color_skip_on_top, A사 12/08): 맨 위 '화주 특이사항' 카드에 ② 색상 비교를 둔다 */
 export const colorOnTop = (values: ShipperValues) => values.color_skip_on_top === true;
@@ -79,21 +91,24 @@ function ComboRow({
   values,
   defaults,
   onPick,
+  pending = false,
 }: {
   combo: RuleCombo;
   rules: RuleDef[];
   values: ShipperValues;
   defaults: ShipperValues;
   onPick: (rule: RuleDef, v: boolean) => void;
+  /** 묶음 안 규칙이 하나라도 미설정(새 화주 12/08) */
+  pending?: boolean;
 }) {
-  const idx = comboIndex(combo, values);
-  const differs = combo.keys.some((k) => JSON.stringify(values[k]) !== JSON.stringify(defaults[k]));
+  const idx = pending ? -1 : comboIndex(combo, values);
+  const differs = !pending && combo.keys.some((k) => JSON.stringify(values[k]) !== JSON.stringify(defaults[k]));
   const pick = (i: number) => {
     const opt = combo.options[i];
     if (!opt) return;
     for (const k of combo.keys) {
       const rule = rules.find((r) => r.key === k);
-      if (rule && values[k] !== opt.values[k]) onPick(rule, opt.values[k]);
+      if (rule && (pending || values[k] !== opt.values[k])) onPick(rule, opt.values[k]);
     }
   };
   return (
@@ -103,7 +118,7 @@ function ComboRow({
         <select value={idx} onChange={(e) => pick(Number(e.target.value))} aria-label={combo.label}>
           {idx < 0 && (
             <option value={-1} disabled>
-              {SETTINGS.comboUnknown}
+              {pending ? SETTINGS.pending.placeholder : SETTINGS.comboUnknown}
             </option>
           )}
           {combo.options.map((o, i) => (
@@ -112,6 +127,7 @@ function ComboRow({
             </option>
           ))}
         </select>
+        {pending && <Badge tone="needCheck">{SETTINGS.pending.badge}</Badge>}
         {differs && <Badge tone="info">{SETTINGS.differs}</Badge>}
       </div>
       <Note>{combo.description}</Note>
@@ -131,12 +147,15 @@ function RuleInput({
   value,
   onChange,
   shipperDefault,
+  pending = false,
 }: {
   rule: RuleDef;
   value: RuleValue;
   onChange: (v: RuleValue) => void;
   /** 선택 화주의 저장소 기본값(이 규칙 키). 근거 순서 '기본 순서로 돌아가기'에 쓴다 */
   shipperDefault?: RuleValue;
+  /** 아직 고르지 않음(새 화주 12/08): 선택 없음·'선택해 주세요'·빈칸으로 보인다 */
+  pending?: boolean;
 }) {
   if (rule.type === "bool") {
     return (
@@ -155,7 +174,7 @@ function RuleInput({
         type="number"
         min={1}
         value={typeof value === "number" ? value : ""}
-        placeholder={SETTINGS.noLimit}
+        placeholder={pending ? "" : SETTINGS.noLimit}
         onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}
         style={{ width: 90, padding: 2 }}
         aria-label={rule.label}
@@ -165,11 +184,16 @@ function RuleInput({
   if (rule.type === "select") {
     return (
       <select
-        value={value === null || value === undefined ? "" : String(value)}
+        value={pending ? PENDING : value === null || value === undefined ? "" : String(value)}
         onChange={(e) => onChange(e.target.value === "" ? null : e.target.value)}
         aria-label={rule.label}
       >
-        {(rule as UnsetRule).allow_unset && (
+        {pending && (
+          <option value={PENDING} disabled>
+            {SETTINGS.pending.placeholder}
+          </option>
+        )}
+        {!pending && (rule as UnsetRule).allow_unset && (
           <option value="" disabled>
             {unsetLabel(rule)}
           </option>
@@ -220,7 +244,7 @@ function RuleInput({
   const rest = (rule.options ?? []).filter((o) => !list.includes(String(o.value)));
   return (
     <span style={{ display: "inline-flex", gap: space.xs, flexWrap: "wrap", alignItems: "center" }}>
-      {list.length === 0 && <span style={{ color: colors.muted }}>{SETTINGS.docOrder}</span>}
+      {list.length === 0 && <span style={{ color: colors.muted }}>{pending ? SETTINGS.pending.empty : SETTINGS.docOrder}</span>}
       {list.map((v, i) => (
         <span key={v} style={{ border: `1px solid ${colors.border}`, borderRadius: 4, padding: "0 4px" }}>
           {i + 1}. {label(v)}{" "}
@@ -260,6 +284,7 @@ export function RuleGroups({
   onChange,
   unsaved = false,
   savedCount = 0,
+  pendingKeys = [],
 }: {
   catalog: Catalog;
   values: ShipperValues;
@@ -271,7 +296,10 @@ export function RuleGroups({
   unsaved?: boolean;
   /** 저장이 성공할 때마다 늘어나는 수(메모 칸을 보기 상태로 되돌림) */
   savedCount?: number;
+  /** 아직 고르지 않은 규칙 키(새 화주 12/08) */
+  pendingKeys?: string[];
 }) {
+  const pendingSet = new Set(pendingKeys);
   const exceptions = (Array.isArray(values.exceptions) ? values.exceptions : []) as ShipperException[];
   const combos = combosFor(catalog, values);
   const comboKeys = new Set(combos.flatMap((c) => c.keys));
@@ -399,6 +427,7 @@ export function RuleGroups({
                 values={values}
                 defaults={defaults}
                 onPick={(rule, v) => change(rule, v)}
+                pending={c.keys.some((k) => pendingSet.has(k))}
               />
             ))}
 
@@ -416,15 +445,18 @@ export function RuleGroups({
                     productsRule={g.rules.find((x) => x.key === "photo_color_products")}
                     values={values}
                     onChange={(key, value) => onChange(key, value)}
+                    pendingKeys={pendingKeys}
                   />
                 </Row>
               );
             }
             const v = values[r.key];
-            const unset = isUnset(r, v);
+            const pending = pendingSet.has(r.key);
+            const unset = !pending && isUnset(r, v);
+            const empty = pending ? emptyChoice(r) : null;
             // 공통 기본값이 없는 칸(allow_unset, 기본 null)은 고른 값을 '공통과 다름'으로 보이지 않는다
             const noDefault = (r as UnsetRule).allow_unset && (defaults[r.key] ?? null) === null;
-            const differs = !r.fixed && !noDefault && JSON.stringify(v) !== JSON.stringify(defaults[r.key]);
+            const differs = !pending && !r.fixed && !noDefault && JSON.stringify(v) !== JSON.stringify(defaults[r.key]);
             const ex = exceptions.find((e) => e.key === r.key);
             const isBool = r.type === "bool";
             const below = r.type === "multi" || r.type === "order" || r.type === "spec_overrides"; // 이름 아래 줄에 입력
@@ -440,7 +472,13 @@ export function RuleGroups({
                   onChange={(rows) => change(r, rows)}
                 />
               ) : (
-                <RuleInput rule={r} value={v ?? null} onChange={(nv) => change(r, nv)} shipperDefault={shipperDefaults?.[r.key]} />
+                <RuleInput
+                  rule={r}
+                  value={v ?? null}
+                  onChange={(nv) => change(r, nv)}
+                  shipperDefault={shipperDefaults?.[r.key]}
+                  pending={pending}
+                />
               );
             return (
               <Row key={r.key}>
@@ -448,6 +486,12 @@ export function RuleGroups({
                   {isBool && input}
                   <span>{r.label}</span>
                   {!isBool && !below && input}
+                  {pending && <Badge tone="needCheck">{SETTINGS.pending.badge}</Badge>}
+                  {empty && (
+                    <Button small onClick={() => change(r, empty.value)}>
+                      {empty.label}
+                    </Button>
+                  )}
                   {unset && <Badge tone="needCheck">{unsetLabel(r)}</Badge>}
                   {r.fixed && <Badge>{SETTINGS.fixed}</Badge>}
                   {r.proposal && <span style={{ fontSize: font.sm, color: colors.muted }}>{SETTINGS.proposal}</span>}

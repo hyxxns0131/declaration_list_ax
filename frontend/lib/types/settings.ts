@@ -56,6 +56,10 @@ export interface ShipperDetail {
   default: ShipperValues;
   /** 이 화주의 저장소 기본(default.json + 저장소 화주 파일, 화면 저장 값 제외) 12/08 */
   shipper_default?: ShipperValues;
+  /** 화면 표시용 화주명(12/08). 규칙 값(settings)이 아니라 저장·규칙 버전에 들어가지 않는다 */
+  shipper_name?: string;
+  /** 아직 고르지 않은 규칙 키(12/08, 새 화주). 값은 null로 온다 — 직접 고른 '사용 안 함'과 구분 */
+  unset_keys?: string[];
   rebuilt?: { bls: number; removed: number; kept: number };
 }
 

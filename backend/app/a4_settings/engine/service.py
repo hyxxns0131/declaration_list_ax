@@ -4,6 +4,13 @@
   rules/default.json(공통 기본값) → rules/shippers/<id>.json(기본 화주 A·B) → DATA_DIR/shipper_settings.json(화면 저장 값)
 등록 안 된 화주는 공통 기본값으로 시작한다(RULES 11-9 '새 화주 기본값').
 코드에 화주 이름을 쓰지 않는다(AGENTS 원칙 2).
+
+미설정(12/08 요청): 화면에서 새로 등록한 화주는 모든 업무 규칙이 '미설정'으로 시작한다(설정 항목 unset 목록).
+- 미설정 = 아직 고르지 않음. 사용자가 고른 '사용 안 함'(false·빈 목록·null 선택지)과 다르다. 값이 아니라 목록으로 구분한다.
+- 처리 코드가 부르는 get_rules는 미설정 항목이 하나라도 있으면 공통 기본값으로 채우지 않고 SettingsIncomplete(409)를
+  던진다 → 그 처리는 진행하지 않고 "화주설정에서 ○○을 먼저 정해 주세요"로 안내된다.
+- 화면 조회·저장(shippers/service.py)은 view_rules로 읽는다: 미설정 항목은 None으로 보인다(기본값으로 다시 채우지 않음).
+- 기존 화주(A·B, 미설정 목록이 없는 등록 화주)는 바뀌지 않는다.
 """
 
 import json
@@ -13,6 +20,7 @@ from typing import TYPE_CHECKING
 
 from app.a4_settings.shippers import overrides
 from app.core.config import REPO_ROOT
+from app.core.errors import AppError
 from app.core.schema.history import C_NAME_EN, C_NAME_KO, C_RECORD
 from app.core.schema.shipper import ShipperSettings
 
@@ -66,11 +74,72 @@ def merge_rules(default: dict, shipper: dict, shipper_id: str) -> ShipperSetting
     return ShipperSettings.model_validate(data)
 
 
-def get_rules(shipper_id: str, rules_dir: Path = RULES_DIR) -> ShipperSettings:
-    """A0·A1·A2·A3가 부르는 공개 함수. 모양(인자·반환)은 바꾸지 않는다."""
+UNSET = "unset"  # DATA_DIR 설정 항목: 아직 고르지 않은 규칙 키 목록(새로 등록한 화주만)
+
+
+class SettingsIncomplete(AppError):
+    """미설정 규칙이 있어 처리를 진행하지 않음. keys = 미설정 규칙 키(화면 이름은 message에)."""
+
+    def __init__(self, shipper_id: str, keys: list[str], labels: list[str]) -> None:
+        shown = ", ".join(labels[:6]) + (f" 외 {len(labels) - 6}개" if len(labels) > 6 else "")
+        super().__init__(
+            "settings_incomplete",
+            f"화주설정에서 아직 정하지 않은 항목이 있어 이 처리를 진행하지 않았습니다. "
+            f"화주설정에서 먼저 정해 주세요: {shown}",
+            409,
+        )
+        self.shipper_id = shipper_id
+        self.keys = keys
+
+
+def unset_keys(shipper_id: str) -> list[str]:
+    """아직 고르지 않은 규칙 키(정렬). 기존 화주·모두 고른 화주는 빈 목록."""
+    safe = _safe(shipper_id)
+    e = overrides.entry(safe) if safe else None
+    return sorted({str(k) for k in ((e or {}).get(UNSET) or [])})
+
+
+def rule_labels(keys: list[str], rules_dir: Path = RULES_DIR) -> list[str]:
+    """규칙 키 → 화면 이름(catalog 순서)."""
+    cat = _load(rules_dir / "catalog.json")
+    want = set(keys)
+    labels = [r["label"] for g in cat.get("groups", []) for r in g.get("rules", []) if r["key"] in want]
+    known = {r["key"] for g in cat.get("groups", []) for r in g.get("rules", [])}
+    return labels + sorted(k for k in want if k not in known)
+
+
+def merged_rules(shipper_id: str, rules_dir: Path = RULES_DIR) -> ShipperSettings:
+    """3단 합치기 결과(미설정 검사 없음). 이름 표시 등 규칙 값을 쓰지 않는 곳과 화면 조회(view_rules)만 쓴다."""
     default = _load(rules_dir / "default.json")
     shipper = {**base_layer(shipper_id, rules_dir), **saved_values(shipper_id)}
     return merge_rules(default, shipper, shipper_id)
+
+
+def blank_unset(settings: ShipperSettings, unset: list[str] | set[str]) -> ShipperSettings:
+    """미설정 키를 None으로 바꾼 사본(검증 없이). 화면 조회·규칙 버전 비교용 — 처리 코드에 주지 않는다."""
+    return settings.model_copy(update={k: None for k in unset}) if unset else settings
+
+
+def view_rules(shipper_id: str, rules_dir: Path = RULES_DIR) -> ShipperSettings:
+    """화면용: 합친 규칙에서 미설정 항목은 None(공통 기본값으로 채우지 않음)."""
+    return blank_unset(merged_rules(shipper_id, rules_dir), unset_keys(shipper_id))
+
+
+def rules_for(shipper_id: str, keys: tuple[str, ...], rules_dir: Path = RULES_DIR) -> ShipperSettings:
+    """설정 하나·몇 개만 읽는 공개 함수용: 그 키가 미설정일 때만 SettingsIncomplete(다른 미설정 키와 상관없음)."""
+    missing = sorted(set(keys) & set(unset_keys(shipper_id)))
+    if missing:
+        raise SettingsIncomplete(shipper_id, missing, rule_labels(missing, rules_dir))
+    return merged_rules(shipper_id, rules_dir)
+
+
+def get_rules(shipper_id: str, rules_dir: Path = RULES_DIR) -> ShipperSettings:
+    """A0·A1·A2·A3가 부르는 공개 함수. 모양(인자·반환)은 바꾸지 않는다.
+    미설정 규칙이 있으면 공통 기본값을 대신 쓰지 않고 SettingsIncomplete(409, 정할 항목 안내)를 던진다(12/08)."""
+    keys = unset_keys(shipper_id)
+    if keys:
+        raise SettingsIncomplete(shipper_id, keys, rule_labels(keys, rules_dir))
+    return merged_rules(shipper_id, rules_dir)
 
 
 def preview_rules(shipper_id: str, values: dict, rules_dir: Path = RULES_DIR) -> ShipperSettings:
@@ -140,8 +209,11 @@ FOLDER_SEARCH_BASES = ("model", "record")
 def folder_search_basis(shipper_id: str, rules_dir: Path = RULES_DIR) -> str | None:
     """공개(KHS·LSY 읽기용): 'model'(모델번호 폴더) | 'record'(실적번호 폴더) | None(설정 필요 — 새 화주 등).
     저장·검증은 a4_settings, 실제 폴더 검색 연결은 각 담당(docs/notes/JUJ/folder-search-basis.md).
-    '실적 구분 기준'(사용 가능한 실적 비교 조건)과 다른 설정이다. 모르는 값은 None으로 돌려준다."""
-    v = rule(get_rules(shipper_id, rules_dir), "folder_search_basis")
+    '실적 구분 기준'(사용 가능한 실적 비교 조건)과 다른 설정이다. 모르는 값은 None으로 돌려준다.
+    미설정(12/08 새 화주)도 None = 설정 필요(검색하지 않음). 기본값으로 채우지 않는다."""
+    if "folder_search_basis" in unset_keys(shipper_id):
+        return None
+    v = rule(merged_rules(shipper_id, rules_dir), "folder_search_basis")
     return v if v in FOLDER_SEARCH_BASES else None
 
 
@@ -156,8 +228,9 @@ def history_diff_column(shipper_id: str, rules_dir: Path = RULES_DIR) -> str | N
     None = '기본값 사용'(설정 비움·모르는 값). 이때의 기존 방식은 **LSY가 표 쪽에서** 적용한다:
     folder_search_basis가 'model'이면 한글 제품명(모델넘버), 'record'면 영문 제품명.
     이 함수는 저장된 값만 돌려주고 기존 방식을 대신 계산하지 않는다(표 연결은 LSY FinalEditTable·groupDiff,
-    docs/notes/JUJ/history-diff-column.md)."""
-    v = rule(get_rules(shipper_id, rules_dir), "history_diff_column")
+    docs/notes/JUJ/history-diff-column.md).
+    미설정(12/08 새 화주)이면 '기본값 사용'으로 대신하지 않고 SettingsIncomplete(정할 항목 안내)."""
+    v = rule(rules_for(shipper_id, ("history_diff_column",), rules_dir), "history_diff_column")
     return v if v in HISTORY_DIFF_COLUMNS else None
 
 
@@ -194,8 +267,10 @@ def record_spec_match_of(settings: ShipperSettings) -> bool:
 
 
 def record_spec_match(shipper_id: str, rules_dir: Path = RULES_DIR) -> bool:
-    """record_spec_match_of(get_rules(shipper_id)). 화주 id로 읽을 때."""
-    return record_spec_match_of(get_rules(shipper_id, rules_dir))
+    """record_spec_match_of(get_rules(shipper_id)). 화주 id로 읽을 때.
+    미설정이면(두 키 중 하나라도) SettingsIncomplete — inherit·기본값으로 대신 정하지 않는다(12/08)."""
+    keys = ("record_spec_match", "same_record_same_spec")
+    return record_spec_match_of(rules_for(shipper_id, keys, rules_dir))
 
 
 def spec_from_test_limits_of(settings: ShipperSettings) -> bool:

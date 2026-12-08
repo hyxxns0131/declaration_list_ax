@@ -51,11 +51,16 @@ def test_catalog_options_are_exact_history_columns(rules):
 
 
 def test_a_b_and_new_shipper_are_unset(rules):
-    """A·B사는 비움(지금 표시 방식 유지), 새 화주도 비움."""
+    """A·B사는 비움(지금 표시 방식 유지). 새 화주는 미설정(12/08): '기본값 사용'으로 대신하지 않고 안내."""
     sid = service.create_shipper("TEST000000008", "C", rules)["settings"]["shipper_id"]
-    for s in ("A", "B", sid):
+    for s in ("A", "B"):
         assert service.get_shipper(s, rules)["settings"][KEY] is None
         assert engine.history_diff_column(s, rules) is None
+    assert KEY in service.get_shipper(sid, rules)["unset_keys"]
+    with pytest.raises(engine.SettingsIncomplete):
+        engine.history_diff_column(sid, rules)
+    service.save_shipper(sid, {KEY: None}, rules)  # 사용자가 '기본값 사용'을 직접 고름
+    assert engine.history_diff_column(sid, rules) is None
     # 기존 자료 폴더 검색 기준은 그대로
     assert engine.folder_search_basis("A", rules) == "model"
     assert engine.folder_search_basis("B", rules) == "record"
