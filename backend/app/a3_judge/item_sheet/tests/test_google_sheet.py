@@ -61,11 +61,12 @@ def test_creates_sheet_in_folder_with_rows(client, fake_google):  # noqa: F811
     assert out["title"].startswith("품목사항_A사_신고건")
     n_rows = len(next(d for d in decls if d["declaration_id"] == did)["row_ids"])
     assert out["rows"] == n_rows
-    # 12/01: 화주 폴더(A)를 찾고 없으면 만든 뒤 그 안에 시트
+    # 12/08: 화주 폴더(A) → 결과물 폴더를 찾고 없으면 만든 뒤 그 안에 시트
     posts = [(u, k) for m, u, k in fake_google if m == "POST" and "drive" in u]
-    folder_made, sheet_made = posts[0][1]["json"], posts[1][1]["json"]
+    folder_made, result_made, sheet_made = (p[1]["json"] for p in posts[:3])
     assert folder_made["name"] == "A" and folder_made["parents"] == ["FOLDER-TEST"]
     assert folder_made["mimeType"] == google_sheet.FOLDER_MIME
+    assert result_made["name"] == google_sheet.RESULT_DIR and result_made["parents"] == ["SHEET1"]
     assert sheet_made["mimeType"] == google_sheet.SHEET_MIME and sheet_made["parents"] == ["SHEET1"]
     m2, u2, k2 = next(
         c for c in reversed(fake_google) if c[0] == "PUT"
@@ -84,24 +85,40 @@ def test_no_folder_or_login_makes_nothing(client, monkeypatch):  # noqa: F811
     assert out["ok"] is False
 
 
-def test_folder_falls_back_to_write_drive(monkeypatch):
-    """ITEM_SHEET_FOLDER_ID가 없으면 DRIVE_WRITE_FOLDER_ID(연습용 드라이브). 둘 다 없으면 빈 값(안 만듦)."""
+def test_folder_is_write_drive(monkeypatch):
+    """맨 위 폴더 = DRIVE_WRITE_FOLDER_ID(12/08 통합: ITEM_SHEET_FOLDER_ID 없앰). 없으면 빈 값(안 만듦)."""
     from app.core.config import get_settings
 
-    monkeypatch.setenv("ITEM_SHEET_FOLDER_ID", "")
     monkeypatch.setenv("DRIVE_WRITE_FOLDER_ID", "WRITE-ROOT")
     get_settings.cache_clear()
     try:
         assert google_sheet.folder_id() == "WRITE-ROOT"
-        monkeypatch.setenv("ITEM_SHEET_FOLDER_ID", "ITEM-FOLDER")
-        get_settings.cache_clear()
-        assert google_sheet.folder_id() == "ITEM-FOLDER"
-        monkeypatch.setenv("ITEM_SHEET_FOLDER_ID", "")
         monkeypatch.setenv("DRIVE_WRITE_FOLDER_ID", "")
         get_settings.cache_clear()
         assert google_sheet.folder_id() == ""
     finally:
         get_settings.cache_clear()
+
+
+def test_results_go_to_shipper_result_folder(monkeypatch):
+    """결과물 폴더 = root/<화주>/결과물/ (12/08). 없으면 만들고, 있으면 그대로 쓴다."""
+    made: list[tuple[str, str]] = []
+    existing = {("ROOT", "A"): "fA"}
+
+    def fake_call(method, url, h, params=None, json=None):
+        if method == "GET":
+            q = params["q"]
+            name = q.split("name = '")[1].split("'")[0]
+            parent = q.split("and '")[1].split("'")[0]
+            fid = existing.get((parent, name))
+            return {"files": [{"id": fid}] if fid else []}
+        made.append((json["parents"][0], json["name"]))
+        return {"id": f"new-{json['name']}"}
+
+    monkeypatch.setattr(google_sheet, "_call", fake_call)
+    monkeypatch.setattr(google_sheet, "_shipper_folders", {})
+    assert google_sheet.shipper_folder("ROOT", "A", {}) == "new-결과물"
+    assert made == [("fA", "결과물")]
 
 
 def test_only_picked_rows_go_to_sheet(client, fake_google):  # noqa: F811

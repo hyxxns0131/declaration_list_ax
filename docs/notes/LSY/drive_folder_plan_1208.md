@@ -52,7 +52,7 @@
 | `DRIVE_WRITE_FOLDER_ID` | 연습용 맨 위 폴더, 비우면 드라이브 쓰기 꺼짐 | **쓰기 켜기/끄기 스위치로만** 유지. 비우면 쓰기 끔(지금과 같음) |
 | `DRIVE_INBOX_FOLDER_ID` | '서류 접수' 폴더 | 옮기는 동안 옛 경로 읽기용. 다 옮기면 삭제 |
 | `DRIVE_SHIPPING_FOLDER_ID` | '선적서류 공유' 폴더 | 위와 같음 |
-| `ITEM_SHEET_FOLDER_ID` | 품목사항 시트 폴더 | 삭제 → `<화주 폴더>/결과물/` |
+| `ITEM_SHEET_FOLDER_ID` | 품목사항 시트 폴더 | **삭제함(12/08)** → `DRIVE_WRITE_FOLDER_ID/<화주>/결과물/` |
 
 - 화주 링크는 `.env`도 `rules/*.json`(공개 저장소)도 아닌 **PC 안 파일 `DATA_DIR/shipper_drive.json`**(git 제외)에 둔다.
   형식: `{"A": {"folder_url": "https://drive.google.com/drive/folders/..."}, "C": {...}}`

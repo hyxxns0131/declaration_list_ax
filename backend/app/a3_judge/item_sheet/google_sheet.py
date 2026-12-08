@@ -5,8 +5,8 @@
 - 12/01: 엑셀을 받을 때 자동으로 부른다(팀원·회사가 드라이브에서 품목사항 확인). 파일이 쌓이지 않게 **같은 신고건은
   같은 시트를 덮어쓴다**(신고건 id → 시트 id를 DATA_DIR/item_sheets.json에 기억, 이름은 오늘 날짜로 바꿈).
   지워졌으면 새로 만든다.
-- 12/01: 화주별 폴더(A·B, 가명)에 넣는다 — ITEM_SHEET_FOLDER_ID/{화주}/. 폴더가 없으면 만든다(검역이력 시트도 같은 폴더).
-- 만들 폴더: .env의 ITEM_SHEET_FOLDER_ID, 없으면 DRIVE_WRITE_FOLDER_ID(쓰기용 연습 드라이브, 11/30 읽기/쓰기 분리).
+- 12/08: 화주 폴더 안 결과물 폴더에 넣는다 — DRIVE_WRITE_FOLDER_ID/{화주}/결과물/. 없으면 만든다(검역이력·실적 시트도 같은 폴더).
+- 맨 위 폴더: .env의 DRIVE_WRITE_FOLDER_ID(쓰기용 드라이브, 11/30 읽기/쓰기 분리).
   폴더 ID는 공개 저장소라 .env에만.
 - 로그인·토큰은 core/storage/google_auth의 공개 함수만 쓴다. core/storage/sheets.py(공통, KHS)는 고치지 않는다.
 - 구글 로그인 없음·폴더 ID 없음 → 아무것도 만들지 않고 이유만 돌려준다.
@@ -28,14 +28,16 @@ from app.core.storage import drive, google_auth
 DRIVE_FILES = "https://www.googleapis.com/drive/v3/files"
 SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets"
 SHEET_MIME = "application/vnd.google-apps.spreadsheet"
-FOLDER_ENV = "ITEM_SHEET_FOLDER_ID"
+FOLDER_ENV = "DRIVE_WRITE_FOLDER_ID"
+RESULT_DIR = (
+    "결과물"  # 화주 폴더 안 결과물 폴더(12/08 LSY 드라이브 통합안: 검역이력·실적·품목사항 시트)
+)
 
 
 def folder_id() -> str:
-    """만들 폴더: ITEM_SHEET_FOLDER_ID → 없으면 DRIVE_WRITE_FOLDER_ID(쓰기용 연습 드라이브, 11/30). 값은 화면·로그에 내지 않는다.
-    기존 공유 드라이브는 읽기 전용이라 여기에 쓰지 않는다."""
-    s = get_settings()
-    return (s.item_sheet_folder_id or s.drive_write_folder_id or "").strip()
+    """맨 위 폴더: DRIVE_WRITE_FOLDER_ID(쓰기용 드라이브, 11/30). 값은 화면·로그에 내지 않는다.
+    ITEM_SHEET_FOLDER_ID는 12/08 통합으로 없앴다 — 결과물은 <화주>/결과물/에 둔다."""
+    return (get_settings().drive_write_folder_id or "").strip()
 
 
 FOLDER_MIME = "application/vnd.google-apps.folder"
@@ -52,11 +54,17 @@ def folder_name(shipper_id: str) -> str:
 
 
 def shipper_folder(root: str, shipper_id: str, h: dict[str, str]) -> str:
-    """root 아래 화주 폴더(이름 = 가명 id 'A'·'B') id. 없으면 만든다. 화주 실명은 쓰지 않는다."""
+    """결과물 폴더 id: root/<화주 가명>/결과물/ (12/08 통합안). 없으면 만든다(지우지 않음). 화주 실명은 쓰지 않는다."""
     key = (root, shipper_id)
     if key in _shipper_folders:
         return _shipper_folders[key]
-    name = folder_name(shipper_id)
+    fid = _child_folder(_child_folder(root, folder_name(shipper_id), h), RESULT_DIR, h)
+    _shipper_folders[key] = fid
+    return fid
+
+
+def _child_folder(root: str, name: str, h: dict[str, str]) -> str:
+    """root 아래 이름이 name인 폴더 id. 없으면 만든다."""
     q = f"name = '{name}' and '{root}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"
     found = _call(
         "GET",
@@ -79,7 +87,6 @@ def shipper_folder(root: str, shipper_id: str, h: dict[str, str]) -> str:
             params={"supportsAllDrives": "true", "fields": "id"},
             json={"name": name, "mimeType": FOLDER_MIME, "parents": [root]},
         )["id"]
-    _shipper_folders[key] = fid
     return fid
 
 
