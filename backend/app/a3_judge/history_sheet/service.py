@@ -6,7 +6,7 @@
 - 모양: 1행 안내("프로그램이 씁니다 — 수정은 프로그램에서", 반영 시각), 2행 머리글(검역이력 26칸, 색상 화주는 재질 다음에 색상),
   3행부터 신고건 순서대로 행, 신고건 사이 빈 행 1개(기존 검역이력 시트와 같음). 값 = 확정 값(final) 우선, 없으면 프로그램 값.
 - 한 방향: 시트에서 손으로 고친 값은 다음 반영 때 덮어쓴다(안내 행에 적음).
-- 재질 칸 색(12/01, 원본 시트처럼): 재질 글자가 완전히 같으면 같은 색, 처음 나온 순서대로 10색을 돌려 씀(화면과 같은 규칙)
+- 재질 칸 색(12/01, 원본 시트처럼): 재질 글자가 완전히 같으면 같은 색, 처음 나온 순서대로 8색을 돌려 씀(화면과 같은 규칙)
 - 노란 칸(HS 결정 12/04 (가)): 이전 규칙 기간 행에서 규칙 버전 기록 때 비어 있던 칸. 나중에 유니패스·담당자가
   채워도(filled_after_period) 노란색을 남겨 '기록 때는 빈칸'이었음을 보인다. 지금 기간 행은 칠하지 않는다.
 - 원본 파일·화주 실명은 쓰지 않는다(행 값은 검역이력 그대로, 화주 이름은 가명 'A사').
@@ -268,7 +268,7 @@ def checkbox_requests(gid: int, sv: list[list[str | bool]]) -> list[dict]:
     return reqs
 
 
-# 이전 규칙 기간 행의 '기록 때 빈 칸' 노란색(HS 결정 12/04 (가)). 재질 10색의 연노랑(#fff2cc)과 구분되는 진한 노랑.
+# 이전 규칙 기간 행의 '기록 때 빈 칸' 노란색(HS 결정 12/04 (가)). 재질 색에는 노랑이 없다(12/08 뺌).
 # 대상 칸 = 검역 리스트 필수 14칸 + 유니패스가 나중에 채우는 칸. 값이 나중에 채워져도(filled_after_period) 노란색 유지.
 HIGHLIGHT_COLOR = "#ffff00"
 HIGHLIGHT_COLUMNS: tuple[str, ...] = (
@@ -293,11 +293,9 @@ def highlight_cells(
     return out
 
 
-# 화면(frontend/components/judge/materialColors.ts)과 같은 10색: 연두·노랑·하늘·분홍·주황·보라·청록·자주·파랑·올리브
+# 화면(frontend/components/judge/materialColors.ts)과 같은 8색(노랑·연한 하늘은 경고 칸과 겹쳐 뺌, 12/08): 연두·분홍·주황·보라·청록·자주·파랑·올리브
 MATERIAL_COLORS = [
     "#d9ead3",
-    "#fff2cc",
-    "#cfe2f3",
     "#f4cccc",
     "#fce5cd",
     "#d9d2e9",
@@ -348,7 +346,7 @@ def _fill(gid: int, row: int, col: int, color: str | None) -> dict:
 def paint_requests(
     gid: int, values: list[list[str]], col: int, highlights: list[tuple[int, int]]
 ) -> list[dict]:
-    """색 요청(순수 함수): 지난 색 지우기(데이터 영역 전체) → 재질 10색 → 기록 때 빈 칸 노란색(맨 나중, 재질 색보다 우선)."""
+    """색 요청(순수 함수): 지난 색 지우기(데이터 영역 전체) → 재질 8색 → 기록 때 빈 칸 노란색(맨 나중, 재질 색보다 우선)."""
     width = len(values[1]) if len(values) > 1 else col + 1
     reqs = [
         _fill(gid, 2, c, None) for c in range(width)
