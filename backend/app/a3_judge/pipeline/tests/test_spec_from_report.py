@@ -61,3 +61,31 @@ def test_english_part_names_with_remark_depth():
     )
     # 종류를 모르면 짐작하지 않음
     assert _spec_from_reports(_row("STONEWARE (SHALLOT SET)"), _ctx(parts)) is None
+
+
+def test_part_name_with_digits_kept():
+    """12/08: 부위 이름 속 숫자('3인용 BOWL')는 지우지 않는다."""
+    from app.a3_judge.pipeline.judge_row import _part_label
+
+    assert _part_label("3인용 BOWL (2.5 이상)") == "3인용 BOWL"
+    assert _part_label("볼 *2.5cm이상: 도자기제") == "볼"
+    assert _part_label("COOL MINT 접시 [단위 µg/cm2 | 납 8]") == "COOL MINT 접시"
+    parts = [
+        SamplePart(part="3인용 BOWL (2.5 이상)", material="도자기제"),
+        SamplePart(part="2인용 BOWL (2.5 미만)", material="도자기제"),
+    ]
+    assert _spec_from_reports(_row("STONEWARE (3인용 BOWL)"), _ctx(parts))[0] == "깊이 2.5cm 이상"
+
+
+def test_depth_from_row_name_when_no_report():
+    """12/08: 성적서·이력에 없으면 제품명 글자의 깊이('…BOWL) 2.5미만')를 노란 확인 칸으로."""
+    from app.a3_judge.pipeline.judge_row import _spec
+    from app.core.schema.history import C_MATERIAL, C_NAME_EN, C_SPEC
+
+    r = HistoryRow(row_id="r2", shipper_id="T", model="M2")
+    r.set_ai(C_MATERIAL, "도자기제")
+    r.set_ai(C_NAME_EN, "STONEWARE (PALM BOWL) 2.5미만")
+    _spec(r, _ctx([]))
+    c = r.cells[C_SPEC]
+    assert c.ai_value == "깊이 2.5cm 미만" and c.flag == "need_check"
+    assert c.evidence[0].source == "RULE"
