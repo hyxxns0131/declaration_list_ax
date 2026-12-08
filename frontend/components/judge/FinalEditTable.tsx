@@ -265,6 +265,8 @@ export function FinalEditTable({
 }) {
   const [data, setData] = useState<HistoryRow[]>(rows);
   const req = useRequiredColumns();
+  const reqRef = useRef(req);
+  reqRef.current = req;
   // 기본은 승인 안 된 행 전체(최종 확인은 전부 봐야 해서 '확인할 것만'은 끔)
   const [filter, setFilter] = useState<RowFilterState>(emptyFilter("active"));
   const [cur, setCur] = useState<Pos | null>(null);
@@ -477,7 +479,10 @@ export function FinalEditTable({
     if (!line) return;
     const column = columns[ed.c - 1];
     const before = String(shown(line.row.cells[column]) ?? "");
-    if (ed.text.trim() === before.trim()) return;
+    // 12/08 LSY: 값을 안 바꾸고 Enter = 이 값이 맞다고 '확인' → 문제 칸(빨강·노랑)이면 확정 값으로 저장해 경고를 끈다
+    const confirm =
+      ed.text.trim() === before.trim() && !!before.trim() && line.row.cells[column]?.final_value == null && cellLevel(line.row, column, reqRef.current) != null;
+    if (ed.text.trim() === before.trim() && !confirm) return;
     setError(null);
     try {
       const body =
