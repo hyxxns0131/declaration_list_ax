@@ -18,6 +18,7 @@ const cell = { padding: `${space.xs + 2}px ${space.sm}px`, borderBottom: `1px so
 export function SaveConfirmDialog({
   shipperName,
   rows,
+  card = false,
   unconfirmed,
   saving,
   error,
@@ -26,6 +27,8 @@ export function SaveConfirmDialog({
 }: {
   shipperName: string;
   rows: ChangeRow[];
+  /** 맨 위가 '화주 특이사항' 카드인 화주(color_skip_on_top, A사)면 메모 저장 제목도 '화주 특징' */
+  card?: boolean;
   unconfirmed: Unconfirmed;
   saving: boolean;
   error: unknown;
@@ -34,7 +37,7 @@ export function SaveConfirmDialog({
 }) {
   // 화주별 특이사항(메모)만 바꿨으면 규칙 적용·버전 기록 문구 대신 메모 저장 문구(12/07)
   const notesOnly = rows.length > 0 && rows.every((r) => r.key === "shipper_notes");
-  const title = notesOnly ? C.notesTitle : C.title;
+  const title = notesOnly ? (card ? C.notesTitleCard : C.notesTitle) : C.title;
   const close = () => {
     if (!saving) onCancel(); // 적용 중에는 닫지 않는다(결과를 기다림)
   };

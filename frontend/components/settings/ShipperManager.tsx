@@ -50,6 +50,7 @@ export function ShipperManager({
   const [saveCount, setSaveCount] = useState(0);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [defaults, setDefaults] = useState<ShipperValues>({});
+  const [shipperDefaults, setShipperDefaults] = useState<ShipperValues | null>(null); // 선택 화주의 저장소 기본(12/08)
   const [saved, setSaved] = useState<ShipperValues | null>(null);
   const [values, setValues] = useState<ShipperValues | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -106,11 +107,13 @@ export function ShipperManager({
   useEffect(() => {
     if (!current) return;
     setValues(null);
+    setShipperDefaults(null);
     setMsg("");
     getShipper(current)
       .then((d) => {
         setSaved(d.settings);
         setValues(d.settings);
+        setShipperDefaults(d.shipper_default ?? null);
       })
       .catch(setError);
   }, [current]);
@@ -314,7 +317,7 @@ export function ShipperManager({
             {added && added === current && <Notice>{P.added(name)}</Notice>}
             {msg && <Notice>{msg}</Notice>}
             {(!catalog || !values) && error === null && <Skeleton lines={6} />}
-            {catalog && values && <RuleGroups catalog={catalog} values={values} defaults={defaults} onChange={change} unsaved={dirty} savedCount={saveCount} />}
+            {catalog && values && <RuleGroups catalog={catalog} values={values} defaults={defaults} shipperDefaults={shipperDefaults} onChange={change} unsaved={dirty} savedCount={saveCount} />}
           </Card>
         </div>
       </div>
@@ -323,6 +326,7 @@ export function ShipperManager({
         <SaveConfirmDialog
           shipperName={confirm.name}
           rows={confirm.rows}
+          card={confirm.settings.color_skip_on_top === true}
           unconfirmed={confirm.unconfirmed}
           saving={busy === "save"}
           error={confirmError}
