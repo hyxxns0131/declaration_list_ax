@@ -49,9 +49,10 @@ COLUMNS: list[tuple[str, str | None, bool]] = [
     ("비고", "memo", False),
 ]
 HEADERS = [c[0] for c in COLUMNS]
-# 비어 있으면 화면·엑셀에 회색 '확인 필요'(근거를 못 찾은 칸, 채우기는 fill.py). HS 12/07
+# 비어 있으면 화면·엑셀·구글 시트에 빨간 '확인 필요'(근거를 못 찾은 칸, 채우기는 fill.py). HS 12/07
 NEED_HEADS = ("검체 재질", "부품", "색상", "신청일")
 NEED_TEXT = "확인 필요"
+NEED_COLOR = "D64545"  # 빨간 글씨(HS 요청 12/07, 화면 tokens.mismatch와 같은 색)
 # 시험성적서 기준 단위 태그(LSY PR #58: 부위 뒤 '[단위 µg/cm2 | 납 8]', 재질 구분 짐작용). 표에는 숨기고, 부품을 고쳐도 지키게 한다
 UNIT_TAG = re.compile(r"\s*\[단위[^\]]*\]")
 # 재질 띠 색(재질마다 돌려 씀) · 만료 임박 만료일 칸 · 만료 줄
@@ -319,7 +320,7 @@ def export_xlsx(shipper_id: str) -> tuple[str, bytes]:
                 c.border = box
                 c.alignment = Alignment(vertical="center", wrap_text=True)
                 if col - 1 in need:
-                    c.font = Font(italic=True, color="999999")
+                    c.font = Font(bold=True, color=NEED_COLOR)
                 if x["status"] == "만료":
                     c.fill = PatternFill("solid", fgColor=EXPIRED_FILL)
                     c.font = Font(strike=True, color="808080")
@@ -541,6 +542,16 @@ def _format(sid: str, h: dict[str, str], ls: list[dict]) -> None:
                         "backgroundColor,textFormat",
                         exp,
                         exp + 1,
+                    )
+                )
+            for c in x.get("need", []):
+                reqs.append(
+                    fmt(
+                        r,
+                        {"textFormat": {"bold": True, "foregroundColor": rgb(NEED_COLOR)}},
+                        "textFormat",
+                        c,
+                        c + 1,
                     )
                 )
         if k in ("header", "row"):

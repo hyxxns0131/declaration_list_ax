@@ -442,7 +442,7 @@
 | 부품별 실적 분리 `split_record_by_part` | 켜면 한 실적이 재질을 다 덮지 못할 때 '본체 실적 / 뚜껑: 부품 실적'(실적 검체 부위로 판단), 끄면 정밀검사 대상 | `a3_judge/record_pick/multi_record.py` |
 | 한글 제품명에 모델명 `product_name_with_model` | 켜면 '전기밥솥(RC-100)', 끄면 '전기밥솥'. 담당자 값은 그대로 | `a1_history/rows/names.py` |
 | 드라이브 접수 폴더 자동 처리 `inbox` | 켜면 서류 올리기에 [드라이브 접수 폴더에서 가져오기], [새로고침] 때도 '{화주}/새 서류/'의 B/L 폴더를 읽어 행을 만들고 '{화주}/가져옴/'으로 옮김. 드라이브 미연결이면 그 이유만 알림 | `a1_history/rows/service.scan_inbox`, `core/storage/drive.py`, `POST /reader/inbox/scan` |
-| 제조사가 같아야 같은 신고 `group_by_maker` | 법·공통 규칙(RULES 11-6)이라 끌 수 없음 — 화면에서 잠금, 이유 표시 | (변경 없음) |
+| 모선·제조사·재질·색상이 같아야 같은 신고 `group_by_vessel` `group_by_maker` `group_by_material` `group_by_color` | 모두 끌 수 있음(HS 요청 12/07). 끌 때 "정말 해제하시겠습니까?" 확인 팝업 | `a3_judge/grouping/keys.py`(모선·제조사는 LSY 연결 전) |
 
 ### 7-0. 화주 선택·관리 (`/settings`, 첫 화면, 배치 KHS · 화주 API JUJ, HS 요청 11/25)
 
@@ -468,7 +468,7 @@
                    │   ☐ 시험성적서 색상과 현품 색상 비교                                │
                    │     색이 다르면 그 실적을 쓰지 않고 추가 정밀검사로 안내합니다           │
                    │ ▸ 신고 묶음                                                  │
-                   │   ☑ 제조사가 같아야 같은 신고 (공통, 끌 수 없음)                     │
+                   │   ☑ 제조사가 같아야 같은 신고 (끌 때 확인 팝업)                       │
                    │   ☐ 색상이 같아야 같은 신고   기준 (내색 ▼)                         │
                    │   ☐ 한 신고에 실적번호 여러 개 허용                                │
                    │   신고당 최대 행 수 [   ]  정렬 기준 [서류 순서 ▼]                   │

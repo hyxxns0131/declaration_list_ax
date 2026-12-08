@@ -10,7 +10,7 @@ GET /registry/factories, PATCH /registry/factories/{code} (A2-5, factory_codes/r
 from datetime import date
 from urllib.parse import quote
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel
 from pydantic import Field as PField
@@ -217,9 +217,11 @@ def records_cells(body: CellsIn) -> dict:
 
 
 @router.post("/records/fill-blanks")
-def records_fill_blanks(shipper_id: str) -> dict:
-    """빈 신청일(유니패스)·검체 재질·색상(검역이력)만 채운다. 있는 값은 덮지 않는다(HS 12/07)."""
-    return records_fill.fill_blanks(shipper_id)
+def records_fill_blanks(shipper_id: str, request: Request) -> dict:
+    """빈 검체 재질·부품·색상·신청일만 채운다(검역 이력 공유본 실적DB·화주 탭 → 검역이력 행 → 유니패스).
+    있는 값은 덮지 않는다(HS 12/07)."""
+    sess = getattr(request.state, "session", None) or {}
+    return records_fill.fill_blanks(shipper_id, user_token=sess.get("remote_token"))
 
 
 @router.post("/records/sheet-sync")
