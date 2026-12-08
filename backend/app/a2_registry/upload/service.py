@@ -234,7 +234,9 @@ def attach_test_units(samples: list, tests: list) -> None:
         lims = []
         for t in mine if len(units) == 1 else []:
             if (n := re.search(r"[\d.]+", t.limit or "")) and t.item.strip():
-                lims.append(f"{t.item.strip()} {n.group(0)}")
+                # 측정값도 '→ 0'으로 남긴다 → 판정 그림 3-2(기준 안인가) (12/08 LSY)
+                res = f" → {t.result.strip()}" if (t.result or "").strip() else ""
+                lims.append(f"{t.item.strip()} {n.group(0)}{res}")
         if lims:
             s.unit = " | ".join([s.unit, *lims])
 
