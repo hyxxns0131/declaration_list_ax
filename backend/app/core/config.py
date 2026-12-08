@@ -25,15 +25,14 @@ class Settings(BaseSettings):
 
     # 1. 실행 환경
     app_env: str = "local"
-    api_host: str = "127.0.0.1"
-    api_port: int = 8000
     cors_origins: str = "http://localhost:3000"
     data_dir: str = "data"
     local_db_path: str = "data/app.db"
 
     # 2. AI (core/llm.py)
     llm_enabled: bool = True
-    # AI는 OpenAI만 쓴다(HS 결정 11/26). 예전 .env의 AI_PROVIDER·ANTHROPIC_API_KEY·CLAUDE_MODEL 줄은 무시된다(extra="ignore")
+    # AI는 OpenAI만 쓴다(HS 결정 11/26). 쓰지 않는 예전 .env 줄(AI_PROVIDER·ANTHROPIC_API_KEY·CLAUDE_MODEL·API_HOST·
+    # API_PORT·SPREADSHEET_ID·ITEM_SPREADSHEET_ID·DRIVE_LAW_FOLDER_ID 등)은 남아 있어도 무시된다(extra="ignore", HS 12/08 정리)
     openai_api_key: str = ""
     openai_model: str = ""
     mask_shipper_names: bool = True
@@ -42,7 +41,6 @@ class Settings(BaseSettings):
     google_credentials_file: str = "credentials.json"
     google_token_file: str = "token.json"
     drive_inbox_folder_id: str = ""
-    drive_law_folder_id: str = ""
     # OAuth 데스크톱 앱 클라이언트를 .env에서 읽는다(credentials.json 파일 대신, 값이 있으면 우선)
     google_client_type: str = "installed"
     google_client_id: str = ""
@@ -50,9 +48,6 @@ class Settings(BaseSettings):
     google_auth_uri: str = "https://accounts.google.com/o/oauth2/auth"
     google_token_uri: str = "https://oauth2.googleapis.com/token"
     google_redirect_uri: str = "http://localhost:8080/"
-    # 구글 시트 ID (공유본만. 운영용 ID 금지)
-    spreadsheet_id: str = ""  # 검역 이력 (공유본)
-    item_spreadsheet_id: str = ""  # 품목사항 (공유본)
     # '선적서류 공유' 폴더. 비우면 이름으로 찾는다(검역 리스트 ① 드라이브에서 고르기, 공유 드라이브 지도 11/28)
     drive_shipping_folder_id: str = ""
     # 프로그램이 드라이브에 새로 만드는 폴더·파일·시트 이름 앞 글자(HS 요청 12/01: 기존 자료와 구별).
@@ -81,9 +76,8 @@ class Settings(BaseSettings):
     # 5. 식약처 (공공데이터포털)
     mfds_overseas_maker_api_key: str = ""
     mfds_import_rcpt_entp_api_key: str = ""
-    mfds_material_code_api_key: str = ""
 
-    # 5-1. 기타 공공 API (연결 상태 화면에서 검사만. 탭 6. 연결 설정)
+    # 5-1. 기타 공공 API: 공전 개정 확인·[?] 요약(a2_registry/law_watch)과 연결 상태 화면
     law_api_oc: str = ""  # 법제처 OPEN API (등록한 공인 IP에서만 동작)
     foodsafety_api_key: str = ""  # 식품안전나라
 

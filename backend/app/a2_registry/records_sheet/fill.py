@@ -3,7 +3,7 @@
 근거가 있는 값만 넣는다(AGENTS 0-5). 이미 있는 값은 덮지 않는다.
 근거 순서(빈 칸만):
 1. 검역 이력 공유본의 '<화주> 실적DB' 탭(Supabase samc_sheet_rows, 로그인 읽기만): 실적번호마다
-   검체 재질·부품·색상·신청일·규격 구분. A기업은 검체 줄(부품·검체 재질)이 따로 있고,
+   검체 재질·부품·색상·신청일. A기업은 검체 줄(부품·검체 재질)이 따로 있고,
    B기업은 줄마다 재질 구분(= 재질)·색상만 있다(부품 칸은 원본에 비어 있음). 근거 HISTORY.
 2. 검역 이력 공유본의 화주 탭(A기업·B기업)과 이 프로그램의 검역이력 행: 이 실적번호를 쓴 행의 재질·색상.
 3. 신청일: 유니패스 검사검역내역(실적접수번호 → 통지번호, live 모드에서만). 근거 UNIPASS.
@@ -29,7 +29,7 @@ MISS_HOURS = 24
 SHEET_KEY = "history-sheet:"  # 공유본 탭 캐시(로컬 SQLite, 1시간)
 SHEET_HOURS = 1
 HISTORY_NOTE = "검체 재질·색상: 이 실적을 쓴 검역이력 행(시험성적서 확인 필요)"
-DB_NOTE = "검체 재질·부품·색상·신청일·규격 구분: 검역 이력 실적DB 탭(시험성적서 확인 필요)"
+DB_NOTE = "검체 재질·부품·색상·신청일: 검역 이력 실적DB 탭(시험성적서 확인 필요)"
 EMPTY = {"", "-", "none", "nan"}
 
 
@@ -142,12 +142,21 @@ def db_samples(rows: list[dict]) -> list[SamplePart]:
                     material=_clean(c.get("검체 재질")),
                     part=_clean(c.get("부품")),
                     color=_clean(c.get("색상")),
+                    model=model_of(_clean(c.get("제품명"))),
+                    spec=_clean(c.get("규격 구분")),
                 )
             )
     else:
         for c in rows:
             for m in _split(_clean(c.get("재질 구분"))) or [""]:
-                out.append(SamplePart(material=m, color=_clean(c.get("색상"))))
+                out.append(
+                    SamplePart(
+                        material=m,
+                        color=_clean(c.get("색상")),
+                        model=model_of(_clean(c.get("제품명"))),
+                        spec=_clean(c.get("규격 구분")),
+                    )
+                )
     seen: set[tuple[str, str, str]] = set()
     uniq = []
     for p in out:
@@ -156,6 +165,51 @@ def db_samples(rows: list[dict]) -> list[SamplePart]:
             seen.add(k)
             uniq.append(p)
     return uniq
+
+
+NO_NAME_RE = re.compile(r"^\(?\s*제품명\s*없음\s*\)?$")
+
+
+def model_of(name: str) -> str:
+    """실적DB 제품명 → 모델. '전기보온밥솥(CRP-PW1085FD)' → 'CRP-PW1085FD', '(제품명 없음)' → ''.
+    괄호 안이 모델 코드처럼(영문·숫자) 보이면 그것, 아니면 이름 그대로(B사는 영문 제품명이 곧 모델)."""
+    name = _clean(name)
+    if not name or NO_NAME_RE.match(name):
+        return ""
+    m = re.findall(r"\(([A-Za-z0-9][A-Za-z0-9\-_/ .]*[A-Za-z0-9])\)", name)
+    return m[-1].strip() if m else name
+
+
+def model_key(model: str) -> str:
+    """모델 비교용: 영문·숫자만 대문자로('CRP-PW1085FD' = 'CRPPW1085FD')."""
+    return re.sub(r"[^0-9A-Z가-힣]", "", (model or "").upper())
+
+
+def _edit1(a: str, b: str) -> bool:
+    """글자 1개만 다름(바꿈·넣음·뺌)."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) > len(b):
+        a, b = b, a
+    i = 0
+    while i < len(a) and a[i] == b[i]:
+        i += 1
+    return a[i + (len(a) == len(b)) :] == b[i + 1 :]
+
+
+def fix_materials(names: list[str], known: frozenset[str] | set[str]) -> list[str]:
+    """재질 오타 고치기(HS 요청 12/08: '고무재, 고무제' → '고무제'). 공식 재질 코드명이 아니고 공식 이름과
+    글자 1개만 다르면 그 공식 이름으로 바꾸고 겹치면 하나만 남긴다. 확실하지 않은 이름은 그대로 둔다."""
+    out: list[str] = []
+    for n in names:
+        n = n.strip()
+        if known and n not in known and len(n) >= 3:
+            near = [k for k in known if _edit1(n, k)]
+            if len(near) == 1:
+                n = near[0]
+        if n and n not in out:
+            out.append(n)
+    return out
 
 
 def _same(a: str, b: str) -> bool:
@@ -168,13 +222,16 @@ def merge_parts(have: list[SamplePart], got: list[SamplePart]) -> bool:
     changed = False
     left = list(got)
     for p in have:
-        hit = next((g for g in left if _same(p.material, g.material)), None)
+        hit = next(
+            (g for g in left if _same(p.material, g.material) and p.part and _same(p.part, g.part)),
+            None,
+        ) or next((g for g in left if _same(p.material, g.material)), None)
         if hit is None and not p.material:
             hit = left[0] if left else None
         if hit is None:
             continue
         left.remove(hit)
-        for f in ("material", "part", "color"):
+        for f in ("material", "part", "color", "model", "spec"):
             if not getattr(p, f) and getattr(hit, f):
                 setattr(p, f, getattr(hit, f))
                 changed = True
@@ -214,6 +271,7 @@ def fill_record(
     done: list[str] = []
     db_rows = db_rows or []
     before = [(p.material, p.part, p.color) for p in rec.sample_parts]
+    before_ms = [(p.model, p.spec) for p in rec.sample_parts]
     db_used = False
 
     # 1. 실적DB 탭
@@ -239,13 +297,8 @@ def fill_record(
                 db_used = True
             elif merge_parts(rec.sample_parts, got):
                 db_used = True
-        if not rec.spec_class:
-            spec = next(
-                (_clean(c.get("규격 구분")) for c in db_rows if _clean(c.get("규격 구분"))), ""
-            )
-            if spec:
-                rec.spec_class = spec
-                db_used = True
+        # 규격 구분(재질 구분)은 넣지 않는다: 실적DB 탭 값은 성적서가 아니라서, 판단(a3_judge)이 이것을 성적서 값으로
+        # 쓰면 성적서와 다른 구분이 들어간다(12/07 담당자 답변: 성적서 우선, HS 12/08 확인).
         if db_used:
             rec.evidence.append(
                 Evidence(source="HISTORY", ref=f"record:{rec.record_no}", note=DB_NOTE)
@@ -295,11 +348,18 @@ def fill_record(
             done.append("신청일")
     if not done and (after != before or db_used):
         done.append("검체")
+    if not done and [(p.model, p.spec) for p in rec.sample_parts] != before_ms:
+        done.append("검체 모델·규격 구분")
     return done
 
 
-def fill_blanks(shipper_id: str, use_unipass: bool = True, user_token: str | None = None) -> dict:
-    """{filled: {실적번호: [칸…]}, checked}. 바뀐 실적만 저장한다."""
+def fill_blanks(
+    shipper_id: str,
+    use_unipass: bool = True,
+    user_token: str | None = None,
+    known_materials: frozenset[str] | None = None,
+) -> dict:
+    """{filled: {실적번호: [칸…]}, checked}. 바뀐 실적만 저장한다. known_materials가 있으면 재질 오타도 고친다."""
     by_no = rows_by_record(work_db.list_rows(shipper_id))
     co = f"{shipper_id.upper()}기업"  # 공유본 화주 탭 이름(가명)
     db = db_index(_sheet(f"{co} 실적DB", user_token))
@@ -315,6 +375,18 @@ def fill_blanks(shipper_id: str, use_unipass: bool = True, user_token: str | Non
             db.get(rec.record_no),
             tab.get(rec.record_no),
         )
+        if known_materials:
+            fixed = fix_materials(rec.materials, known_materials)
+            if fixed != rec.materials:
+                rec.evidence.append(
+                    Evidence(
+                        source="RULE",
+                        ref=f"record:{rec.record_no}",
+                        note=f"재질 오타 고침: {', '.join(m for m in rec.materials if m not in fixed)}",
+                    )
+                )
+                rec.materials = fixed
+                done.append("재질 오타")
         if done:
             records.save(rec, sid)
             filled[rec.record_no] = done

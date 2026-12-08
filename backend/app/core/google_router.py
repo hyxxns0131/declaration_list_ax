@@ -1,34 +1,29 @@
-"""구글 드라이브·시트 API (/core/google/...). 담당: KHS
+"""구글 드라이브 API (/core/google/...). 담당: KHS
 
-모두 로그인 필요. 폴더·시트 ID 값은 돌려주지 않고 이름표(inbox·law / history·item)로만 부른다.
+모두 로그인 필요. 폴더 ID 값은 돌려주지 않고 이름표(inbox)로만 부른다.
+옛 시트 조회 API(/core/google/sheets, SPREADSHEET_ID·ITEM_SPREADSHEET_ID)와 법령자료 폴더(DRIVE_LAW_FOLDER_ID)는
+화면이 부르지 않아 지웠다(HS 12/08).
 처음 구글 로그인은 API가 아니라 PC에서 `python scripts/google_login.py`로 한다(브라우저가 필요해서).
 """
 
 import httpx
-from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends
 
 from app.core.auth.deps import require_login
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.core.storage import drive, google_auth, sheets
+from app.core.storage import drive, google_auth
 
 router = APIRouter(prefix="/google", tags=["google"], dependencies=[Depends(require_login)])
 
 FOLDERS = {
     "inbox": ("drive_inbox_folder_id", "서류 접수 (공유본)"),
-    "law": ("drive_law_folder_id", "법령자료 (공유본)"),
 }
-
-
-class WriteIn(BaseModel):
-    range: str  # 예: "A기업!A2:C2"
-    values: list[list[str]]
 
 
 @router.get("/status")
 def google_status() -> dict:
-    """로그인·폴더·시트 설정 여부(네트워크 없음). 값은 돌려주지 않는다."""
+    """로그인·폴더 설정 여부(네트워크 없음). 값은 돌려주지 않는다."""
     s = get_settings()
     return {
         "login": {
@@ -38,15 +33,14 @@ def google_status() -> dict:
             else ("file" if google_auth.client_config() else "없음"),
         },
         "folders": {k: {"name": n, "ok": bool(getattr(s, a))} for k, (a, n) in FOLDERS.items()},
-        "sheets": sheets.status(),
     }
 
 
 @router.get("/drive/{folder}")
 def drive_list(folder: str) -> dict:
-    """접수·법령자료 폴더 바로 아래 항목 목록(이름·종류)."""
+    """접수 폴더 바로 아래 항목 목록(이름·종류)."""
     if folder not in FOLDERS:
-        raise AppError("unknown_folder", "inbox 또는 law만 볼 수 있습니다.", 404)
+        raise AppError("unknown_folder", "inbox만 볼 수 있습니다.", 404)
     folder_id = getattr(get_settings(), FOLDERS[folder][0])
     if not folder_id:
         raise AppError(
@@ -67,18 +61,3 @@ def drive_list(folder: str) -> dict:
             {"name": f["name"], "is_folder": f.get("mimeType") == drive.FOLDER_MIME} for f in items
         ],
     }
-
-
-@router.get("/sheets/{key}/tabs")
-def sheet_tabs(key: str) -> dict:
-    return {"tabs": sheets.tabs(key)}
-
-
-@router.get("/sheets/{key}")
-def sheet_read(key: str, range: str = Query(..., description="예: A기업!A1:Z20")) -> dict:
-    return {"range": range, "values": sheets.read(key, range)}
-
-
-@router.put("/sheets/{key}")
-def sheet_write(key: str, body: WriteIn) -> dict:
-    return sheets.write(key, body.range, body.values)

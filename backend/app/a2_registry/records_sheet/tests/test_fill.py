@@ -86,6 +86,6 @@ def test_fill_record_from_db_fills_only_blanks():
     ]
     done = fill.fill_record(rec, [], None, db)
     assert "신청일" in done and rec.applied_on == "2023-01-05"
-    assert rec.spec_class == "깊이 2.5cm 이상"
+    assert rec.spec_class == ""  # 규격 구분은 넣지 않음(성적서 아님, HS 12/08)
     assert (rec.sample_parts[0].material, rec.sample_parts[0].part) == ("도자기제", "본체")
     assert (rec.sample_parts[1].part, rec.sample_parts[1].color) == ("패킹", "검정")
