@@ -269,6 +269,18 @@ def test_resave_same_report_replaces_its_samples() -> None:
     assert [(s.part, s.color) for s in rec.sample_parts] == [("본체", "미색"), ("뚜껑", "검정")]
 
 
+def test_same_sample_written_two_ways_not_duplicated():
+    """성적서 2개가 같은 검체를 'RED SPOON (2.5 미만)'과 부위 'SPOON (2.5 미만)'·색 'RED'로 적어도 1개로 둔다(12/08)."""
+    from app.a2_registry.upload.service import _add_sample
+    from app.core.schema.record import SamplePart
+
+    out = [SamplePart(material="도자기제", part="RED SPOON (2.5 미만)")]
+    _add_sample(out, SamplePart(material="도자기제", part="SPOON (2.5 미만)", color="RED"))
+    _add_sample(out, SamplePart(material="도자기제", part="SPOON (2.5 미만)", color="BLUE"))
+    assert len(out) == 2
+    assert out[0].color == "RED"  # 빈 색만 채움
+
+
 def test_reimport_keeps_samples_filled_from_db() -> None:
     """12/08 고침: 빈 칸 채우기(실적DB)로 넣은 부품·색상은 성적서를 처음 다시 가져와도 지우지 않는다."""
     from app.a2_registry.upload.models import Candidate, TestSample
