@@ -147,7 +147,10 @@ export function JudgeEvidence({
 
   const name = String(shown(row.cells["한글 제품명(모델넘버)"]) ?? row.model);
   const opts = detail ? options(kind, detail, row) : [];
-  const evidence = cell?.evidence ?? [];
+  // 재질 구분: 성적서 후보 줄은 아래 '후보'에 구분별로 묶여 보이므로 근거 목록에서는 뺀다(12/08 LSY: 너무 길다)
+  const evidence = (cell?.evidence ?? []).filter(
+    (e) => kind !== "spec" || !e.note.startsWith(SPEC_CAND),
+  );
 
   return (
     <Modal
@@ -239,7 +242,7 @@ export function JudgeEvidence({
               )}
             </>
           )}
-          {cell?.memo && (
+          {cell?.memo && kind !== "spec" && (
             <p style={{ color: colors.needCheck, fontSize: font.sm }}>
               ? {cell.memo}
             </p>
