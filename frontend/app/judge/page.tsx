@@ -104,14 +104,18 @@ export default function JudgePage() {
     if (!shipperId) return;
     // 버튼 줄이기(12/01): [다시 판단]·[신고건 다시 계산]을 없애고 탭을 열 때 자동으로(확정 값·승인 행·수동 신고건은 그대로)
     setBusy(true);
+    // 저장된 결과를 먼저 보여 주고 판단은 뒤에서(12/08 LSY: A사처럼 행이 많으면 판단이 끝날 때까지 빈 화면이었다)
+    void load();
     rejudgeShipper(shipperId, true)
       .catch(() => undefined) // 실패해도 저장된 결과는 보여 준다
       .then((r) => {
-        if (r?.rejudged) scheduleHistorySync(shipperId); // 다시 판단으로 바뀐 값도 시트에
+        if (r?.rejudged) {
+          scheduleHistorySync(shipperId); // 다시 판단으로 바뀐 값도 시트에
+          void load();
+        }
       })
       .finally(() => {
         setBusy(false);
-        void load();
         // 예전 검역 리스트 화면처럼, 서류 등록 정보가 바뀌었으면 자동으로 다시 채운다(확정 값·승인 행은 그대로, 12/06 옮김)
         void fillIfChanged(shipperId)
           .then((auto) => {
