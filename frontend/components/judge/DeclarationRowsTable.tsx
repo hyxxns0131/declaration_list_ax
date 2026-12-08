@@ -7,7 +7,7 @@ import { JUDGE_COLUMNS } from "@/components/judge/JudgeEvidence";
 import { ColorCell } from "@/components/judge/ColorCell";
 import { NoteCell } from "@/components/judge/NoteCell";
 import { useSheetGrid } from "@/components/judge/useSheetGrid";
-import { YELLOW_BG, YELLOW_INK, YELLOW_MARK, cellLevel, hasYellow } from "@/components/judge/cellLevel";
+import { YELLOW_BG, YELLOW_INK, YELLOW_MARK, cellLevel, hasYellow, specNotNeeded } from "@/components/judge/cellLevel";
 import type { RequiredColumns } from "@/lib/api/judge";
 import { primaryColumn } from "@/components/judge/groupDiff";
 import { shown } from "@/lib/format";
@@ -201,7 +201,7 @@ export function DeclarationRowsTable({
                         <NoteCell text={value} />
                       ) : column === COLOR_COLUMN ? (
                         <ColorCell row={row} column={column} value={value} />
-                      ) : !EDITABLE.has(column) ? (
+                      ) : !EDITABLE.has(column) || (!value && specNotNeeded(row, column, req)) ? (
                         <span title={value} style={{ display: "inline-block", maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "bottom" }}>
                           {value}
                         </span>
