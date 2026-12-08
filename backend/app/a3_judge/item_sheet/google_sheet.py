@@ -44,27 +44,14 @@ FOLDER_MIME = "application/vnd.google-apps.folder"
 _shipper_folders: dict[tuple[str, str], str] = {}
 
 
-def folder_name(shipper_id: str) -> str:
-    """결과물 화주 폴더 이름: 기존 A·B는 그대로, 새 화주(S0001 등)는 알아보기 쉬운 별칭(C 등, 가명)."""
-    if len(shipper_id) == 1:
-        return shipper_id
-    from app.a3_judge.model_docs.service import shipper_alias
-
-    return shipper_alias(shipper_id)
-
-
 def shipper_folder(root: str, shipper_id: str, h: dict[str, str]) -> str:
-    """결과물 폴더 id: root/<화주 폴더>/결과물/ (12/08 통합안). 화주 폴더는 이미 있는 'A기업'·'A' 등을 찾아 쓰고
-    (model_docs.shipper_folder_names 순서), 없으면 첫 이름(A기업)으로 만든다. 지우지 않는다. 화주 실명은 쓰지 않는다."""
+    """결과물 폴더 id: root/<A사>/결과물/ (12/08 통합안). 화주 폴더는 'A사' 형식 하나(없으면 만듦). 지우지 않는다."""
     key = (root, shipper_id)
     if key in _shipper_folders:
         return _shipper_folders[key]
-    from app.a3_judge.model_docs.service import shipper_folder_names
+    from app.a3_judge.model_docs.service import shipper_folder_name
 
-    names = shipper_folder_names(shipper_id)
-    parent = next((f for n in names if (f := _find_folder(root, n, h))), "") or _child_folder(
-        root, names[0], h
-    )
+    parent = _child_folder(root, shipper_folder_name(shipper_id), h)
     fid = _child_folder(parent, RESULT_DIR, h)
     _shipper_folders[key] = fid
     return fid

@@ -240,8 +240,16 @@ def test_two_test_reports_merge_samples() -> None:
                          sample_parts=[TestSample(material=m, part=p, color=col) for m, p, col in parts])  # fmt: skip
 
     rec = _merge_record(None, rep("R9 시험성적서.json", ("도자기제", "본체", "흰색")))
-    rec = _merge_record(rec, rep("R9 시험성적서(1).json", ("도자기제", "본체", "흰색"), ("폴리프로필렌", "뚜껑", "검정")))
-    assert [(s.material, s.part) for s in rec.sample_parts] == [("도자기제", "본체"), ("폴리프로필렌", "뚜껑")]
+    rec = _merge_record(
+        rec,
+        rep(
+            "R9 시험성적서(1).json", ("도자기제", "본체", "흰색"), ("폴리프로필렌", "뚜껑", "검정")
+        ),
+    )
+    assert [(s.material, s.part) for s in rec.sample_parts] == [
+        ("도자기제", "본체"),
+        ("폴리프로필렌", "뚜껑"),
+    ]
     assert len(rec.evidence) == 2
 
 

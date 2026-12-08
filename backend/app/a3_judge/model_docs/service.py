@@ -74,12 +74,14 @@ def shipper_alias(shipper_id: str) -> str:
     return name[:-1] if name.endswith("사") and len(name) > 1 else (name or shipper_id)
 
 
+def shipper_folder_name(shipper_id: str) -> str:
+    """드라이브 화주 폴더 이름(12/08 팀 결정): 'A사'·'B사'·'C사' 형식 하나로 통일. 새 화주(S0001 등)는 별칭 + 사."""
+    return f"{shipper_alias(shipper_id)}사"
+
+
 def shipper_folder_names(shipper_id: str) -> list[str]:
-    """자료 드라이브 화주 폴더로 인정하는 이름. 12/08 팀 결정: 폴더명은 'A사'·'B사'(새 화주는 'C사')로 통일.
-    첫 이름(…사)으로 새 폴더를 만들고, 예전 이름(A기업·A)은 옮기는 동안 찾기만 한다."""
-    al = shipper_alias(shipper_id)
-    names = [f"{al}사", f"{shipper_id}사", f"{shipper_id}기업", shipper_id, f"{al}기업", al]
-    return list(dict.fromkeys(n for n in names if n))
+    """찾는 화주 폴더 이름 목록 — \'A사\' 형식 하나뿐(12/08 통일). 호출하는 쪽 호환용으로 목록을 돌려준다."""
+    return [shipper_folder_name(shipper_id)]
 
 
 RECORD_RE = re.compile(r"\d{12}")

@@ -103,7 +103,7 @@ def test_folder_is_write_drive(monkeypatch):
 def test_results_go_to_shipper_result_folder(monkeypatch):
     """결과물 폴더 = root/<화주>/결과물/ (12/08). 없으면 만들고, 있으면 그대로 쓴다."""
     made: list[tuple[str, str]] = []
-    existing = {("ROOT", "A기업"): "fA"}
+    existing = {("ROOT", "A사"): "fA"}
 
     def fake_call(method, url, h, params=None, json=None):
         if method == "GET":

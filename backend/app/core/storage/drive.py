@@ -276,15 +276,10 @@ def inbox_folders(shipper_id: str) -> tuple[list[tuple[str, list[tuple[str, byte
         return [], "드라이브 미연결: 구글 토큰 갱신 실패"
     try:
         root = get_settings().drive_inbox_folder_id
-        # 화주 폴더 이름: 'A사'(12/08 팀 결정), 예전 'A기업'·'A'도 찾아본다
-        top = next(
-            (
-                f
-                for n in (f"{shipper_id}사", f"{shipper_id}기업", shipper_id)
-                if (f := find_child(n, root, h))
-            ),
-            None,
-        )
+        # 화주 폴더 이름: 'A사' 형식 하나(12/08 통일)
+        from app.a3_judge.model_docs.service import shipper_folder_name
+
+        top = find_child(shipper_folder_name(shipper_id), root, h)
         new_id = find_child(INBOX_NEW, top, h) if top else None
         if not new_id:
             return [], ""
