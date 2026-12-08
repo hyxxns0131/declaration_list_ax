@@ -218,7 +218,7 @@ export function ItemSheetPanel({
                   {data.headers.slice(0, SHOW).map((h, c) => (
                     <th
                       key={h}
-                      style={{ padding: "4px 8px", textAlign: "left", background: colors.bgSubtle, borderRight: `1px solid ${colors.border}`, whiteSpace: "nowrap", color: EDIT_COL[c] ? colors.text : colors.muted }}
+                      style={{ padding: "4px 8px", textAlign: "left", background: colors.primarySoft /* 품목사항 머리글 하늘색(엑셀·구글 시트와 같게, 12/08) */, borderRight: `1px solid ${colors.border}`, whiteSpace: "nowrap", color: EDIT_COL[c] ? colors.text : colors.muted }}
                       title={EDIT_COL[c] ? P.editable : P.computed}
                     >
                       {h}

@@ -44,7 +44,7 @@ const th = {
   whiteSpace: "nowrap",
   position: "sticky",
   top: 0,
-  background: colors.bg,
+  background: "#d9d9d9", // 검역이력 머리글 회색(엑셀·구글 시트와 같게, 12/08 기업 피드백)
   zIndex: 2,
 } as const;
 // 왼쪽 고정 칸: 신고건·B/L (가로로 넘겨도 어느 행인지 보이게)
@@ -852,8 +852,8 @@ export function FinalEditTable({
         >
           <thead>
             <tr>
-              <th style={{ ...th, ...stickyCol(0, colors.bg), width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W, zIndex: 5 /* 옆으로 넘길 때 다른 머리글이 위로 지나가지 않게(12/04) */ }}>{F.groupCol}</th>
-              <th title={diffCol ? F.diffHead(diffCol) : F.diffTitle} style={{ ...th, ...diffCell(colors.bg), zIndex: 5, overflow: "hidden", textOverflow: "ellipsis" }}>
+              <th style={{ ...th, ...stickyCol(0, th.background), width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W, zIndex: 5 /* 옆으로 넘길 때 다른 머리글이 위로 지나가지 않게(12/04) */ }}>{F.groupCol}</th>
+              <th title={diffCol ? F.diffHead(diffCol) : F.diffTitle} style={{ ...th, ...diffCell(th.background), zIndex: 5, overflow: "hidden", textOverflow: "ellipsis" }}>
                 {F.diffCol}
                 {diffCol && <span style={{ color: colors.muted, fontWeight: 400 }}> {diffCol.split(" (")[0].split("(")[0]}</span>}
               </th>
@@ -862,7 +862,7 @@ export function FinalEditTable({
                   key={c}
                   style={{
                     ...th,
-                    ...(j === 0 ? stickyCol(1, colors.bg) : {}),
+                    ...(j === 0 ? stickyCol(1, th.background) : {}),
                     color: COMPUTED.has(c) ? colors.muted : colors.text,
                     width: widths[c],
                     maxWidth: widths[c],

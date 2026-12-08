@@ -362,12 +362,12 @@ def _paint(
     highlights: list[tuple[int, int]],
     h: dict[str, str],
 ) -> None:
-    from app.a3_judge.item_sheet.fit import sheet_requests
+    from app.a3_judge.item_sheet.fit import HISTORY_FILL, sheet_requests
 
     meta = _call("GET", f"{SHEETS_API}/{sid}", h, params={"fields": "sheets.properties.sheetId"})
     gid = meta["sheets"][0]["properties"]["sheetId"]
     # 모양(위아래 가운데·칸 너비, 1행 안내는 너비 계산에서 뺌) → 색 → 체크박스(12/04 LSY)
-    reqs = sheet_requests(gid, values, skip_rows=1, header_row=1)
+    reqs = sheet_requests(gid, values, skip_rows=1, header_row=1, fill_hex=HISTORY_FILL)
     reqs += paint_requests(gid, values, col, highlights)  # type: ignore[arg-type]
     reqs += checkbox_requests(gid, values)
     _call("POST", f"{SHEETS_API}/{sid}:batchUpdate", h, json={"requests": reqs})
