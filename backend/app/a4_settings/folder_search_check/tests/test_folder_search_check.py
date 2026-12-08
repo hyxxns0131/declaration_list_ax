@@ -69,10 +69,10 @@ def _drive(monkeypatch, tree: dict[str, list[dict]]) -> list[str]:
 
 
 def _tree() -> dict[str, list[dict]]:
-    """A기업: 모델번호 폴더 2개(MODEL-100에 파일 2, MODEL-200 빈), B기업: 실적번호 폴더(REC_1 빈, REC_2 파일 1).
-    다른 화주 폴더(C기업)는 열면 안 된다."""
+    """A사: 모델번호 폴더 2개(MODEL-100에 파일 2, MODEL-200 빈), B사: 실적번호 폴더(REC_1 빈, REC_2 파일 1).
+    다른 화주 폴더(C사)는 열면 안 된다."""
     return {
-        INBOX: [_folder("A기업", "a"), _folder("B기업", "b"), _folder("C기업", "c")],
+        INBOX: [_folder("A사", "a"), _folder("B사", "b"), _folder("C사", "c")],
         "a": [_folder(DOCS, "a-docs")],
         "a-docs": [
             _folder("MODEL-200", "a-m2"),
@@ -170,7 +170,7 @@ def test_no_folder_of_saved_basis(env, monkeypatch):
 @pytest.mark.parametrize(
     ("change", "status"),
     [
-        (lambda t: t.update({INBOX: [_folder("B기업", "b")]}), "shipper_folder_missing"),
+        (lambda t: t.update({INBOX: [_folder("B사", "b")]}), "shipper_folder_missing"),
         (lambda t: t.update({"a": []}), "docs_folder_missing"),
     ],
 )
@@ -205,7 +205,7 @@ def test_search_returning_other_basis_is_not_success(env, monkeypatch):
         lambda *a, **k: {
             "ok": True,
             "reason": "",
-            "path": "A기업/x/MODEL-100",
+            "path": "A사/x/MODEL-100",
             "basis": "record",
             "files": [{}],
         },
@@ -222,7 +222,7 @@ def test_search_not_found_is_not_success(env, monkeypatch):
         lambda *a, **k: {
             "ok": False,
             "reason": "이 모델의 자료 폴더 없음",
-            "path": "A기업/x/MODEL-100",
+            "path": "A사/x/MODEL-100",
             "basis": "model",
             "files": [],
         },
