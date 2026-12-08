@@ -18,6 +18,7 @@
   "spec_from_test_limits": true,
   "record_spec_match": "inherit",
   "spec_option_exclude": [],
+  "color_skip_on_top": false,
   "color_check": true,
   "material_source_order": ["HISTORY", "IMPORT_DECL", "TEST_REPORT", "PHOTO"],
   "group_by_vessel": true,

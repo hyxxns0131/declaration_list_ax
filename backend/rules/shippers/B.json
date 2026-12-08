@@ -9,6 +9,7 @@
   "split_record_by_part": true,
   "record_spec_match": "same",
   "color_check": true,
+  "color_skip_on_top": true,
   "group_by_color": true,
   "color_basis": "내색",
   "one_record_per_declaration": false,

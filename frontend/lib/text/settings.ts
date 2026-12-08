@@ -160,6 +160,13 @@ export const SETTINGS = {
     empty: "적어 둔 메모가 없습니다. [메모 수정]을 눌러 이 화주의 특이사항을 적어 주세요.",
     placeholder:
       "이 화주의 업무 특이사항을 자유롭게 여러 줄로 적어 주세요.\n예)\n- 화주 특징: …\n- 부분품: …\n- 공장 코드: …\n\n실제 화주명은 적지 마세요.",
+    // 화면 배치 스위치 color_skip_on_top(A사, 12/08)일 때: '화주 특이사항' 카드 = ① 화주 특징 + ② 색상 비교
+    cardTitle: "화주 특이사항",
+    memoTitle: "① 화주 특징",
+    cardReference: "서술형 참고 메모 · 규칙 설정과 별개",
+    cardEmpty: "적어 둔 메모가 없습니다. [메모 수정]을 눌러 이 화주의 특징을 적어 주세요.",
+    cardPlaceholder:
+      "이 화주의 특징을 자유롭게 여러 줄로 적어 주세요.\n예)\n- OEM 제품 위주, 정밀검사 실적 관리 중심\n- 부분품: …\n- 공장 코드: …\n\n실제 화주명은 적지 마세요.",
     hint: "화주마다 따로 저장되는 참고용 메모입니다. 규칙이 아니라서 판단 결과를 바꾸지 않고, 메모만 고쳐도 새 규칙 버전이 생기지 않습니다. 위 [저장]을 눌러야 저장됩니다.",
     max: 4000,
     count: (n: number) => `${n.toLocaleString()} / 4,000자`,
@@ -170,6 +177,16 @@ export const SETTINGS = {
       const one = t.replace(/\s+/g, " ");
       return `${one.length > 40 ? `${one.slice(0, 40)}…` : one} (${lines}줄, ${t.length}자)`;
     },
+  },
+  // 화주 특이사항 ② 색상 비교(12/08): 기존 color_check를 뒤집어 보인다(체크 = color_check false). 새 키 없음
+  colorSkip: {
+    title: "② 색상 비교",
+    label: "시험성적서 색상 비교를 하지 않음",
+    description: "체크하면 시험성적서 색상과 현품 색상을 비교하지 않습니다.",
+    separate: "신고 묶음의 '색상이 같아야 같은 신고'와는 별개입니다. 규칙이라 저장하면 새 규칙 버전이 기록됩니다.",
+    comboNote: "이 화주는 색상 비교를 맨 위 '화주 특이사항 › ② 색상 비교'에서 정합니다.",
+    checked: "체크함(비교 안 함)",
+    unchecked: "체크 안 함(비교함)",
   },
   // 자료 폴더 검색 기준 [검색 확인](12/07): 성공 문구는 실제 검색 응답(ok)일 때만
   folderCheck: {
@@ -267,15 +284,20 @@ export const SETTINGS = {
     cancel: "취소",
     ok: "해제",
   },
-  // 재질 판단 근거 순서: 누른 순서대로 ①②③ (A3 resolve.py: 고른 자료만 그 순서로, 비우면 기본 순서)
-  orderHint:
-    "자료를 누른 순서대로 번호가 붙어요. 다시 누르면 빠지고 번호가 다시 매겨져요.",
-  orderUnused: "번호가 없는 자료는 재질 판단에 쓰지 않아요.",
-  orderEmpty: (names: string) =>
-    `고른 자료가 없으면 기본 순서(${names})로 판단해요.`,
-  orderReset: "순서 초기화",
-  orderPick: (name: string, n: number | null) =>
-    n ? `${name}, ${n}번째 (누르면 빼기)` : `${name} (누르면 다음 순서로 추가)`,
+  // 재질 판단 근거 순서: 세로 목록, 손잡이로 끌어 순서 바꾸기(12/08, SourceOrderList). A3 resolve.py: 목록 순서대로, 비우면 기본 순서
+  sourceOrder: {
+    handle: (name: string, n: number, total: number) => `${name}, ${n}/${total}번째. 위·아래 화살표로 순서 바꾸기`,
+    handleTitle: "잡고 위아래로 끌어 순서를 바꿉니다(키보드: ↑·↓)",
+    moved: (name: string, n: number, total: number) => `${name}을(를) ${n}/${total}번째로 옮겼습니다.`,
+    empty: "저장된 순서가 없어 판단 담당의 기본 순서로 판단합니다.",
+    unused: "순서에 없는 자료(재질 판단에 쓰지 않음):",
+    add: (name: string) => `+ ${name}`,
+    addAria: (name: string) => `${name} 순서 맨 뒤에 넣기`,
+    reset: "기본 순서로 돌아가기",
+    defaultIs: (names: string) => `이 화주 기본: ${names} · 화면 값만 바뀌고 [저장]해야 적용됩니다.`,
+    noDefault: "이 화주의 기본 순서를 불러오지 못했습니다.",
+    none: "(없음)",
+  },
   orderUpLabel: (name: string) => `${name} 위로`,
   orderDownLabel: (name: string) => `${name} 아래로`,
   // 신규 화주 추가 모달: 통관고유부호 + 화주 별칭 (A4-1 개편 11/26). cancel은 화주 삭제 창(ShipperPicker)도 같이 쓴다
@@ -339,6 +361,7 @@ export const SETTINGS = {
   confirm: {
     title: "변경한 규칙을 적용할까요?",
     notesTitle: "화주 메모·특이사항을 저장할까요?",
+    notesTitleCard: "화주 특징 메모를 저장할까요?",
     notesApplyNote: "메모만 저장합니다. 규칙은 바뀌지 않아 새 규칙 버전이 만들어지지 않습니다.",
     shipper: "선택한 화주",
     colItem: "변경 항목",
