@@ -54,40 +54,46 @@ def folder_name(shipper_id: str) -> str:
 
 
 def shipper_folder(root: str, shipper_id: str, h: dict[str, str]) -> str:
-    """결과물 폴더 id: root/<화주 가명>/결과물/ (12/08 통합안). 없으면 만든다(지우지 않음). 화주 실명은 쓰지 않는다."""
+    """결과물 폴더 id: root/<화주 폴더>/결과물/ (12/08 통합안). 화주 폴더는 이미 있는 'A기업'·'A' 등을 찾아 쓰고
+    (model_docs.shipper_folder_names 순서), 없으면 첫 이름(A기업)으로 만든다. 지우지 않는다. 화주 실명은 쓰지 않는다."""
     key = (root, shipper_id)
     if key in _shipper_folders:
         return _shipper_folders[key]
-    fid = _child_folder(_child_folder(root, folder_name(shipper_id), h), RESULT_DIR, h)
+    from app.a3_judge.model_docs.service import shipper_folder_names
+
+    names = shipper_folder_names(shipper_id)
+    parent = next((f for n in names if (f := _find_folder(root, n, h))), "") or _child_folder(
+        root, names[0], h
+    )
+    fid = _child_folder(parent, RESULT_DIR, h)
     _shipper_folders[key] = fid
     return fid
 
 
+def _find_folder(root: str, name: str, h: dict[str, str]) -> str:
+    q = f"name = '{name}' and '{root}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"
+    params = {
+        "q": q,
+        "fields": "files(id)",
+        "supportsAllDrives": "true",
+        "includeItemsFromAllDrives": "true",
+    }
+    found = _call("GET", DRIVE_FILES, h, params=params).get("files", [])
+    return found[0]["id"] if found else ""
+
+
 def _child_folder(root: str, name: str, h: dict[str, str]) -> str:
     """root 아래 이름이 name인 폴더 id. 없으면 만든다."""
-    q = f"name = '{name}' and '{root}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"
-    found = _call(
-        "GET",
-        DRIVE_FILES,
-        h,
-        params={
-            "q": q,
-            "fields": "files(id)",
-            "supportsAllDrives": "true",
-            "includeItemsFromAllDrives": "true",
-        },
-    ).get("files", [])
-    if found:
-        fid = found[0]["id"]
-    else:
-        fid = _call(
+    return (
+        _find_folder(root, name, h)
+        or _call(
             "POST",
             DRIVE_FILES,
             h,
             params={"supportsAllDrives": "true", "fields": "id"},
             json={"name": name, "mimeType": FOLDER_MIME, "parents": [root]},
         )["id"]
-    return fid
+    )
 
 
 def sheet_title(

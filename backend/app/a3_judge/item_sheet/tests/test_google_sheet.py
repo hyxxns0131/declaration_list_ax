@@ -61,10 +61,10 @@ def test_creates_sheet_in_folder_with_rows(client, fake_google):  # noqa: F811
     assert out["title"].startswith("품목사항_A사_신고건")
     n_rows = len(next(d for d in decls if d["declaration_id"] == did)["row_ids"])
     assert out["rows"] == n_rows
-    # 12/08: 화주 폴더(A) → 결과물 폴더를 찾고 없으면 만든 뒤 그 안에 시트
+    # 12/08: 화주 폴더(A기업, 없으면 만듦) → 결과물 폴더를 찾고 없으면 만든 뒤 그 안에 시트
     posts = [(u, k) for m, u, k in fake_google if m == "POST" and "drive" in u]
     folder_made, result_made, sheet_made = (p[1]["json"] for p in posts[:3])
-    assert folder_made["name"] == "A" and folder_made["parents"] == ["FOLDER-TEST"]
+    assert folder_made["name"] == "A기업" and folder_made["parents"] == ["FOLDER-TEST"]
     assert folder_made["mimeType"] == google_sheet.FOLDER_MIME
     assert result_made["name"] == google_sheet.RESULT_DIR and result_made["parents"] == ["SHEET1"]
     assert sheet_made["mimeType"] == google_sheet.SHEET_MIME and sheet_made["parents"] == ["SHEET1"]
@@ -103,7 +103,7 @@ def test_folder_is_write_drive(monkeypatch):
 def test_results_go_to_shipper_result_folder(monkeypatch):
     """결과물 폴더 = root/<화주>/결과물/ (12/08). 없으면 만들고, 있으면 그대로 쓴다."""
     made: list[tuple[str, str]] = []
-    existing = {("ROOT", "A"): "fA"}
+    existing = {("ROOT", "A기업"): "fA"}
 
     def fake_call(method, url, h, params=None, json=None):
         if method == "GET":
@@ -140,3 +140,19 @@ def test_only_picked_rows_go_to_sheet(client, fake_google):  # noqa: F811
         params={"shipper_id": "A", "declaration_id": d["declaration_id"], "row_ids": "nope"},
     ).json()
     assert not bad["ok"] and "고른 행" in bad["reason"]
+
+
+def test_inbox_defaults_to_write_drive(monkeypatch):
+    """12/08 통합: DRIVE_INBOX_FOLDER_ID가 비면 DRIVE_WRITE_FOLDER_ID 하나로 읽고 쓴다."""
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("DRIVE_INBOX_FOLDER_ID", "")
+    monkeypatch.setenv("DRIVE_WRITE_FOLDER_ID", "ONE-ROOT")
+    get_settings.cache_clear()
+    try:
+        assert get_settings().drive_inbox_folder_id == "ONE-ROOT"
+        monkeypatch.setenv("DRIVE_INBOX_FOLDER_ID", "OTHER")
+        get_settings.cache_clear()
+        assert get_settings().drive_inbox_folder_id == "OTHER"
+    finally:
+        get_settings.cache_clear()
