@@ -54,6 +54,8 @@ const stickyCol = (c: number, bg: string) =>
   c < STICKY_LEFT.length ? ({ position: "sticky", left: STICKY_LEFT[c], background: bg, zIndex: 3, boxSizing: "border-box" } as const) : {};
 // 신고건 칸 고정 너비 + 그 옆 구분 칸(따로 한 칸, 12/04 LSY): 둘 다 왼쪽 고정, 구분 오른쪽에 진한 선으로 B/L과 나눔
 // 머리글 오른쪽 끝을 끌어 바꿀 수 있음(표의 CSS 변수 --gw·--dw, 12/08 LSY). 구분 칸 기본은 좁게(170 → 110)
+// 고른 범위 칠(엑셀 선택 색처럼 연한 파랑)
+const SEL_BG = "#d3e3fb";
 const GROUP_KEY = "__group";
 const DIFF_KEY = "__diff";
 const GROUP_W = "var(--gw, 150px)";
@@ -195,7 +197,10 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
               // 문제 칸(12/04): 빨간 굵은 글자로만 표시(LSY: 색·표시 중 하나만). 빈 칸은 '확인 필요'
               color: check ? ink : c === 0 ? colors.muted : colors.text, // 고칠 수 없는 칸도 진하게(12/04)
               fontWeight: check || (c === 0 && line.newGroup) ? 700 : 400,
-              background: check
+              // 끌어서 고른 범위는 엑셀처럼 연한 파랑으로 칠하고, 지금 칸만 테두리(12/08 LSY — 칸마다 테두리면 따로따로 골라진 것처럼 보였음)
+              background: sel && curC !== c
+                ? SEL_BG
+                : check
                 ? softBg
                 : c < STICKY_LEFT.length
                   ? lock
@@ -204,7 +209,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                   : columns[c - 1] === MATERIAL_COL
                     ? line.matColor // 원본 시트처럼 같은 재질 = 같은 색(12/01)
                     : undefined,
-              boxShadow: sel
+              boxShadow: curC === c
                 ? `inset 0 0 0 2px ${colors.primary}`
                 : manual
                     ? `inset 3px 0 0 ${colors.edited}`
