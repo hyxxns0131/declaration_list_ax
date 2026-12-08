@@ -1,5 +1,15 @@
 // 백엔드 a4_settings 응답과 같은 타입. 담당: JUJ
-export type RuleValue = boolean | number | string | null | string[] | ShipperException[];
+export type RuleValue = boolean | number | string | null | string[] | ShipperException[] | SpecOverride[];
+
+/** 실적별 재질 구분 고정 한 줄(record_spec_overrides, 12/07). 모델명·재질은 비우면 그 실적 전체 */
+export interface SpecOverride {
+  record_no: string;
+  model: string;
+  material: string;
+  spec: string;
+  /** 없음(ShipperException 목록과 함께 읽는 기존 코드가 .key를 읽어도 타입 오류가 나지 않게) */
+  key?: undefined;
+}
 
 export interface RuleOption {
   value: string | null;
@@ -8,10 +18,11 @@ export interface RuleOption {
 
 export interface RuleDef {
   key: string;
-  type: "bool" | "int" | "select" | "multi" | "order" | "select_list" | "text";
+  type: "bool" | "int" | "select" | "multi" | "order" | "select_list" | "text" | "spec_overrides";
   label: string;
   description: string;
   max_length?: number; // text 칸 글자 수 한도
+  max_rows?: number; // spec_overrides 줄 수 한도
   options?: RuleOption[];
   fixed?: boolean;
   proposal?: boolean;

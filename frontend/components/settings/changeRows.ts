@@ -3,7 +3,7 @@
 // 값을 바꾸지 않는 순수 함수 — 저장은 팝업에서 [확인하고 적용]을 눌렀을 때만 한다.
 import { comboIndex, type CatalogWithCombos } from "@/components/settings/RuleGroups";
 import { SETTINGS } from "@/lib/text/settings";
-import type { Catalog, RuleDef, RuleValue, ShipperException, ShipperValues } from "@/lib/types/settings";
+import type { Catalog, RuleDef, RuleValue, ShipperException, ShipperValues, SpecOverride } from "@/lib/types/settings";
 
 const C = SETTINGS.confirm;
 
@@ -49,6 +49,8 @@ export function showValue(rule: RuleDef, v: RuleValue | undefined): string {
       const list = Array.isArray(v) ? v : [];
       return list.length ? list.map((x) => optionLabel(rule, x)).join(" → ") : C.none;
     }
+    case "spec_overrides":
+      return SETTINGS.specOverrides.summary((Array.isArray(v) ? v : []) as SpecOverride[]);
     case "select_list": {
       const list = Array.isArray(v) ? v : [];
       return list.length ? list.map((x) => optionLabel(rule, x)).join(" → ") : C.docOrder;
@@ -94,6 +96,15 @@ export function changeRows(catalog: Catalog, before: ShipperValues, after: Shipp
       if (done.has(r.key) || r.fixed || same(before[r.key], after[r.key])) continue;
       out.push({ key: r.key, label: r.label, before: showValue(r, before[r.key]), after: showValue(r, after[r.key]) });
     }
+  }
+  if ((before.shipper_notes ?? "") !== (after.shipper_notes ?? "")) {
+    // 화주별 특이사항(메모): 규칙이 아니라 버전 기록에는 들어가지 않지만 무엇을 저장하는지 팝업에 보인다
+    out.push({
+      key: "shipper_notes",
+      label: SETTINGS.notes.title,
+      before: SETTINGS.notes.summary(before.shipper_notes),
+      after: SETTINGS.notes.summary(after.shipper_notes),
+    });
   }
   if (!same(before.exceptions, after.exceptions)) {
     out.push({

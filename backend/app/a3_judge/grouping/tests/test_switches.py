@@ -1,12 +1,9 @@
 """기업 설정 스위치가 신고건 결과를 바꾸는지(로직 점검 반영 11/25): sort_by, group_by_color + color_basis,
-group_by_maker(공통 규칙, 끌 수 없음). 가상 행만 쓴다."""
-
-import pytest
+group_by_maker(12/07부터 끌 수 있음 — 신고 묶음 연결 전). 가상 행만 쓴다."""
 
 from app.a3_judge.grouping.split import group_rows
 from app.a4_settings.engine.service import merge_rules
 from app.a4_settings.shippers.service import validate
-from app.core.errors import AppError
 from app.core.schema.history import (
     C_BL,
     C_CARGO,
@@ -62,10 +59,11 @@ def test_color_basis_changes_grouping():
     assert len(outer) == 2 and len(both) == 2  # 외색(또는 전체)이 다르면 나뉨
 
 
-def test_group_by_maker_is_locked_on():
+def test_group_by_maker_can_be_saved_off():
+    """12/07(HS 요청): 제조사 조건은 끌 수 있다. 끈 값은 설정에 그대로 남고 저장 검증도 통과한다.
+    신고 묶음 코드(keys.row_key)는 아직 이 값을 읽지 않아(연결 전) 제조업소가 다르면 지금은 그대로 나뉜다."""
     s = merge_rules({}, {"group_by_maker": False}, "T")
-    assert s.group_by_maker is True  # RULES 11-6: 끌 수 없음
+    assert s.group_by_maker is False
+    validate({"group_by_maker": False})
     rows = [_row("r1", "A1"), _row("r2", "A2", maker="다른공장 (CN900000002)")]
-    assert len(group_rows(rows, s)) == 2  # 제조업소가 다르면 항상 나뉨
-    with pytest.raises(AppError):
-        validate({"group_by_maker": False})
+    assert len(group_rows(rows, s)) == 2  # 연결 전: 아직 나뉨

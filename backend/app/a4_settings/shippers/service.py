@@ -2,7 +2,7 @@
 
 - 규칙 목록·설명: rules/catalog.json. 기본값: rules/default.json + rules/shippers/<id>.json(기본 화주 A·B, 읽기만).
   화면 저장 값: DATA_DIR/shipper_settings.json(overrides.py, 기본과 다른 키만). 저장소 rules 파일에는 쓰지 않는다(팀 협의 11/30).
-- 저장 전 검증: 모르는 키는 거절. group_by_maker는 끌 수 없다. 화주 id는 영문·숫자만(가명).
+- 저장 전 검증: 모르는 키는 거절. 신고 묶음 조건은 모두 끌 수 있다(12/07). 화주 id는 영문·숫자만(가명).
 - 공통(기본)과 다르게 켠 '예외' 스위치는 exceptions[]에 키·이유·근거·시작 시점을 남긴다(RULES 11-12).
 - 새 화주 = 통관고유부호 + 화주 별칭만 받는다. 내부 id(S0003…)는 자동 생성, 규칙은 default.json 그대로(A4-1 개편 11/26).
   통관고유부호는 DATA_DIR/shipper_registry.json에만 저장하고 규칙 파일·파일명·로그·audit·오류 문구에 쓰지 않는다.
@@ -25,6 +25,7 @@ from app.a4_settings.engine.service import (
     RULES_DIR,
     base_layer,
     get_rules,
+    normalize_record_spec_match,
     preview_rules,
 )
 from app.a4_settings.shippers import identity, overrides, registry
@@ -122,8 +123,73 @@ def get_shipper(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
     return {"settings": merged, "differs_from_default": diff, "default": base}
 
 
+# 화주별 특이사항(서술형 메모, 12/07): 규칙이 아니라 메모. catalog meta_keys에 있고 규칙 버전에서 뺀다(versions EXCLUDED_KEYS)
+NOTES_KEY = "shipper_notes"
+NOTES_MAX = 4000
+
+
+# 재질·실적 재질 구분 설정(12/07): ① 실적별 재질 구분 고정 표, A사처럼 선택지에서 뺄 재질 구분(화주 설정 파일 전용)
+OVERRIDES_KEY = "record_spec_overrides"
+SPEC_EXCLUDE_KEY = "spec_option_exclude"
+OVERRIDE_FIELDS = ("record_no", "model", "material", "spec")
+
+
+def normalize_input(data: dict) -> dict:
+    """저장 전에 고치는 것만: record_spec_match 이전 형식(null·'any') → inherit·ignore,
+    실적별 재질 구분 고정 표의 글자 앞뒤 빈칸 지우기(모르는 모양은 그대로 둬 검증에서 거절)."""
+    out = dict(data)
+    if "record_spec_match" in out:
+        out["record_spec_match"] = normalize_record_spec_match(out["record_spec_match"])
+    rows = out.get(OVERRIDES_KEY)
+    if isinstance(rows, list):
+        out[OVERRIDES_KEY] = [
+            {k: (v.strip() if isinstance(v, str) else v) for k, v in r.items()}
+            if isinstance(r, dict)
+            else r
+            for r in rows
+        ]
+    return out
+
+
+def _check_spec_overrides(r: dict, value: object) -> None:
+    """실적접수번호·재질 구분은 꼭, 모델명·재질은 선택. 재질 구분은 선택지 값 또는 직접 입력(선택지 검사 안 함 —
+    선택지에서 뺀 값·과거 값도 그대로 보존)."""
+    label, limit = r["label"], int(r.get("max_rows", 200))
+    if not isinstance(value, list) or len(value) > limit:
+        raise AppError("invalid_input", f"{label}: {limit}줄 이내 목록이어야 합니다.")
+    seen: set[tuple[str, str, str]] = set()
+    for i, row in enumerate(value, 1):
+        if not isinstance(row, dict) or set(row) - set(OVERRIDE_FIELDS):
+            raise AppError(
+                "invalid_input",
+                f"{label} {i}번째 줄: 실적접수번호·모델명·재질·재질 구분만 적을 수 있습니다.",
+            )
+        if any(
+            not isinstance(row.get(k, ""), str) or len(row.get(k, "")) > 200
+            for k in OVERRIDE_FIELDS
+        ):
+            raise AppError(
+                "invalid_input", f"{label} {i}번째 줄: 칸마다 200자 이내 글자로 적어 주세요."
+            )
+        if not row.get("record_no"):
+            raise AppError("invalid_input", f"{label} {i}번째 줄: 실적접수번호를 적어 주세요.")
+        if not row.get("spec"):
+            raise AppError(
+                "invalid_input", f"{label} {i}번째 줄: 재질 구분을 고르거나 적어 주세요."
+            )
+        key = tuple(
+            "".join(row.get(k, "").split()).casefold() for k in ("record_no", "model", "material")
+        )
+        if key in seen:
+            raise AppError(
+                "invalid_input", f"{label} {i}번째 줄: 같은 실적·모델명·재질 줄이 이미 있습니다."
+            )
+        seen.add(key)
+
+
 def validate(data: dict, rules_dir: Path = RULES_DIR) -> ShipperSettings:
     cat = catalog(rules_dir)
+    data = normalize_input(data)
     unknown = set(data) - known_keys(cat)
     if unknown:
         raise AppError("unknown_key", f"모르는 설정 키: {', '.join(sorted(unknown))}")
@@ -137,6 +203,9 @@ def validate(data: dict, rules_dir: Path = RULES_DIR) -> ShipperSettings:
             limit = int(r.get("max_length", 2000))
             if not isinstance(value, str) or len(value) > limit:
                 raise AppError("invalid_input", f"{r['label']}: {limit}자 이내 글자로 적어 주세요.")
+        if t == "spec_overrides":
+            _check_spec_overrides(r, value)
+            continue
         if t == "bool" and not isinstance(value, bool):
             raise AppError("invalid_input", f"{r['label']}: 켬/끔 값이어야 합니다.")
         if t == "int" and value is not None and (not isinstance(value, int) or value < 1):
@@ -155,14 +224,17 @@ def validate(data: dict, rules_dir: Path = RULES_DIR) -> ShipperSettings:
             bad = [v for v in vals if v not in allowed]
             if bad:
                 raise AppError("invalid_input", f"{r['label']}: 고를 수 없는 값 {bad}")
-    if data.get("group_by_maker") is False:
-        raise AppError("invalid_input", "제조사가 같아야 같은 신고는 공통 규칙이라 끌 수 없습니다.")
+    excl = data.get(SPEC_EXCLUDE_KEY, [])
+    if not isinstance(excl, list) or not all(isinstance(w, str) for w in excl):
+        raise AppError("invalid_input", "재질 구분 선택지 제외 목록은 글자 목록이어야 합니다.")
+    notes = data.get(NOTES_KEY)
+    if NOTES_KEY in data and (not isinstance(notes, str) or len(notes) > NOTES_MAX):
+        raise AppError("invalid_input", f"화주별 특이사항: {NOTES_MAX}자 이내 글자로 적어 주세요.")
     for ex in data.get("exceptions", []) or []:
         if not isinstance(ex, dict) or not ex.get("key") or not ex.get("reason"):
             raise AppError("invalid_input", "예외에는 키와 이유가 있어야 합니다(RULES 11-12).")
     try:
         merged = {**default(rules_dir), **data}
-        merged["group_by_maker"] = True
         return ShipperSettings.model_validate(merged)
     except ValidationError:
         raise AppError("invalid_input", "설정 값을 확인해 주세요.") from None
@@ -203,7 +275,7 @@ def save_shipper_tracked(shipper_id: str, data: dict, rules_dir: Path = RULES_DI
     _path(shipper_id, rules_dir)  # id 형식 검사(기존과 같은 invalid_input)
     if not exists(shipper_id, rules_dir):
         raise AppError("not_found", f"화주 {shipper_id} 설정이 없습니다.", 404)
-    data = {k: v for k, v in data.items() if k != "group_by_maker"}
+    data = normalize_input(data)
     data["shipper_id"] = shipper_id
     validate(data, rules_dir)
     _exceptions_check(data, rules_dir)

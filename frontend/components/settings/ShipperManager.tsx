@@ -47,6 +47,7 @@ export function ShipperManager({
   const single = Boolean(shipperId);
   const [shippers, setShippers] = useState<Shipper[]>([]);
   const [current, setCurrent] = useState(shipperId ?? "");
+  const [saveCount, setSaveCount] = useState(0);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [defaults, setDefaults] = useState<ShipperValues>({});
   const [saved, setSaved] = useState<ShipperValues | null>(null);
@@ -156,7 +157,8 @@ export function ShipperManager({
 
   const editable = (v: ShipperValues): ShipperValues => {
     const keys = new Set([...(catalog?.groups.flatMap((g) => g.rules.map((r) => r.key)) ?? []), ...(catalog?.meta_keys ?? [])]);
-    return Object.fromEntries(Object.entries(v).filter(([k]) => keys.has(k) && k !== "group_by_maker"));
+    // 신고 묶음 조건(group_by_maker 포함)도 그대로 보낸다(12/07부터 끌 수 있음)
+    return Object.fromEntries(Object.entries(v).filter(([k]) => keys.has(k)));
   };
 
   // [저장]: 팝업만 연다(저장·버전 기록 없음). 확정 안 된 행 수는 읽기만 해서 같은 팝업에 경고로 넣는다(HS 결정 12/04 (가))
@@ -194,6 +196,7 @@ export function ShipperManager({
       setConfirm(null);
       setSaved(out.settings);
       setValues(out.settings);
+      setSaveCount((n) => n + 1); // 저장 성공 → 메모 칸을 보기 상태로(저장된 글을 줄바꿈 그대로)
       const rv = out.rule_version;
       const versionNote =
         !rv || rv.status === "unchanged"
@@ -311,7 +314,7 @@ export function ShipperManager({
             {added && added === current && <Notice>{P.added(name)}</Notice>}
             {msg && <Notice>{msg}</Notice>}
             {(!catalog || !values) && error === null && <Skeleton lines={6} />}
-            {catalog && values && <RuleGroups catalog={catalog} values={values} defaults={defaults} onChange={change} unsaved={dirty} />}
+            {catalog && values && <RuleGroups catalog={catalog} values={values} defaults={defaults} onChange={change} unsaved={dirty} savedCount={saveCount} />}
           </Card>
         </div>
       </div>

@@ -11,7 +11,14 @@ function show(v: RuleValue): string {
   if (v === true) return D.on;
   if (v === false) return D.off;
   if (v === null || v === undefined) return D.none;
-  if (Array.isArray(v)) return v.map((x) => (typeof x === "string" ? x : x.key)).join(", ") || D.none;
+  if (Array.isArray(v)) {
+    // 실적별 재질 구분 고정 줄(record_no·spec)은 '실적 → 구분'으로, 예외는 키로
+    return (
+      v
+        .map((x) => (typeof x === "string" ? x : "record_no" in x ? `${x.record_no} → ${x.spec}` : x.key))
+        .join(", ") || D.none
+    );
+  }
   return String(v);
 }
 
