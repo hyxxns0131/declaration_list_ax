@@ -48,7 +48,8 @@ const th = {
   zIndex: 2,
 } as const;
 // 왼쪽 고정 칸: 신고건·B/L (가로로 넘겨도 어느 행인지 보이게)
-const STICKY_LEFT = [0]; // 신고건 칸만 고정(B/L은 고정 안 함), 너비는 내용에 딱 맞게(12/03)
+// 맨 왼쪽 = 구분 칸(엑셀 복사·선택 대상 아님, 12/08 LSY), 그 오른쪽 = 신고건 칸. 둘 다 고정
+const STICKY_LEFT: (number | string)[] = ["var(--dw, 110px)"];
 const stickyCol = (c: number, bg: string) =>
   c < STICKY_LEFT.length ? ({ position: "sticky", left: STICKY_LEFT[c], background: bg, zIndex: 3, boxSizing: "border-box" } as const) : {};
 // 신고건 칸 고정 너비 + 그 옆 구분 칸(따로 한 칸, 12/04 LSY): 둘 다 왼쪽 고정, 구분 오른쪽에 진한 선으로 B/L과 나눔
@@ -60,15 +61,14 @@ const DIFF_W = "var(--dw, 110px)";
 const diffCell = (bg: string) =>
   ({
     position: "sticky",
-    left: GROUP_W,
+    left: 0,
     zIndex: 3, // 뒤 칸이 비쳐 지나가지 않게 + 너비를 선 포함으로 맞춤(separate 표, 12/05 LSY)
     boxSizing: "border-box",
     background: bg,
     width: DIFF_W,
     minWidth: DIFF_W,
     maxWidth: DIFF_W,
-    borderRight: `1px solid ${HEAD_LINE}`, // 고정 칸 경계(12/08 진하게)
-  }) as const;
+    }) as const;
 const tdBase = {
   padding: "4px 8px",
   borderBottom: `1px solid ${ROW_LINE}`, // 가로줄 진하게(12/08 기업 피드백)
@@ -188,7 +188,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
               borderTop: line.newGroup && r > 0 ? `2px solid ${GROUP_LINE}` : undefined,
               // 칸 너비: 머리글에서 끌어 바꾼 값(표의 CSS 변수 --w{c}, 12/04 LSY). 없으면 기본(최대 260)
               ...(c === 0
-                ? { width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W }
+                ? { width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W, borderRight: `1px solid ${HEAD_LINE}` }
                 : { width: `var(--w${c}, auto)`, maxWidth: `var(--w${c}, 260px)` }),
               ...stickyCol(c, check ? softBg : lock ? colors.bgSubtle : colors.bg),
               cursor: canEdit ? "cell" : "default",
@@ -251,7 +251,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
             )}
           </td>
         );
-      }).flatMap((td, c) => (c === 0 ? [td, diffTdOf(line, lock)] : [td]))}
+      }).flatMap((td, c) => (c === 0 ? [diffTdOf(line, lock), td] : [td]))}
     </tr>
   );
 });
@@ -880,14 +880,14 @@ export function FinalEditTable({
         >
           <thead>
             <tr>
-              <th onMouseDown={(e) => pickCol(0, e.shiftKey)} style={{ ...th, cursor: "pointer", ...stickyCol(0, th.background), width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W, zIndex: 5 /* 옆으로 넘길 때 다른 머리글이 위로 지나가지 않게(12/04) */ }}>
-                {F.groupCol}
-                {resizer(GROUP_KEY)}
-              </th>
               <th title={diffCol ? F.diffHead(diffCol) : F.diffTitle} style={{ ...th, ...diffCell(th.background), zIndex: 5, overflow: "hidden", textOverflow: "ellipsis" }}>
                 {F.diffCol}
                 {diffCol && <span style={{ color: colors.muted, fontWeight: 400 }}> {diffCol.split(" (")[0].split("(")[0]}</span>}
                 {resizer(DIFF_KEY)}
+              </th>
+              <th onMouseDown={(e) => pickCol(0, e.shiftKey)} style={{ ...th, cursor: "pointer", ...stickyCol(0, th.background), borderRight: `1px solid ${HEAD_LINE}`, width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W, zIndex: 5 /* 옆으로 넘길 때 다른 머리글이 위로 지나가지 않게(12/04) */ }}>
+                {F.groupCol}
+                {resizer(GROUP_KEY)}
               </th>
               {columns.map((c, j) => (
                 <th
