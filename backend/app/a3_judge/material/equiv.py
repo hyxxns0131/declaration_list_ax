@@ -95,13 +95,20 @@ def compare(
         return "same"
     base, detail = split_code_name(code_name)
     lab = squash(mapped)
+    names = set(known or ()) | set(lower.values())
+    # 라벨도 세부가 있는 공식 코드명이고 코드명과 다르면 다른 재질(12/08 LSY: '…(가열조리용이외)'가
+    # 세부 핵심어 '가열조리용'을 품어서 '…(가열조리용)'과 같다고 보던 것)
+    known_sq = {squash(n) for n in names}
+    if (
+        split_code_name(mapped)[1] and lab in known_sq and target in known_sq
+    ):  # 둘 다 공식 코드명일 때만
+        return "different"
     if detail:
         core = _core(detail)
         if core and core in lab:
             return "same"
     if lab and squash(base).removesuffix("제") == lab.removesuffix("제"):
         return "unknown" if detail else "same"
-    names = set(known or ()) | set(lower.values())
     # 6) 오타: 어느 한쪽이 공식 코드명의 뚜렷한 오타면 같은 재질로(12/08 LSY)
     if names and (
         squash(typo_of(mapped, names)) == target or squash(typo_of(code_name, names)) == lab
