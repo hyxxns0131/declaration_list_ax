@@ -626,7 +626,8 @@ def _spec_from_reports(
     """이 행 실적(행 칸·이력·탭 2 실적 모델 목록)의 성적서 검체에서 재질 구분 찾기(12/04).
     검체가 여러 구분이면 ① 검체 부위(볼·접시 / BOWL·PLATE)가 제품명에 든 것 ② 그래도 여럿이면 검체 색이
     행 색상·제품명에 든 것(12/05 B사 성적서: 부위·색마다 검체). 하나로 안 좁혀지면 None(후보는 비고에)."""
-    text = " ".join(row.text(c) for c in (C_NAME_KO, C_NAME_EN, COLOR_COLUMN))
+    # 모델 칸도 본다(12/08 LSY: B사는 모델 = 영문 품명인 행이 있음)
+    text = " ".join([*(row.text(c) for c in (C_NAME_KO, C_NAME_EN, COLOR_COLUMN)), row.model or ""])
     up = re.sub(r"\s", "", text.upper())
     items: list[tuple[str, str, str, str]] = []  # (구분, 부위, 색, 실적번호)
     for no in _row_record_nos(row, ctx):
@@ -984,12 +985,12 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
     if not (cell and cell.value):
         # 12/04 LSY: 재질이 유리제·도자기제·법랑·옹기류면 재질 구분은 필수 → 입력 필요(비고 ⚠️, 품목사항 막음).
         # 그 밖의 재질은 구분이 없어 이 함수 위(families 없음)에서 끝난다.
-        need = (
-            f"재질({', '.join(j.families)})이라 재질 구분 필요 — {j.note or '깊이·용량·용도 입력'}"
-        )
+        # 비고에는 짧게(12/08 LSY). 모자란 입력·성적서 후보는 칸 메모·근거에
+        short = f"재질({', '.join(j.families)})이라 재질 구분 필요"
+        need = f"{short} — {j.note or '깊이·용량·용도 입력'}"
         cands = _report_spec_candidates(row, ctx) if ctx else []
         if cands:  # 성적서에 부위별로 여러 구분 → 제품에 맞는 것 고르기(세트면 모두 해당할 수 있음)
-            need += f" · 성적서 후보: {' / '.join(cands)}"  # 전부(12/08 LSY: 4개만 보이면 미만 후보가 잘림)
+            need += f" · 성적서 후보 {len(cands)}개는 근거에"
         row.set_ai(
             C_SPEC,
             None,
@@ -999,7 +1000,7 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
             flag="need_input",
             memo=need,
         )
-        row.set_note(TAG_SPEC, need)
+        row.set_note(TAG_SPEC, short)
         return
     # 칸 값에 깊이가 없으면(평판도 아님) 문제 칸으로 남긴다 — 담당자가 확정한 값은 건드리지 않음(12/07 LSY)
     sp = parse_spec(row.text(C_SPEC))

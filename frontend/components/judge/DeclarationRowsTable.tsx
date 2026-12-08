@@ -25,7 +25,7 @@ export const COLOR_COLUMN = "색상";
 const NOTE_COLUMN = "비고";
 // 색상 칸은 늘 보임(12/01, B사 시트 모양). [근거]를 누르면 칸 아래에 근거가 열림(12/07, ColorCell)
 const BASIC = [MODEL_COLUMN, JUDGE_COLUMNS.maker, JUDGE_COLUMNS.material, COLOR_COLUMN, JUDGE_COLUMNS.record];
-const EDITABLE = new Set<string>([JUDGE_COLUMNS.material, JUDGE_COLUMNS.record, JUDGE_COLUMNS.maker]);
+const EDITABLE = new Set<string>([JUDGE_COLUMNS.material, JUDGE_COLUMNS.record, JUDGE_COLUMNS.maker, JUDGE_COLUMNS.spec]);
 
 const th = { textAlign: "left", padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.sm } as const;
 const td = { padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.md, verticalAlign: "top", overflow: "hidden", overflowWrap: "anywhere" } as const;

@@ -28,6 +28,7 @@ export const JUDGE_COLUMNS = {
   material: "재질 (재질 코드명으로 작성, 가나다 순으로 기재)",
   maker: "제조사",
   record: "실적접수번호 (승인일)",
+  spec: "재질 구분 (깊이·용량·용도)", // 12/08 LSY: 성적서 후보를 근거 창에서 고르기
 } as const;
 
 type Kind = keyof typeof JUDGE_COLUMNS;
@@ -47,7 +48,30 @@ interface Option {
   disabled?: boolean;
 }
 
+/** 재질 구분 후보: 칸 근거의 '성적서 후보: <검체> <구분>'을 구분별로 묶는다(12/08 LSY). */
+const SPEC_CAND = "성적서 후보: ";
+const SPEC_COND = /(깊이|용량)\s[\d.]+\s?\S+\s(이상|미만|이하|초과)$/;
+function specOptions(row: HistoryRow): Option[] {
+  const by = new Map<string, string[]>();
+  for (const e of row.cells[JUDGE_COLUMNS.spec]?.evidence ?? []) {
+    if (!e.note.startsWith(SPEC_CAND)) continue;
+    const text = e.note.slice(SPEC_CAND.length).trim();
+    const m = text.match(SPEC_COND);
+    if (!m) continue;
+    const part = text.slice(0, m.index).trim();
+    const list = by.get(m[0]) ?? [];
+    if (part && !list.includes(part)) list.push(part);
+    by.set(m[0], list);
+  }
+  return [...by].map(([value, parts]) => ({
+    value,
+    label: value,
+    note: JUDGE.evidence.specParts(parts),
+  }));
+}
+
 function options(kind: Kind, d: JudgeDetail, row: HistoryRow): Option[] {
+  if (kind === "spec") return specOptions(row);
   if (kind === "material")
     return (d.material?.candidates ?? []).map((v) => ({ value: v, label: v }));
   if (kind === "maker") {
@@ -196,7 +220,7 @@ export function JudgeEvidence({
           {detail && kind === "record" && <RecordCard detail={detail} />}
           {detail && (kind === "maker" || kind === "record") && <FactoryCases detail={detail} />}
           {/* 카드가 근거를 다 보여 주므로, 판단 정보를 못 받았을 때만 칸 근거 목록 */}
-          {!detail && (
+          {(!detail || kind === "spec") && (
             <>
               <h4 style={{ marginBottom: 0 }}>{JUDGE.evidence.basis}</h4>
               {evidence.length === 0 ? (

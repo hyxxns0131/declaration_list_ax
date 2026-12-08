@@ -109,5 +109,6 @@ def test_part_word_and_all_candidates_in_evidence():
     r.set_ai(C_NAME_EN, "STONEWARE (MERINGUE/CAMOMILLE)")
     _spec(r, _ctx(parts))
     c = r.cells[C_SPEC]
-    assert c.ai_value is None and "COOL MINT 접시 깊이 2.5cm 미만" in c.memo
+    assert c.ai_value is None and "후보 5개는 근거에" in c.memo
+    assert any("COOL MINT 접시 깊이 2.5cm 미만" in e.note for e in c.evidence)
     assert len([e for e in c.evidence if e.source == "TEST_REPORT"]) == 5
