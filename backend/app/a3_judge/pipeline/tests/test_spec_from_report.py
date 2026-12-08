@@ -40,3 +40,24 @@ def test_many_conditions_pick_by_part_name():
     ]
     assert _spec_from_reports(_row("도자기 접시"), _ctx(parts))[0] == "깊이 2.5cm 미만"
     assert _spec_from_reports(_row("도자기 세트"), _ctx(parts)) is None
+
+
+def test_english_part_names_with_remark_depth():
+    """12/08 B사 성적서: 부위 'MERINGUE BOWL (2.5 이상)'·'NECTAR SPOON (2.5 미만)'·'COOL MINT 접시 (2.5 미만)'."""
+    parts = [
+        SamplePart(part="MERINGUE BOWL (2.5 이상)", material="도자기제"),
+        SamplePart(part="CREAM BOWL (2.5 이상)", material="도자기제"),
+        SamplePart(part="NECTAR SPOON (2.5 미만)", material="도자기제"),
+        SamplePart(part="COOL MINT 접시 (2.5 미만)", material="도자기제"),
+    ]
+    # 부위 이름 그대로 있음
+    assert (
+        _spec_from_reports(_row("STONEWARE (MERINGUE BOWL)"), _ctx(parts))[0] == "깊이 2.5cm 이상"
+    )
+    # 이름은 없지만 종류 낱말(BOWL)이 같고 BOWL 검체가 모두 같은 구분
+    assert _spec_from_reports(_row("STONEWARE (SHALLOT BOWL)"), _ctx(parts))[0] == "깊이 2.5cm 이상"
+    assert (
+        _spec_from_reports(_row("STONEWARE (SHALLOT PLATE)"), _ctx(parts))[0] == "깊이 2.5cm 미만"
+    )
+    # 종류를 모르면 짐작하지 않음
+    assert _spec_from_reports(_row("STONEWARE (SHALLOT SET)"), _ctx(parts)) is None

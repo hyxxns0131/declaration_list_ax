@@ -539,9 +539,25 @@ def color_words_in(color: str, up: str) -> bool:
     return any(w in up for w in _color_words(color) if len(w) > 2)
 
 
+def _part_name_hits(part: str, text: str) -> bool:
+    """검체 부위 이름 전체가 제품명에 그대로 있나('MERINGUE BOWL' ↔ 'STONEWARE (MERINGUE BOWL)', 12/08)."""
+    pu = re.sub(r"\s", "", part.upper())
+    return len(pu) >= 4 and pu in re.sub(r"\s", "", text.upper())
+
+
 def _part_hits(part: str, text: str) -> bool:
+    """부위 종류 낱말이 같은가: 볼·접시·숟가락(한글) 또는 BOWL·PLATE·SPOON(영문)이 부위와 제품명에 같이 있으면(12/08:
+    B사 성적서 부위가 'MERINGUE BOWL'·'COOL MINT 접시'처럼 영문·색 이름 + 종류라 종류 낱말로도 맞춘다)."""
     up = re.sub(r"\s", "", text.upper())
-    return bool(part) and (part in text or any(w in up for w in PART_WORDS.get(part, ())))
+    if not part:
+        return False
+    if part in text:
+        return True
+    words: set[str] = set()
+    for k, vs in PART_WORDS.items():
+        if k in part or any(re.search(rf"\b{v}S?\b", part.upper()) for v in vs):
+            words |= {k, *vs}
+    return any(w in up for w in words)
 
 
 _UNIT_TAG = re.compile(r"\[단위\s*([^\]]+)\]")
@@ -582,7 +598,7 @@ def _spec_from_reports(
     for no in _row_record_nos(row, ctx):
         rec = next((r for r in ctx.records if r.record_no == no), None)
         for sp in rec.sample_parts if rec else []:
-            part = re.split(r"[*:\d]", _UNIT_TAG.sub("", sp.part or ""))[0].strip()
+            part = re.split(r"[*:\d]", _UNIT_TAG.sub("", sp.part or ""))[0].strip(" (")
             if u := _UNIT_TAG.search(sp.part or ""):
                 part = f"{part} · 기준 {u.group(1).replace('|', '·').strip()}".strip(" ·")
             conds = (
@@ -608,6 +624,9 @@ def _spec_from_reports(
             return any(w in up for w in _color_words(x[2]) if len(w) > 2)
 
         for pick in (
+            [
+                x for x in items if _part_name_hits(x[1].split(" · ")[0], text)
+            ],  # 부위 이름 그대로(12/08)
             [x for x in items if _part_hits(x[1], text) and color_hit(x)],
             [x for x in items if _part_hits(x[1], text)],
             [x for x in items if color_hit(x)],
