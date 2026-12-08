@@ -28,7 +28,7 @@ const NOTE_COLUMN = "비고";
 const BASIC = [MODEL_COLUMN, JUDGE_COLUMNS.maker, JUDGE_COLUMNS.material, COLOR_COLUMN, JUDGE_COLUMNS.record];
 const EDITABLE = new Set<string>([JUDGE_COLUMNS.material, JUDGE_COLUMNS.record, JUDGE_COLUMNS.maker, JUDGE_COLUMNS.spec]);
 
-const th = { textAlign: "left", padding: space.xs, borderBottom: `2px solid ${HEAD_LINE}`, borderRight: `1px solid ${COL_LINE}`, fontSize: font.sm } as const;
+const th = { textAlign: "left", padding: space.xs, borderBottom: `1px solid ${HEAD_LINE}`, borderRight: `1px solid ${COL_LINE}`, fontSize: font.sm } as const;
 const td = { padding: space.xs, borderBottom: `1px solid ${ROW_LINE}`, borderRight: `1px solid ${COL_LINE}`, fontSize: font.md, verticalAlign: "top", overflow: "hidden", overflowWrap: "anywhere" } as const;
 
 // 칸 너비(px). 이름에 든 낱말로 정한다 — 모든 신고건 표가 같은 값을 쓴다(12/04)

@@ -38,7 +38,7 @@ const MATERIAL_COL = "재질 (재질 코드명으로 작성, 가나다 순으로
 const th = {
   textAlign: "left",
   padding: "6px 8px",
-  borderBottom: `2px solid ${HEAD_LINE}`, // 머리글 아래 진하게(12/08 기업 피드백)
+  borderBottom: `1px solid ${HEAD_LINE}`, // 머리글 아래 진하게(12/08 기업 피드백)
   borderRight: `1px solid ${COL_LINE}`,
   fontSize: font.sm,
   whiteSpace: "nowrap",
@@ -64,7 +64,7 @@ const diffCell = (bg: string) =>
     width: DIFF_W,
     minWidth: DIFF_W,
     maxWidth: DIFF_W,
-    borderRight: `2px solid ${HEAD_LINE}`, // 고정 칸 경계(12/08 진하게)
+    borderRight: `1px solid ${HEAD_LINE}`, // 고정 칸 경계(12/08 진하게)
   }) as const;
 const tdBase = {
   padding: "4px 8px",
@@ -182,7 +182,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
             style={{
               ...tdBase,
               // 신고건 경계 굵은 선: tr 대신 칸에 그림(선이 칸과 같이 움직이게, 12/05 LSY)
-              borderTop: line.newGroup && r > 0 ? `3px solid ${GROUP_LINE}` : undefined,
+              borderTop: line.newGroup && r > 0 ? `2px solid ${GROUP_LINE}` : undefined,
               // 칸 너비: 머리글에서 끌어 바꾼 값(표의 CSS 변수 --w{c}, 12/04 LSY). 없으면 기본(최대 260)
               ...(c === 0
                 ? { width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W }
