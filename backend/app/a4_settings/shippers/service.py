@@ -23,11 +23,15 @@ from app.a4_settings.drive_folders import service as drive_folders
 from app.a4_settings.engine.service import (
     NOT_OVERRIDABLE,
     RULES_DIR,
+    UNSET,
     base_layer,
-    get_rules,
+    blank_unset,
     merge_rules,
+    merged_rules,
     normalize_record_spec_match,
     preview_rules,
+    unset_keys,
+    view_rules,
 )
 from app.a4_settings.shippers import identity, overrides, registry
 from app.a4_settings.versions import service as versions
@@ -54,10 +58,12 @@ CODE_MESSAGES = {
     DUPLICATE: "이미 등록된 통관고유부호입니다.",
     DELETED_CODE: "삭제된 화주의 통관고유부호입니다. 관리자 확인이 필요합니다.",
 }
-ALIAS_MESSAGES = {
-    identity.REQUIRED: "화주 별칭을 입력해 주세요.",
-    identity.FORMAT: "화주 별칭은 영문 알파벳 1~3자로 적어 주세요.",
-    DUPLICATE: "이미 등록된 별칭입니다.",
+# 화주명(2차 기업 미팅 12/08: '화주 별칭' → '화주명', 실제 화주명 허용). 응답·오류 문구에 입력값을 넣지 않는다.
+NAME_MESSAGES = {
+    identity.REQUIRED: "화주명을 입력해 주세요.",
+    identity.TOO_LONG: "화주명이 너무 깁니다.",
+    identity.FORMAT: "화주명에 쓸 수 없는 글자(꺾쇠·제어 문자)가 있습니다.",
+    DUPLICATE: "이미 등록된 화주명입니다.",
 }
 
 
@@ -107,19 +113,31 @@ def list_shippers(rules_dir: Path = RULES_DIR) -> list[dict]:
     for sid in sorted(ids):
         if not exists(sid, rules_dir):
             continue
-        s = get_rules(sid, rules_dir)
-        out.append({"shipper_id": s.shipper_id, "display_name": s.display_name})
+        s = merged_rules(sid, rules_dir)  # 이름만 쓴다(미설정 화주도 목록에 보여야 함)
+        out.append({"shipper_id": s.shipper_id, "display_name": shipper_name(sid, rules_dir)})
     return out
+
+
+def shipper_name(shipper_id: str, rules_dir: Path = RULES_DIR) -> str:
+    """화면에 보이는 화주명(2차 기업 미팅 12/08). 등록부(DATA_DIR)에 화주명이 있으면 그 값, 없으면(기본 A사·B사,
+    예전 방식으로 등록한 화주) 지금까지의 이름(규칙 display_name) 그대로 — 기존 이름은 바꾸지 않는다.
+    화면 전용이다. 규칙 버전·드라이브·품목사항 등은 규칙 display_name(가명 'C사' 등)을 계속 쓴다."""
+    e = registry.load()["shippers"].get(shipper_id) or {}
+    name = str(e.get("shipper_name") or "").strip()
+    return name or merged_rules(shipper_id, rules_dir).display_name
 
 
 def get_shipper(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
     _path(shipper_id, rules_dir)  # id 형식 검사(기존과 같은 invalid_input)
     if not exists(shipper_id, rules_dir):
         raise AppError("not_found", f"화주 {shipper_id} 설정이 없습니다.", 404)
-    merged = get_rules(shipper_id, rules_dir).model_dump()
+    unset = unset_keys(shipper_id)
+    merged = view_rules(shipper_id, rules_dir).model_dump()  # 미설정 항목은 None(기본값으로 채우지 않음)
     base = default(rules_dir)
     diff = sorted(
-        k for k in rule_index(catalog(rules_dir)) if k in merged and merged.get(k) != base.get(k)
+        k
+        for k in rule_index(catalog(rules_dir))
+        if k in merged and k not in unset and merged.get(k) != base.get(k)
     )
     # 이 화주의 저장소 기본(default.json + 저장소 화주 파일, 화면 저장 값 제외) — 화면 '기본 순서로 돌아가기' 등(12/08)
     shipper_default = merge_rules(base, base_layer(shipper_id, rules_dir), shipper_id)
@@ -128,6 +146,8 @@ def get_shipper(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
         "differs_from_default": diff,
         "default": base,
         "shipper_default": shipper_default.model_dump(),
+        "shipper_name": shipper_name(shipper_id, rules_dir),  # 화면 표시용(settings 밖 — 저장·규칙 버전에 안 들어감)
+        "unset_keys": unset,  # 아직 고르지 않은 규칙 키(12/08). '사용 안 함'(false·빈 값)과 구분
     }
 
 
@@ -264,10 +284,12 @@ def _exceptions_check(data: dict, rules_dir: Path) -> None:
             )
 
 
-def save_shipper(shipper_id: str, data: dict, rules_dir: Path = RULES_DIR) -> dict:
+def save_shipper(
+    shipper_id: str, data: dict, rules_dir: Path = RULES_DIR, unset: list[str] | None = None
+) -> dict:
     """화면 저장 → DATA_DIR/shipper_settings.json. 저장소 rules 파일에는 쓰지 않는다(팀 협의 11/30).
     기준(default.json + 저장소 화주 파일)과 다른 키만 values에 둔다. 보내지 않은 키는 이전 저장 값을 유지한다."""
-    return save_shipper_tracked(shipper_id, data, rules_dir).out
+    return save_shipper_tracked(shipper_id, data, rules_dir, unset).out
 
 
 class TrackedSave(NamedTuple):
@@ -281,12 +303,28 @@ class TrackedSave(NamedTuple):
     previous_rules_since: str | None
 
 
-def save_shipper_tracked(shipper_id: str, data: dict, rules_dir: Path = RULES_DIR) -> TrackedSave:
+def _next_unset(shipper_id: str, data: dict, unset: list[str] | None) -> set[str]:
+    """저장 뒤에도 미설정으로 남을 키. 지금 미설정인 키 안에서만 고른다(기존 화주·이미 고른 키를 미설정으로 되돌리지 않음).
+    unset을 주면(화면) 그 목록 그대로, 안 주면 보낸 키는 고른 것으로 본다."""
+    current = set(unset_keys(shipper_id))
+    if unset is None:
+        return current - set(data)
+    # 값을 함께 보낸 키만 '고름'이 될 수 있다(목록에서만 빼고 값을 안 보내면 기본값이 쓰이므로 막는다)
+    return (current & {str(k) for k in unset}) | (current - set(data))
+
+
+def save_shipper_tracked(
+    shipper_id: str, data: dict, rules_dir: Path = RULES_DIR, unset: list[str] | None = None
+) -> TrackedSave:
     """save_shipper와 같고, 규칙 버전 기록(AGENTS 5-6, versions/service.py)에 필요한 값을 함께 돌려준다.
-    실제 규칙이 바뀐 저장이면 설정 항목에 rules_since(이 규칙의 적용 시작 시각)를 같이 남긴다."""
+    실제 규칙이 바뀐 저장이면 설정 항목에 rules_since(이 규칙의 적용 시작 시각)를 같이 남긴다.
+    미설정(12/08): unset = 아직 고르지 않은 채로 둘 규칙 키. 그 키의 값은 저장하지 않고(기본값으로 채우지 않음)
+    목록으로만 남긴다. 미설정 → 값이 생기면 규칙이 바뀐 것으로 본다(규칙 버전 비교도 미설정 = None)."""
     _path(shipper_id, rules_dir)  # id 형식 검사(기존과 같은 invalid_input)
     if not exists(shipper_id, rules_dir):
         raise AppError("not_found", f"화주 {shipper_id} 설정이 없습니다.", 404)
+    still_unset = _next_unset(shipper_id, data, unset)
+    data = {k: v for k, v in data.items() if k not in still_unset}  # 미설정 키 값(None)은 검증·저장하지 않음
     data = normalize_input(data)
     data["shipper_id"] = shipper_id
     validate(data, rules_dir)
@@ -306,10 +344,17 @@ def save_shipper_tracked(shipper_id: str, data: dict, rules_dir: Path = RULES_DI
                     values.pop(k, None)  # 기준과 같아지면 저장 값에서 뺀다(기준 값이 그대로 쓰임)
                 else:
                     values[k] = v
-            before = get_rules(shipper_id, rules_dir)  # 저장 직전 규칙(같은 잠금 안)
-            after = preview_rules(shipper_id, values, rules_dir)  # 저장하면 적용될 규칙
+            for k in still_unset:
+                values.pop(k, None)
+            # 저장 직전·직후 규칙(같은 잠금 안). 미설정 항목은 None으로 비교한다(처리용 get_rules는 쓰지 않음)
+            before = view_rules(shipper_id, rules_dir)
+            after = blank_unset(preview_rules(shipper_id, values, rules_dir), still_unset)
             previous_since = entry.get("rules_since")
             entry["values"] = values
+            if still_unset:
+                entry[UNSET] = sorted(still_unset)
+            else:
+                entry.pop(UNSET, None)
             entry["saved_at"] = datetime.now().isoformat(timespec="seconds")
             if versions.rules_of(before) != versions.rules_of(after):
                 # 설정 저장이 성공한 시점부터 새 규칙 적용 → 다음 버전 기록의 valid_from(바로 전 규칙을 저장한 날)
@@ -354,12 +399,13 @@ def _used_seqs(data: dict, rules_dir: Path, prefix: str) -> list[int]:
     return [*seqs, int(data.get("last_seq", 0))]
 
 
-def _taken(data: dict, cfg: dict, dev: bool, rules_dir: Path) -> tuple[set, set, set]:
-    """(쓰는 중인 부호, 삭제된 화주의 부호, 쓰는 중인 별칭)."""
+def _taken(data: dict, cfg: dict, dev: bool, rules_dir: Path) -> tuple[set, set, set, set]:
+    """(쓰는 중인 부호, 삭제된 화주의 부호, 다시 쓰지 않을 내부 가명, 쓰는 중인 화주명 비교 키)."""
     shippers_dir = rules_dir / "shippers"
     codes: set[str] = set()
     deleted: set[str] = set()
     aliases: set[str] = set()
+    names: set[str] = set()
     reg = data["shippers"]
     created = set(overrides.created_ids())  # DATA_DIR 신규 화주(삭제 표시 제외)
     for sid, e in reg.items():
@@ -368,9 +414,11 @@ def _taken(data: dict, cfg: dict, dev: bool, rules_dir: Path) -> tuple[set, set,
             status == registry.ACTIVE
             and (sid in created or (shippers_dir / f"{sid}.json").exists())
         )
+        if e.get("alias"):  # 삭제·중단된 화주의 가명도 다시 쓰지 않는다(규칙 버전·드라이브 폴더가 섞이지 않게)
+            aliases.add(str(e["alias"]).upper())
         if live:
             codes.add(e["customs_code"])
-            aliases.add(e["alias"])
+            names.add(identity.name_key(e.get("shipper_name") or identity.display_name(e.get("alias", ""))))
         elif status == registry.DELETED:
             deleted.add(e["customs_code"])
     # 기본 화주 가상 부호(seed). 등록부에 같은 id가 있으면 등록부가 우선(실제 부호 전환 대비, 전환 기능은 범위 밖)
@@ -378,6 +426,8 @@ def _taken(data: dict, cfg: dict, dev: bool, rules_dir: Path) -> tuple[set, set,
         if sid in reg:
             continue
         aliases.add(s["alias"])
+        if (shippers_dir / f"{sid}.json").exists():
+            names.add(identity.name_key(merged_rules(sid, rules_dir).display_name))
         if dev:  # 운영 환경에서는 가상 부호를 중복 대상으로 보지 않는다(어차피 TEST 차단)
             codes.add(s["customs_code"])
     # 등록부에 없는 기존 규칙 파일(예전 방식으로 만든 화주)의 id·이름도 별칭으로 예약
@@ -387,24 +437,25 @@ def _taken(data: dict, cfg: dict, dev: bool, rules_dir: Path) -> tuple[set, set,
         aliases.add(p.stem.upper())
         name = json.loads(p.read_text(encoding="utf-8")).get("display_name", "")
         aliases.add(str(name).strip().upper())
-    return codes, deleted, aliases
+        names.add(identity.name_key(str(name)))
+    return codes, deleted, aliases, names
 
 
 def _judge(
-    code: str, alias: str, data: dict, cfg: dict, dev: bool, rules_dir: Path
+    code: str, name: str, data: dict, cfg: dict, dev: bool, rules_dir: Path
 ) -> tuple[str | None, str | None]:
-    """형식 → 중복 순서로 사유 코드를 돌려준다(문제 없으면 None)."""
+    """형식 → 중복 순서로 (부호, 화주명) 사유 코드를 돌려준다(문제 없으면 None)."""
     code_reason = identity.check_code_format(code, dev, cfg)
-    alias_reason = identity.check_alias_format(alias, cfg)
-    codes, deleted, aliases = _taken(data, cfg, dev, rules_dir)
+    name_reason = identity.check_name_format(name, cfg)
+    codes, deleted, _aliases, names = _taken(data, cfg, dev, rules_dir)
     if code_reason is None:
         if code in codes:
             code_reason = DUPLICATE
         elif code in deleted:
             code_reason = DELETED_CODE
-    if alias_reason is None and alias in aliases:
-        alias_reason = DUPLICATE
-    return code_reason, alias_reason
+    if name_reason is None and identity.name_key(name) in names:
+        name_reason = DUPLICATE
+    return code_reason, name_reason
 
 
 def _field(reason: str | None, messages: dict) -> dict:
@@ -415,7 +466,7 @@ def _field(reason: str | None, messages: dict) -> dict:
     }
 
 
-def check_new_shipper(customs_code: str, alias: str, rules_dir: Path = RULES_DIR) -> dict:
+def check_new_shipper(customs_code: str, shipper_name: str, rules_dir: Path = RULES_DIR) -> dict:
     """화면의 미리 검사(잠금 없이 읽기만). 최종 판단은 create_shipper의 재검사. 응답에 부호를 넣지 않는다."""
     cfg = code_config(rules_dir)
     dev = _is_dev(cfg)
@@ -425,7 +476,7 @@ def check_new_shipper(customs_code: str, alias: str, rules_dir: Path = RULES_DIR
     )  # 메모리에서만 정리(저장은 create가 잠금 안에서)
     cr, ar = _judge(
         identity.normalize_code(customs_code),
-        identity.normalize_alias(alias),
+        identity.normalize_name(shipper_name),
         data,
         cfg,
         dev,
@@ -434,7 +485,7 @@ def check_new_shipper(customs_code: str, alias: str, rules_dir: Path = RULES_DIR
     return {
         "mode": "dev" if dev else "prod",
         "code": _field(cr, CODE_MESSAGES),
-        "alias": _field(ar, ALIAS_MESSAGES),
+        "name": _field(ar, NAME_MESSAGES),
     }
 
 
@@ -443,11 +494,11 @@ def _raise_reasons(cr: str | None, ar: str | None) -> None:
         return
     duplicate = {DUPLICATE, DELETED_CODE}
     status = 409 if (cr in duplicate or ar in duplicate) else 400
-    msgs = [m for m in (CODE_MESSAGES.get(cr or ""), ALIAS_MESSAGES.get(ar or "")) if m]
+    msgs = [m for m in (CODE_MESSAGES.get(cr or ""), NAME_MESSAGES.get(ar or "")) if m]
     raise AppError("exists" if status == 409 else "invalid_input", " ".join(msgs), status)
 
 
-def create_shipper(customs_code: str, alias: str, rules_dir: Path = RULES_DIR) -> dict:
+def create_shipper(customs_code: str, shipper_name: str, rules_dir: Path = RULES_DIR) -> dict:
     """신규 화주 등록. 순서(계획 v3 3장): 정규화·형식 → 잠금 → 정리 → 중복 재검사 → id 생성
     → 등록부 pending → DATA_DIR 설정에 created 항목 → 등록부 active. 중간 실패는 이전 상태로 되돌린다.
     저장소 rules 폴더에는 파일을 만들지 않는다(팀 협의 11/30). 강제 종료로 pending이 남으면 reconcile이
@@ -455,8 +506,8 @@ def create_shipper(customs_code: str, alias: str, rules_dir: Path = RULES_DIR) -
     cfg = code_config(rules_dir)
     dev = _is_dev(cfg)
     code = identity.normalize_code(customs_code)
-    al = identity.normalize_alias(alias)
-    _raise_reasons(identity.check_code_format(code, dev, cfg), identity.check_alias_format(al, cfg))
+    name = identity.normalize_name(shipper_name)
+    _raise_reasons(identity.check_code_format(code, dev, cfg), identity.check_name_format(name, cfg))
 
     shippers_dir = rules_dir / "shippers"
     prefix = cfg.get("id_prefix", "S")
@@ -465,7 +516,9 @@ def create_shipper(customs_code: str, alias: str, rules_dir: Path = RULES_DIR) -
             data = registry.load()
             if registry.reconcile(data, shippers_dir):
                 registry.save(data)
-            _raise_reasons(*_judge(code, al, data, cfg, dev, rules_dir))
+            _raise_reasons(*_judge(code, name, data, cfg, dev, rules_dir))
+            # 내부 가명(C·D…)은 서버가 정한다. 화면 밖(규칙 버전·드라이브·품목사항)은 이 가명만 쓴다(AGENTS 0-3)
+            al = identity.next_alias(_taken(data, cfg, dev, rules_dir)[2])
 
             sid = identity.next_shipper_id(
                 _used_seqs(data, rules_dir, prefix), prefix, int(cfg.get("id_digits", 4))
@@ -474,6 +527,7 @@ def create_shipper(customs_code: str, alias: str, rules_dir: Path = RULES_DIR) -
             data["last_seq"] = identity.parse_seq(sid, prefix)
             data["shippers"][sid] = {
                 "alias": al,
+                "shipper_name": name,  # 화면 표시용 실제 화주명(이 파일 = DATA_DIR에만)
                 "customs_code": code,
                 "status": registry.PENDING,
                 "created_at": datetime.now().isoformat(timespec="seconds"),
@@ -492,6 +546,8 @@ def create_shipper(customs_code: str, alias: str, rules_dir: Path = RULES_DIR) -
                     "created": True,
                     "display_name": body["display_name"],
                     "values": {},
+                    # 모든 업무 규칙을 '미설정'으로 시작(12/08). 공통 기본값을 자동으로 적용하지 않는다
+                    UNSET: sorted(rule_index(catalog(rules_dir))),
                     "created_at": datetime.now().isoformat(timespec="seconds"),
                 }
                 overrides.save(store)
@@ -523,7 +579,7 @@ def create_shipper(customs_code: str, alias: str, rules_dir: Path = RULES_DIR) -
     try:
         local_db.audit(
             "shipper_create", sid, date.today().isoformat()
-        )  # id만, 부호·별칭은 남기지 않음
+        )  # id만, 부호·화주명은 남기지 않음
     except Exception:
         log.warning("audit failed: shipper_create %s", sid)
     return get_shipper(sid, rules_dir)

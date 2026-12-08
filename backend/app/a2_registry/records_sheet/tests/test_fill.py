@@ -89,3 +89,18 @@ def test_fill_record_from_db_fills_only_blanks():
     assert rec.spec_class == ""  # 규격 구분은 넣지 않음(성적서 아님, HS 12/08)
     assert (rec.sample_parts[0].material, rec.sample_parts[0].part) == ("도자기제", "본체")
     assert (rec.sample_parts[1].part, rec.sample_parts[1].color) == ("패킹", "검정")
+
+
+def test_db_color_list_picks_color_named_in_part():
+    """실적DB 색상 칸이 여러 색이면 검체 부위 이름에 든 색 하나만, 부위가 다른 검체에는 붙이지 않는다(12/08)."""
+    from app.a2_registry.records_sheet.fill import merge_parts
+    from app.core.schema.record import SamplePart
+
+    have = [
+        SamplePart(material="도자기제", part="RED SPOON (2.5 미만)"),
+        SamplePart(material="도자기제", part="GREEN BOWL (2.5 이상)"),
+    ]
+    got = [SamplePart(material="도자기제", part="SPOON", color="RED, BLUE, GREEN SPOON")]
+    merge_parts(have, got)
+    assert have[0].color == "RED"
+    assert have[1].color == ""

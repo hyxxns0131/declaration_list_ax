@@ -274,8 +274,9 @@ def test_first_version_start_unknown_goes_to_core(rules, supa):
 
 
 def test_new_shipper_is_held_with_internal_id_and_no_name(rules, supa):
+    # 12/08: 새 화주는 미설정 시작. 처음 고른 저장도 규칙 변경이라 보관된다(신규 화주 + 시작일 미상)
     sid = shippers.create_shipper("TEST000000003", "C", rules)["settings"]["shipper_id"]
-    first = _save(rules, _flip(rules, sid=sid), sid=sid)
+    first = _save(rules, {k: shippers.default(rules).get(k) for k in shippers.unset_keys(sid)}, sid=sid)
     assert first["status"] == versions.HELD  # 신규 화주 + 시작일 미상
     rec = _save(rules, _flip(rules, "merge_spare_parts", sid=sid), sid=sid)
     assert rec["status"] == versions.HELD and "새로 추가한 화주" in rec["message"]

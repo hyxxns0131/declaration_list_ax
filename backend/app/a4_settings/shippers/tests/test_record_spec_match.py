@@ -16,6 +16,7 @@ import pytest
 from app.a4_settings.engine import service as engine
 from app.a4_settings.engine.service import RULES_DIR
 from app.a4_settings.shippers import overrides, service
+from app.a4_settings.shippers.tests.new_shipper import configure
 from app.a4_settings.versions import service as versions
 from app.core.errors import AppError
 
@@ -64,6 +65,9 @@ def test_b_compares_spec_without_touching_same_record_rule(rules):
 
 def test_a_and_new_shipper_follow_existing_rule(rules):
     sid = service.create_shipper("TEST000000009", "C", rules)["settings"]["shipper_id"]
+    with pytest.raises(engine.SettingsIncomplete):  # 12/08: 미설정이면 inherit로 대신하지 않음
+        engine.record_spec_match(sid, rules)
+    configure(sid, rules)  # 사용자가 기존 규칙 따름(inherit)을 직접 고름
     for s in ("A", sid):
         assert _values(s, rules)[KEY] == "inherit"
         assert (

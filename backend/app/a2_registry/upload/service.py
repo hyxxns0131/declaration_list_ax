@@ -361,6 +361,26 @@ def _sample_key(p: SamplePart) -> tuple[str, str, str]:
     return (p.material, p.part, p.color)
 
 
+def _sample_words(p: SamplePart) -> tuple[str, frozenset[str]]:
+    """같은 검체 판단용: (재질, 부위+색 낱말 묶음). 성적서마다 'CARIBBEAN BLUE SPOON (2.5 미만)'과
+    부위 'SPOON (2.5 미만)'·색 'CARIBBEAN BLUE'처럼 다르게 적어도 같은 검체로 본다(HS 12/08 재수집 점검)."""
+    text = re.sub(r"\[단위[^\]]*\]", " ", f"{p.part} {p.color}")
+    words = frozenset(w for w in re.split(r"[^0-9A-Za-z가-힣.]+", text.upper()) if w)
+    return (p.material.strip(), words)
+
+
+def _add_sample(out: list[SamplePart], p: SamplePart) -> None:
+    """검체 하나 넣기: 똑같거나 같은 검체(_sample_words)면 새로 넣지 않고, 기존 검체의 빈 색만 채운다."""
+    if any(_sample_key(q) == _sample_key(p) for q in out):
+        return
+    key = _sample_words(p)
+    same = next((q for q in out if key[1] and _sample_words(q) == key), None)
+    if same is None:
+        out.append(p)
+    elif not same.color and p.color:
+        same.color = p.color
+
+
 def _merge_samples(
     rec: Record,
     c: Candidate,
@@ -372,21 +392,15 @@ def _merge_samples(
     어느 파일 것인지 모르는 예전 검체(실적DB 빈 칸 채우기로 들어온 부품·색상 등)는 늘 그대로 둔다
     (12/08 고침: 예전엔 근거가 이 파일뿐이면 지워서, 다시 가져올 때 채워 둔 색상·부품이 사라졌다)."""
     if by_file is None:
-        seen = {_sample_key(p) for p in rec.sample_parts}
         for p in new_parts:
-            if _sample_key(p) not in seen:
-                seen.add(_sample_key(p))
-                rec.sample_parts.append(p)
+            _add_sample(rec.sample_parts, p)
         return
     known = {_sample_key(p) for parts in by_file.values() for p in parts}
     legacy = [p for p in rec.sample_parts if _sample_key(p) not in known]
     by_file[c.filename] = new_parts
     out: list[SamplePart] = []
-    seen = set()
     for p in [*legacy, *(q for parts in by_file.values() for q in parts)]:
-        if _sample_key(p) not in seen:
-            seen.add(_sample_key(p))
-            out.append(p)
+        _add_sample(out, p.model_copy())
     rec.sample_parts = out
 
 
