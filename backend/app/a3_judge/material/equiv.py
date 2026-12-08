@@ -10,12 +10,19 @@
 4) 라벨이 바탕에서 '제'만 뺀 말이면 same ('유리' ↔ '유리제'). 단 코드명에 세부가 있으면 unknown
    ('금속' ↔ '금속제(불소수지도장)': 코팅이 있는지 라벨만으로 모름)
 5) 라벨이 다른 공식 코드명(또는 약어)으로 읽히면 different, 아무것도 아니면 unknown
+6) 오타(12/08 LSY): 한쪽이 공식 코드명이 아니고, 그와 가장 비슷한 공식 코드명이 다른 쪽 하나뿐이면 same
+   ('무착색유리제(가열조용)' ↔ '무착색유리제(가열조리용)'). '가열조리용이외'처럼 다른 코드명이 비슷하면 안 맞춤
 """
 
 import re
+from difflib import SequenceMatcher
 from typing import Literal
 
 Verdict = Literal["same", "different", "unknown"]
+
+# 오타로 볼 비슷함 기준(글자 맞추기용, 법령 수치 아님) — 가장 비슷한 것이 2등보다 이만큼은 더 비슷해야 함
+TYPO_MIN = 0.9
+TYPO_GAP = 0.05
 
 # 표기만 다른 말(앞 → 뒤로 맞춤). 재질 판정 기준이 아니라 글자 맞추기용
 SPELLING = (
@@ -54,6 +61,24 @@ def _core(detail: str) -> str:
     return s
 
 
+def _ratio(a: str, b: str) -> float:
+    return SequenceMatcher(None, a, b).ratio()
+
+
+def typo_of(text: str, names: set[str] | frozenset[str]) -> str:
+    """공식 코드명이 아닌 글자 → 오타로 보이는 공식 코드명 하나(없으면 ''). 가장 비슷한 것이 하나로 뚜렷할 때만."""
+    t = squash(text)
+    sq = {squash(n): n for n in names if n}
+    if not t or t in sq:
+        return ""
+    ranked = sorted(((_ratio(t, k), k) for k in sq), reverse=True)
+    if not ranked or ranked[0][0] < TYPO_MIN:
+        return ""
+    if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < TYPO_GAP:
+        return ""
+    return sq[ranked[0][1]]
+
+
 def compare(
     label: str,
     code_name: str,
@@ -77,6 +102,11 @@ def compare(
     if lab and squash(base).removesuffix("제") == lab.removesuffix("제"):
         return "unknown" if detail else "same"
     names = set(known or ()) | set(lower.values())
+    # 6) 오타: 어느 한쪽이 공식 코드명의 뚜렷한 오타면 같은 재질로(12/08 LSY)
+    if names and (
+        squash(typo_of(mapped, names)) == target or squash(typo_of(code_name, names)) == lab
+    ):
+        return "same"
     if any(squash(n) == lab for n in names):
         return "different"
     return "unknown"
