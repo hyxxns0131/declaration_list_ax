@@ -24,7 +24,7 @@ import { colors, font, space } from "@/components/ui/tokens";
 import { moveToGroup, patchCell, undoGroups } from "@/lib/api/history";
 import type { HistorySheetOut } from "@/lib/api/judge";
 import { fmtCell, shown } from "@/lib/format";
-import { ROW_LINE } from "@/components/judge/rowLine";
+import { COL_LINE, GROUP_LINE, HEAD_LINE, ROW_LINE } from "@/components/judge/rowLine";
 import { YELLOW_BG, YELLOW_INK, YELLOW_MARK, cellLevel, useRequiredColumns } from "@/components/judge/cellLevel";
 import type { RequiredColumns } from "@/lib/api/judge";
 import { JUDGE } from "@/lib/text/judge";
@@ -38,8 +38,8 @@ const MATERIAL_COL = "재질 (재질 코드명으로 작성, 가나다 순으로
 const th = {
   textAlign: "left",
   padding: "6px 8px",
-  borderBottom: `1px solid ${colors.border}`,
-  borderRight: `1px solid ${colors.border}`,
+  borderBottom: `2px solid ${HEAD_LINE}`, // 머리글 아래 진하게(12/08 기업 피드백)
+  borderRight: `1px solid ${COL_LINE}`,
   fontSize: font.sm,
   whiteSpace: "nowrap",
   position: "sticky",
@@ -64,12 +64,12 @@ const diffCell = (bg: string) =>
     width: DIFF_W,
     minWidth: DIFF_W,
     maxWidth: DIFF_W,
-    borderRight: `2px solid ${colors.border}`, // 얇고 연하게(12/05 LSY)
+    borderRight: `2px solid ${HEAD_LINE}`, // 고정 칸 경계(12/08 진하게)
   }) as const;
 const tdBase = {
   padding: "4px 8px",
   borderBottom: `1px solid ${ROW_LINE}`, // 가로줄 진하게(12/08 기업 피드백)
-  borderRight: `1px solid ${colors.border}`, // 연한 세로 구분선(엑셀 격자)
+  borderRight: `1px solid ${COL_LINE}`, // 세로 구분선(엑셀 격자, 12/08 진하게)
   userSelect: "none" as const, // 끌어서 칸 고를 때 브라우저 글자 선택(회색 칠) 막음 — 복사는 Ctrl+C(칸 단위), 12/08 LSY
   fontSize: font.sm,
   whiteSpace: "nowrap",
@@ -182,7 +182,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
             style={{
               ...tdBase,
               // 신고건 경계 굵은 선: tr 대신 칸에 그림(선이 칸과 같이 움직이게, 12/05 LSY)
-              borderTop: line.newGroup && r > 0 ? `3px solid ${colors.border}` : undefined,
+              borderTop: line.newGroup && r > 0 ? `3px solid ${GROUP_LINE}` : undefined,
               // 칸 너비: 머리글에서 끌어 바꾼 값(표의 CSS 변수 --w{c}, 12/04 LSY). 없으면 기본(최대 260)
               ...(c === 0
                 ? { width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W }
