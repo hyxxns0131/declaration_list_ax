@@ -279,3 +279,18 @@ def test_same_sample_written_two_ways_not_duplicated():
     _add_sample(out, SamplePart(material="도자기제", part="SPOON (2.5 미만)", color="BLUE"))
     assert len(out) == 2
     assert out[0].color == "RED"  # 빈 색만 채움
+
+
+def test_reimport_keeps_samples_filled_from_db() -> None:
+    """12/08 고침: 빈 칸 채우기(실적DB)로 넣은 부품·색상은 성적서를 처음 다시 가져와도 지우지 않는다."""
+    from app.a2_registry.upload.models import Candidate, TestSample
+    from app.a2_registry.upload.service import _merge_record
+    from app.core.schema.record import Record, SamplePart
+
+    rec = Record(
+        record_no="R9", sample_parts=[SamplePart(material="도자기제", part="본체", color="흰색")]
+    )
+    c = Candidate(cand_id="a", kind="시험성적서", filename="a.json", receipt_no="R9", doc_id="a",
+                  sample_parts=[TestSample(material="도자기제")])  # fmt: skip
+    rec = _merge_record(rec, c, by_file={})
+    assert ("본체", "흰색") in [(s.part, s.color) for s in rec.sample_parts]

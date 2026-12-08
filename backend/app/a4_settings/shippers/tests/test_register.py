@@ -1,4 +1,4 @@
-"""신규 화주 등록(통관고유부호 + 별칭): 검증·중복·id 생성·동시성·복구·환경·노출.
+"""신규 화주 등록(통관고유부호 + 화주명, 2차 기업 미팅 12/08): 검증·중복·id 생성·동시성·복구·환경·노출.
 임시 규칙 폴더와 임시 DATA_DIR만 쓴다. 가상 TEST 부호만 쓴다(실제 부호·기업명 금지)."""
 
 import functools
@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from pydantic import ValidationError
 
-from app.a4_settings.engine.service import RULES_DIR, get_rules
+from app.a4_settings.engine.service import RULES_DIR, SettingsIncomplete, get_rules
 from app.a4_settings.router import NewShipper
 from app.a4_settings.shippers import overrides, registry, service
 from app.core.errors import AppError
@@ -59,9 +59,11 @@ def _err(fn, *args) -> AppError:
 
 
 def test_register_ok(env):
-    out = service.create_shipper("TEST000000003", "C", env)
+    out = service.create_shipper("TEST000000003", "주식회사 한국무역", env)
     sid = out["settings"]["shipper_id"]
+    # 내부 id·가명은 자동(S0003·C사), 화면 이름은 입력한 화주명
     assert sid == "S0003" and out["settings"]["display_name"] == "C사"
+    assert out["shipper_name"] == "주식회사 한국무역"
     # 저장소 rules 폴더에 만들지 않음(팀 협의 11/30)
     assert not (env / "shippers" / f"{sid}.json").exists()
     body = overrides.entry(sid)
@@ -69,34 +71,41 @@ def test_register_ok(env):
     assert "customs_code" not in body  # 부호 없음, 나머지는 default
     entry = registry.load()["shippers"][sid]
     assert entry["status"] == registry.ACTIVE and entry["customs_code"] == "TEST000000003"
-    assert [s["display_name"] for s in service.list_shippers(env)][-1] == "C사"
+    assert entry["alias"] == "C" and entry["shipper_name"] == "주식회사 한국무역"
+    assert [s["display_name"] for s in service.list_shippers(env)][-1] == "주식회사 한국무역"
+    assert "주식회사 한국무역" not in overrides.path().read_text(encoding="utf-8")  # 화주명은 등록부에만
 
 
-def test_default_rules_applied(env):
+def test_new_shipper_starts_unset(env):
+    """12/08: 공통 기본 규칙을 자동 적용하지 않는다. 모든 업무 규칙이 미설정, 처리용 get_rules는 막힘."""
     sid = service.create_shipper("TEST000000003", "C", env)["settings"]["shipper_id"]
-    got = get_rules(sid, env).model_dump()
-    base = service.default(env)
-    for key in service.rule_index(service.catalog(env)):
-        if key in base:
-            assert got[key] == base[key], key
+    rule_keys = set(service.rule_index(service.catalog(env)))
+    out = service.get_shipper(sid, env)
+    assert set(out["unset_keys"]) == rule_keys
+    assert all(out["settings"][k] is None for k in rule_keys)
+    assert out["differs_from_default"] == []
+    assert overrides.entry(sid)["values"] == {}  # 기본값을 값으로 복사해 두지 않음
+    with pytest.raises(SettingsIncomplete) as e:
+        get_rules(sid, env)
+    assert e.value.status == 409 and "화주설정에서 먼저 정해 주세요" in e.value.message
 
 
 @pytest.mark.parametrize(
-    "code,alias",
+    "code,name",
     [
         ("", "C"),
         ("TEST000000003", ""),
+        ("TEST000000003", "   "),
         ("TEST00000003", "C"),
         ("TEST0000000031", "C"),
         ("ABCD000000003", "C"),
-        ("TEST000000003", "C1"),
-        ("TEST000000003", "씨"),
-        ("TEST000000003", "ABCD"),
-        ("TEST000000003", "C사"),
+        ("TEST000000003", "가" * 101),
+        ("TEST000000003", "한국<무역>"),
+        ("TEST000000003", "한국\x07무역"),
     ],
 )
-def test_bad_input_400(env, code, alias):
-    e = _err(service.create_shipper, code, alias, env)
+def test_bad_input_400(env, code, name):
+    e = _err(service.create_shipper, code, name, env)
     assert e.status == 400
     assert not list((env / "shippers").glob("S*.json"))
     assert overrides.load()["shippers"] == {}
@@ -109,20 +118,32 @@ def test_duplicate_code_409(env):
     assert e.status == 409 and e.message == "이미 등록된 통관고유부호입니다."
 
 
-@pytest.mark.parametrize("alias", ["A", "B", "C", "c", " c "])
-def test_duplicate_alias_409(env, alias):
-    service.create_shipper("TEST000000003", "C", env)
-    e = _err(service.create_shipper, "TEST000000004", alias, env)
-    assert e.status == 409 and "이미 등록된 별칭" in e.message
+@pytest.mark.parametrize(
+    "name", ["A사(가전)", "B사(주방용품)", "주식회사 한국무역", "주식회사  한국무역 ", "주식회사한국무역"]
+)
+def test_duplicate_name_409(env, name):
+    service.create_shipper("TEST000000003", "주식회사 한국무역", env)
+    e = _err(service.create_shipper, "TEST000000004", name, env)
+    assert e.status == 409 and "이미 등록된 화주명" in e.message
 
 
-def test_normalize_and_extended_alias(env):
-    out = service.create_shipper("  test000000004 ", " d ", env)
+@pytest.mark.parametrize(
+    "name", ["주식회사 한국무역", "(주)한국무역", "㈜한국무역 2공장", "Korea Trading Co., Ltd.", "한국-무역 & 상사"]
+)
+def test_real_style_names_allowed(env, name):
+    out = service.create_shipper("TEST000000003", name, env)
+    assert out["shipper_name"] == name
+    assert out["settings"]["display_name"] == "C사"  # 규칙·버전·드라이브용 가명은 그대로 자동
+
+
+def test_normalize_and_auto_alias(env):
+    out = service.create_shipper("  test000000004 ", "  주식회사   한국무역  ", env)
     sid = out["settings"]["shipper_id"]
     assert registry.load()["shippers"][sid]["customs_code"] == "TEST000000004"
-    assert out["settings"]["display_name"] == "D사"
-    assert service.create_shipper("TEST000000005", "aa", env)["settings"]["display_name"] == "AA사"
-    assert service.create_shipper("TEST000000006", "AB", env)["settings"]["display_name"] == "AB사"
+    assert out["shipper_name"] == "주식회사 한국무역"  # 앞뒤·연속 공백 정리
+    assert out["settings"]["display_name"] == "C사"
+    assert service.create_shipper("TEST000000005", "둘째 상사", env)["settings"]["display_name"] == "D사"
+    assert service.create_shipper("TEST000000006", "셋째 상사", env)["settings"]["display_name"] == "E사"
 
 
 def test_ids_auto_and_not_reused(env, tmp_path):
@@ -137,13 +158,15 @@ def test_ids_auto_and_not_reused(env, tmp_path):
     assert not any("TEST" in p.name for p in (env / "shippers").iterdir())
 
 
-def test_deleted_code_blocked_alias_reusable(env):
+def test_deleted_code_blocked_name_reusable_alias_not(env):
     sid = service.create_shipper("TEST000000003", "C", env)["settings"]["shipper_id"]
     service.delete_shipper(sid, env)
     assert registry.load()["shippers"][sid]["status"] == registry.DELETED
     e = _err(service.create_shipper, "TEST000000003", "C", env)
     assert e.status == 409 and "삭제된 화주" in e.message
-    assert service.create_shipper("TEST000000007", "C", env)["settings"]["display_name"] == "C사"
+    out = service.create_shipper("TEST000000007", "C", env)  # 화주명은 다시 쓸 수 있음
+    assert out["shipper_name"] == "C"
+    assert out["settings"]["display_name"] == "D사"  # 삭제된 화주의 가명(C)은 다시 쓰지 않음(버전·폴더 섞임 방지)
 
 
 def test_concurrent_same_code(env):
@@ -242,10 +265,11 @@ def test_check_api(env):
     assert ok == {
         "mode": "dev",
         "code": {"ok": True, "reason": None, "message": ""},
-        "alias": {"ok": True, "reason": None, "message": ""},
+        "name": {"ok": True, "reason": None, "message": ""},
     }
-    dup = service.check_new_shipper("test000000001", "a", env)
-    assert dup["code"]["reason"] == "duplicate" and dup["alias"]["reason"] == "duplicate"
+    dup = service.check_new_shipper("test000000001", "a사(가전)", env)
+    assert dup["code"]["reason"] == "duplicate" and dup["name"]["reason"] == "duplicate"
+    assert service.check_new_shipper("TEST000000003", "", env)["name"]["reason"] == "required"
     assert not registry.registry_path().exists()  # 검사만으로는 저장하지 않음
 
 
@@ -270,6 +294,9 @@ def test_no_code_exposure(env, tmp_path):
 def test_router_rejects_old_body():
     with pytest.raises(ValidationError):
         NewShipper.model_validate({"shipper_id": "C", "display_name": "C사"})
+    with pytest.raises(ValidationError):
+        NewShipper.model_validate({"customs_code": "TEST000000003", "alias": "C"})  # 별칭은 이제 서버가 정함
+    assert NewShipper.model_validate({"customs_code": "X", "shipper_name": "주식회사 한국무역"})
 
 
 def test_real_ab_unchanged():

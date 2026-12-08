@@ -35,7 +35,7 @@ export interface GoogleSheetOut {
   rows?: number;
 }
 
-/** 신고건 1건 → 공유 폴더에 구글 시트 새로 만들기(ITEM_SHEET_FOLDER_ID). 로그인·폴더 없으면 ok=false + reason */
+/** 신고건 1건 → 화주 결과물 폴더(DRIVE_WRITE_FOLDER_ID/{화주}/결과물)에 구글 시트 새로 만들기. 로그인·폴더 없으면 ok=false + reason */
 export const createItemGoogleSheet = (
   shipperId: string,
   declarationId: string,

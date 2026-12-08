@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -60,11 +61,16 @@ class Settings(BaseSettings):
     # 쓰기용 연습 드라이브(11/30 LSY): 기존 공유 드라이브는 읽기 전용(프로그램 계정 뷰어). 폴더 만들기·업로드 사본·
     # 처리완료 이동·품목사항 시트는 이 폴더 안에서만. 비우면 드라이브에 쓰지 않는다(읽기는 그대로)
     drive_write_folder_id: str = ""
-    item_sheet_folder_id: str = (
-        ""  # 품목사항 구글 시트를 만들 폴더(연습용 드라이브 안). 비우면 drive_write_folder_id
-    )
     gmail_sender: str = ""
     alert_email_to: str = ""
+
+    @model_validator(mode="after")
+    def _one_drive_root(self) -> "Settings":
+        """드라이브 읽기·쓰기 통합(12/08 LSY): 연습용 드라이브(DRIVE_WRITE_FOLDER_ID) 하나에서 읽고 쓴다.
+        DRIVE_INBOX_FOLDER_ID가 비어 있으면 같은 폴더를 읽기 맨 위로 쓴다(따로 적으면 그 값 유지)."""
+        if not self.drive_inbox_folder_id:
+            self.drive_inbox_folder_id = self.drive_write_folder_id
+        return self
 
     # 4. 유니패스 (mock | live). 신청서 작성·전송 코드는 만들지 않는다
     unipass_mode: str = "mock"

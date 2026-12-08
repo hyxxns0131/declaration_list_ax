@@ -17,8 +17,8 @@ REC = "202600000101"
 OTHER_REC = "202600000909"  # 다른 화주(B기업) 폴더에만 있는 실적번호
 TREE = {
     "ROOT": [
-        {"id": "a", "name": "A기업", "mimeType": DIR},
-        {"id": "b", "name": "B기업", "mimeType": DIR},
+        {"id": "a", "name": "A사", "mimeType": DIR},
+        {"id": "b", "name": "B사", "mimeType": DIR},
     ],
     "a": [
         {"id": "adocs", "name": "현품사진 및 한글표시 사항", "mimeType": DIR},
@@ -110,7 +110,7 @@ def test_model_first_falls_back_to_record_folder(fake, monkeypatch):
     # 자료 폴더 안에 없으면 화주 폴더 바로 아래 실적번호 폴더(기존 경로 유지)
     out = service.find_model_docs("A", "DEMO-NONE", "202600000202 (2026.01.02)")
     assert out["ok"] and out["basis"] == "record" and _ids(out) == ["t_file"]
-    assert out["path"] == "A기업/202600000202"
+    assert out["path"] == "A사/202600000202"
 
 
 @pytest.mark.parametrize("value", ["record", "model", None])

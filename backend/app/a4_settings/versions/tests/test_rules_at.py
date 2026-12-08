@@ -11,6 +11,7 @@ import pytest
 from app.a4_settings.engine import service as engine
 from app.a4_settings.engine.service import RULES_DIR, get_rules
 from app.a4_settings.shippers import service as shippers
+from app.a4_settings.shippers.tests.new_shipper import create_configured
 from app.a4_settings.versions import held, ledger
 from app.a4_settings.versions import rules_at as ra
 from app.a4_settings.versions import service as versions
@@ -121,7 +122,7 @@ def test_held_record_used_when_ledger_missing(rules):
 
 
 def test_new_shipper_past_period(rules):
-    sid = shippers.create_shipper("TEST000000009", "Q")["settings"]["shipper_id"]
+    sid = create_configured("TEST000000009", "Q")  # 12/08: 새 화주는 미설정 시작 → 모두 고른 뒤
     _change(rules, {"max_rows_per_declaration": 2}, sid)
     start = engine.current_rules_since(sid)
     _change(rules, {"max_rows_per_declaration": 3}, sid)
@@ -141,7 +142,7 @@ def test_initial_period_not_found_is_not_substituted(rules):
 
 
 def test_new_shipper_unknown_period_not_found_without_supabase(rules, monkeypatch):
-    sid = shippers.create_shipper("TEST000000008", "R")["settings"]["shipper_id"]
+    sid = create_configured("TEST000000008", "R")
     _change(rules, {"max_rows_per_declaration": 2}, sid)
     called = []
     monkeypatch.setattr(rule_versions, "list_versions", lambda *a, **k: called.append(1) or [])

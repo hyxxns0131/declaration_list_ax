@@ -949,7 +949,7 @@ def sync(shipper_id: str) -> dict:
     if not root:
         return {
             "ok": False,
-            "reason": "결과물 드라이브 폴더(ITEM_SHEET_FOLDER_ID·DRIVE_WRITE_FOLDER_ID)가 .env에 없습니다.",
+            "reason": "결과물 드라이브 폴더(DRIVE_WRITE_FOLDER_ID)가 .env에 없습니다.",
         }
     h = google_auth.headers()
     if not h:

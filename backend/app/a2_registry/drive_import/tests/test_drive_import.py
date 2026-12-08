@@ -23,7 +23,7 @@ def fake(tmp_path, monkeypatch):
     local_db.migrate()
     files = {p.name: p.read_bytes() for p in SAMPLES.glob("*.json")}
     tree = {
-        "ROOT": [{"id": "SB", "name": "B기업", "mimeType": F}],
+        "ROOT": [{"id": "SB", "name": "B사", "mimeType": F}],
         "SB": [{"id": "DOCS", "name": "현품 사진 및 라벨", "mimeType": F}],
         "DOCS": [{"id": "R1", "name": "202400000501", "mimeType": F}],
         "R1": [{"id": n, "name": n, "mimeType": "application/json"} for n in files]
@@ -85,7 +85,7 @@ def test_register_from_record_folder(fake, monkeypatch):
         },
     }
     tree = {
-        "ROOT": [{"id": "SA", "name": "A기업", "mimeType": F}],
+        "ROOT": [{"id": "SA", "name": "A사", "mimeType": F}],
         "SA": [{"id": "DOCS", "name": "현품 사진 및 라벨", "mimeType": F}],
         "DOCS": [{"id": "M1", "name": "RC-9", "mimeType": F}],
         "M1": [

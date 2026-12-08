@@ -43,7 +43,11 @@ def test_catalog_options_are_exact_history_columns(rules):
     assert [o["value"] for o in r["options"]] == [None, C_NAME_KO, C_NAME_EN, C_RECORD]
     assert r["options"][0]["label"] == "기본값 사용"
     # 열 이름 그대로(스키마 상수와 같은 글자), 공개 함수의 허용 값과도 같다
-    assert (C_NAME_KO, C_NAME_EN, C_RECORD) == ("한글 제품명(모델넘버)", "영문 제품명", "실적접수번호 (승인일)")
+    assert (C_NAME_KO, C_NAME_EN, C_RECORD) == (
+        "한글 제품명(모델넘버)",
+        "영문 제품명",
+        "실적접수번호 (승인일)",
+    )
     assert set(engine.HISTORY_DIFF_COLUMNS) == {o["value"] for o in r["options"]} - {None}
     # 모델명만 뽑은 값처럼 보이는 선택지가 없다
     assert not any(o["label"] in ("모델명", "모델번호", "모델 코드") for o in r["options"])
@@ -51,11 +55,16 @@ def test_catalog_options_are_exact_history_columns(rules):
 
 
 def test_a_b_and_new_shipper_are_unset(rules):
-    """A·B사는 비움(지금 표시 방식 유지), 새 화주도 비움."""
+    """A·B사는 비움(지금 표시 방식 유지). 새 화주는 미설정(12/08): '기본값 사용'으로 대신하지 않고 안내."""
     sid = service.create_shipper("TEST000000008", "C", rules)["settings"]["shipper_id"]
-    for s in ("A", "B", sid):
+    for s in ("A", "B"):
         assert service.get_shipper(s, rules)["settings"][KEY] is None
         assert engine.history_diff_column(s, rules) is None
+    assert KEY in service.get_shipper(sid, rules)["unset_keys"]
+    with pytest.raises(engine.SettingsIncomplete):
+        engine.history_diff_column(sid, rules)
+    service.save_shipper(sid, {KEY: None}, rules)  # 사용자가 '기본값 사용'을 직접 고름
+    assert engine.history_diff_column(sid, rules) is None
     # 기존 자료 폴더 검색 기준은 그대로
     assert engine.folder_search_basis("A", rules) == "model"
     assert engine.folder_search_basis("B", rules) == "record"
@@ -89,7 +98,18 @@ def test_clear_back_to_default(rules):
 
 @pytest.mark.parametrize(
     "bad",
-    ["모델명", "한글 제품명", "실적접수번호", "B/L Number", "", "model", 1, True, [C_NAME_KO], {"v": C_NAME_EN}],
+    [
+        "모델명",
+        "한글 제품명",
+        "실적접수번호",
+        "B/L Number",
+        "",
+        "model",
+        1,
+        True,
+        [C_NAME_KO],
+        {"v": C_NAME_EN},
+    ],
 )
 def test_invalid_value_rejected_and_nothing_saved(rules, bad):
     before = overrides.entry("B")

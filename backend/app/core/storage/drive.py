@@ -65,7 +65,11 @@ def google_request(method: str, url: str, split: bool = True, **kw) -> httpx.Res
         _calls[day] = _calls.get(day, 0) + 1
         try:
             # httpx.get/post/patch로 나눠 부름(기존 테스트가 그 함수를 바꿔 끼움)
-            fn = getattr(httpx, method.lower(), None) if split and method.upper() in ("GET", "POST", "PATCH") else None
+            fn = (
+                getattr(httpx, method.lower(), None)
+                if split and method.upper() in ("GET", "POST", "PATCH")
+                else None
+            )
             r = fn(url, **kw) if fn else httpx.request(method, url, **kw)
         except httpx.TransportError:
             if i == len(RETRY_DELAYS):
@@ -108,7 +112,9 @@ def _find_or_create(name: str, parent: str, h: dict[str, str]) -> str:
     found = _find_either(name, parent, h)
     if found:
         return found
-    r = google_request("POST", API,
+    r = google_request(
+        "POST",
+        API,
         params={"fields": "id", "supportsAllDrives": "true"},  # 연습용 드라이브가 공유 드라이브여도
         json={"name": practice_name(name), "mimeType": FOLDER_MIME, "parents": [parent]},
         headers=h,
@@ -193,7 +199,9 @@ def move_folder(name_parts: list[str], to_parts: list[str]) -> dict:
             else get_settings().drive_write_folder_id
         )
         dst = folder_path(to_parts)
-        r = google_request("PATCH", f"{API}/{src}",
+        r = google_request(
+            "PATCH",
+            f"{API}/{src}",
             params={
                 "addParents": dst,
                 "removeParents": cur,
@@ -216,7 +224,9 @@ INBOX_DONE = "가져옴"  # 가져온 B/L 폴더는 {화주}/가져옴/ 으로 �
 
 def list_children(folder_id: str, h: dict[str, str]) -> list[dict]:
     """폴더 안 항목 [{id, name, mimeType}] (휴지통 제외)."""
-    r = google_request("GET", API,
+    r = google_request(
+        "GET",
+        API,
         params={
             "q": f"'{folder_id}' in parents and trashed = false",
             "fields": "files(id,name,mimeType)",
@@ -232,7 +242,9 @@ def list_children(folder_id: str, h: dict[str, str]) -> list[dict]:
 
 
 def download(file_id: str, h: dict[str, str]) -> bytes:
-    r = google_request("GET", f"{API}/{file_id}",
+    r = google_request(
+        "GET",
+        f"{API}/{file_id}",
         params={"alt": "media", "supportsAllDrives": "true"},
         headers=h,
         timeout=120,
@@ -245,7 +257,9 @@ def find_child(name: str, parent: str, h: dict[str, str]) -> str | None:
     """parent 안에서 이름이 name인 폴더 id. 없으면 None(만들지 않는다 — 목록 보기는 읽기만)."""
     safe = name.replace("'", "\\'")
     q = f"name = '{safe}' and '{parent}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"
-    r = google_request("GET", API, params={"q": q, "fields": "files(id)", **ALL_DRIVES}, headers=h, timeout=30)
+    r = google_request(
+        "GET", API, params={"q": q, "fields": "files(id)", **ALL_DRIVES}, headers=h, timeout=30
+    )
     r.raise_for_status()
     files = r.json().get("files", [])
     return files[0]["id"] if files else None
@@ -262,8 +276,10 @@ def inbox_folders(shipper_id: str) -> tuple[list[tuple[str, list[tuple[str, byte
         return [], "드라이브 미연결: 구글 토큰 갱신 실패"
     try:
         root = get_settings().drive_inbox_folder_id
-        # 실제 화주 폴더 이름은 'A기업'(공유 드라이브 지도 11/28), 예전 코드는 'A' → 둘 다 찾아본다
-        top = find_child(f"{shipper_id}기업", root, h) or find_child(shipper_id, root, h)
+        # 화주 폴더 이름: 'A사' 형식 하나(12/08 통일)
+        from app.a3_judge.model_docs.service import shipper_folder_name
+
+        top = find_child(shipper_folder_name(shipper_id), root, h)
         new_id = find_child(INBOX_NEW, top, h) if top else None
         if not new_id:
             return [], ""
@@ -317,7 +333,9 @@ def shipping_folder_id(h: dict[str, str] | None = None) -> str:
         return ""
     q = f"name = '{SHIPPING_FOLDER_NAME}' and mimeType = '{FOLDER_MIME}' and trashed = false"
     try:
-        r = google_request("GET", API,
+        r = google_request(
+            "GET",
+            API,
             params={"q": q, "fields": "files(id)", "corpora": "allDrives", **ALL_DRIVES},
             headers=h,
             timeout=30,
@@ -422,7 +440,9 @@ def download_doc(f: dict) -> tuple[str, bytes] | None:
     if not h:
         return None
     if f.get("mimeType") == SHEET_MIME:
-        r = google_request("GET", f"{API}/{f['id']}/export",
+        r = google_request(
+            "GET",
+            f"{API}/{f['id']}/export",
             params={"mimeType": XLSX_MIME, "supportsAllDrives": "true"},
             headers=h,
             timeout=120,

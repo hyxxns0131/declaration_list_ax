@@ -5,7 +5,7 @@ from app.a2_registry.drive_sync import service as ds
 
 def test_folder_parts():
     d = {"kind": "수입신고서", "model": "ABC-1", "receipt_no": "202500000001"}
-    assert ds.folder_parts("A", d) == ["서류 접수", "A기업", "현품 사진 및 라벨", "ABC-1"]
+    assert ds.folder_parts("A", d) == ["서류 접수", "A사", "현품 사진 및 라벨", "ABC-1"]
     t = {"kind": "시험성적서", "model": "ABC-1", "receipt_no": "202500000001"}
     assert ds.folder_parts("B", t)[-1] == "202500000001"
     assert ds.folder_parts("A", {"kind": "수입신고서"})[-1] == "분류 필요"

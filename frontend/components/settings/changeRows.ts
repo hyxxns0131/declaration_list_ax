@@ -69,8 +69,18 @@ function showExceptions(v: RuleValue | undefined, rules: RuleDef[]): string {
 }
 
 /** 저장된 값(before)과 지금 입력(after)의 차이. 바뀐 것이 없으면 빈 목록 */
-export function changeRows(catalog: Catalog, before: ShipperValues, after: ShipperValues): ChangeRow[] {
+export function changeRows(
+  catalog: Catalog,
+  before: ShipperValues,
+  after: ShipperValues,
+  beforeUnset: string[] = [],
+  afterUnset: string[] = [],
+): ChangeRow[] {
   const rules = catalog.groups.flatMap((g) => g.rules);
+  // 미설정(12/08): 값이 같아도(null) '미설정 → 직접 고른 값'이면 바뀐 것으로, 미설정은 '미설정'으로 보인다
+  const pb = new Set(beforeUnset);
+  const pa = new Set(afterUnset);
+  const sameState = (k: string) => pb.has(k) === pa.has(k);
   const combos = combosFor(catalog, after); // A사(color_skip_on_top)는 색상 없는 묶음
   const done = new Set<string>();
   const out: ChangeRow[] = [];
@@ -78,8 +88,9 @@ export function changeRows(catalog: Catalog, before: ShipperValues, after: Shipp
   for (const g of catalog.groups) {
     for (const c of combos.filter((x) => x.group === g.id)) {
       c.keys.forEach((k) => done.add(k));
-      if (c.keys.every((k) => same(before[k], after[k]))) continue;
-      const label = (vals: ShipperValues) => {
+      if (c.keys.every((k) => same(before[k], after[k]) && sameState(k))) continue;
+      const label = (vals: ShipperValues, pending: Set<string> = new Set()) => {
+        if (c.keys.some((k) => pending.has(k))) return SETTINGS.pending.value;
         const i = comboIndex(c, vals);
         if (i >= 0) return c.options[i].label;
         // 선택지와 맞지 않는 값이면 규칙별로 풀어서
@@ -90,17 +101,22 @@ export function changeRows(catalog: Catalog, before: ShipperValues, after: Shipp
           })
           .join(", ");
       };
-      out.push({ key: c.id, label: c.label, before: label(before), after: label(after) });
+      out.push({ key: c.id, label: c.label, before: label(before, pb), after: label(after, pa) });
     }
     for (const r of g.rules) {
-      if (done.has(r.key) || r.fixed || same(before[r.key], after[r.key])) continue;
+      if (done.has(r.key) || r.fixed || (same(before[r.key], after[r.key]) && sameState(r.key))) continue;
       if (r.key === "color_check" && colorOnTop(after)) {
         // 화면 맨 위 '시험성적서 색상 비교를 하지 않음' 체크박스와 같은 말로(체크 = color_check 끔, 12/08)
         const show = (v: RuleValue | undefined) => (v === false ? SETTINGS.colorSkip.checked : SETTINGS.colorSkip.unchecked);
         out.push({ key: r.key, label: SETTINGS.colorSkip.label, before: show(before[r.key]), after: show(after[r.key]) });
         continue;
       }
-      out.push({ key: r.key, label: r.label, before: showValue(r, before[r.key]), after: showValue(r, after[r.key]) });
+      out.push({
+        key: r.key,
+        label: r.label,
+        before: pb.has(r.key) ? SETTINGS.pending.value : showValue(r, before[r.key]),
+        after: pa.has(r.key) ? SETTINGS.pending.value : showValue(r, after[r.key]),
+      });
     }
   }
   if ((before.shipper_notes ?? "") !== (after.shipper_notes ?? "")) {

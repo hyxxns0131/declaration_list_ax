@@ -29,7 +29,7 @@ from pydantic import Field as PField
 
 from app.a4_settings.drive_folders import service as drive_folders
 from app.a4_settings.dry_run.service import dry_run
-from app.a4_settings.engine.service import get_rules
+from app.a4_settings.engine.service import view_rules
 from app.a4_settings.folder_search_check import service as folder_check
 from app.a4_settings.shippers import overrides, service
 from app.a4_settings.versions import service as versions
@@ -38,16 +38,19 @@ router = APIRouter(prefix="/settings", tags=["settings"])
 
 
 class NewShipper(BaseModel):
-    """통관고유부호 + 화주 별칭만 받는다. 내부 id·받는 서류는 받지 않는다(옛 shipper_id를 보내면 422)."""
+    """통관고유부호 + 화주명만 받는다(2차 기업 미팅 12/08: 별칭 → 화주명). 내부 id·가명·받는 서류는 서버가 정한다
+    (옛 shipper_id·alias를 보내면 422)."""
 
     model_config = ConfigDict(extra="forbid")
 
     customs_code: str = ""
-    alias: str = ""
+    shipper_name: str = ""
 
 
 class SaveIn(BaseModel):
     settings: dict
+    # 아직 고르지 않은 채로 둘 규칙 키(12/08, 새 화주). 없으면 보낸 키는 고른 것으로 본다
+    unset: list[str] | None = None
     # (예전 화면 호환용, 쓰지 않음) 회의 결정 12/05: 종료일은 담당자가 적지 않고 변경 확정(저장 성공) 시점으로 자동 기록한다.
     # 예전 화면이 보내도 무시한다(오류로 막지 않음).
     valid_to: str | None = None
@@ -70,12 +73,12 @@ def shippers() -> list[dict]:
 
 @router.post("/shippers")
 def create(body: NewShipper) -> dict:
-    return service.create_shipper(body.customs_code, body.alias)
+    return service.create_shipper(body.customs_code, body.shipper_name)
 
 
 @router.post("/shippers/check")
 def check(body: NewShipper) -> dict:
-    return service.check_new_shipper(body.customs_code, body.alias)
+    return service.check_new_shipper(body.customs_code, body.shipper_name)
 
 
 @router.get("/shippers/{shipper_id}")
@@ -85,7 +88,8 @@ def get(shipper_id: str) -> dict:
 
 @router.put("/shippers/{shipper_id}")
 def save(shipper_id: str, body: SaveIn, request: Request) -> dict:
-    saved = service.save_shipper_tracked(shipper_id, body.settings)
+    extra = {} if body.unset is None else {"unset": body.unset}  # 화면이 미설정 목록을 보낼 때만
+    saved = service.save_shipper_tracked(shipper_id, body.settings, **extra)
     out = saved.out
     # 버전 날짜 자동 기록(회의 결정 12/05): 규칙이 바뀐 저장이면 save_shipper_tracked가 새 rules_since(= 새 규칙 시작 시각,
     # 저장 성공 시각)를 남긴다. 끝난 이전 버전의 종료일 = 같은 변경 확정 시점의 날짜. 규칙이 안 바뀌면 기록하지 않는다.
@@ -127,7 +131,7 @@ def rule_versions_list(shipper_id: str, request: Request) -> dict:
 def rule_versions_current(shipper_id: str) -> dict:
     service.get_shipper(shipper_id)
     since = (overrides.entry(shipper_id) or {}).get("rules_since")
-    return versions.current_view(shipper_id, get_rules(shipper_id), since)
+    return versions.current_view(shipper_id, view_rules(shipper_id), since)  # 보기 전용(미설정 = 빈 값)
 
 
 @router.get("/shippers/{shipper_id}/rule-versions/held/{key}")
@@ -153,7 +157,7 @@ def _xlsx(filename: str, data: bytes) -> Response:
 def rule_versions_current_xlsx(shipper_id: str) -> Response:
     service.get_shipper(shipper_id)
     since = (overrides.entry(shipper_id) or {}).get("rules_since")
-    return _xlsx(*versions.current_xlsx(shipper_id, get_rules(shipper_id), since))
+    return _xlsx(*versions.current_xlsx(shipper_id, view_rules(shipper_id), since))
 
 
 @router.get("/shippers/{shipper_id}/rule-versions/held/{key}/history.xlsx")

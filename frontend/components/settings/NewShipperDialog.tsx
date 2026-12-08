@@ -1,5 +1,7 @@
 "use client";
-// 신규 화주 추가 모달: 사업자 통관고유부호 + 화주 별칭만 받는다(내부 id·받는 서류는 받지 않음, A4-1 개편 11/26).
+// 신규 화주 추가 모달: 사업자 통관고유부호 + 화주명만 받는다(내부 id·가명·받는 서류는 서버가 정함, A4-1 개편 11/26).
+// 화주명(2차 기업 미팅 12/08): 실제 화주명(한글·영문·숫자·공백·괄호 등)을 그대로 적는다. 등록 성공 → onCreated(id).
+// 실패하면 창을 닫지 않고 입력값을 그대로 둔 채 오류를 보인다.
 // 입력이 바뀌면 이전 검사 결과를 버리고 300ms 뒤 POST /settings/shippers/check 로 형식·중복을 미리 본다.
 // 최종 판단은 서버 등록(POST /settings/shippers)의 재검사. 기업 설정 › 규칙 설정(ShipperList)과
 // 화주 선택·관리(ShipperPicker)가 같이 쓴다. 담당: JUJ
@@ -41,25 +43,25 @@ export function NewShipperDialog({
   onCreated: (id: string) => void;
 }) {
   const [code, setCode] = useState("");
-  const [alias, setAlias] = useState("");
+  const [name, setName] = useState("");
   const [check, setCheck] = useState<CheckState | null>(null);
   const [nonce, setNonce] = useState(0); // 409 뒤 다시 검사
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
   const codeT = code.trim();
-  const aliasT = alias.trim();
-  const key = `${codeT}|${aliasT}`;
+  const nameT = name.trim();
+  const key = `${codeT}|${nameT}`;
 
   useEffect(() => {
-    if (!codeT && !aliasT) {
+    if (!codeT && !nameT) {
       setCheck(null);
       return;
     }
     setCheck({ key, status: "checking" }); // 입력이 바뀌면 이전 결과는 즉시 무효
     const ctrl = new AbortController();
     const timer = window.setTimeout(() => {
-      checkNewShipper(codeT, aliasT, ctrl.signal)
+      checkNewShipper(codeT, nameT, ctrl.signal)
         .then((result) => {
           if (!ctrl.signal.aborted) setCheck({ key, status: "done", result });
         })
@@ -71,20 +73,20 @@ export function NewShipperDialog({
       window.clearTimeout(timer);
       ctrl.abort();
     };
-  }, [codeT, aliasT, key, nonce]);
+  }, [codeT, nameT, key, nonce]);
 
   const state = check && check.key === key ? check : null;
   const result = state?.status === "done" ? state.result : null;
   const codeLine = lineFor(codeT, state, result?.code ?? null, N.codeOk, N.codeReasons);
-  const aliasLine = lineFor(aliasT, state, result?.alias ?? null, N.aliasOk, N.aliasReasons);
-  const canSave = Boolean(codeT && aliasT && result?.code.ok && result.alias.ok && !busy);
+  const nameLine = lineFor(nameT, state, result?.name ?? null, N.nameOk, N.nameReasons);
+  const canSave = Boolean(codeT && nameT && result?.code.ok && result.name.ok && !busy);
 
   const create = async () => {
     if (!canSave) return;
     setBusy(true);
     setError(null);
     try {
-      const out = await createShipper(codeT, aliasT);
+      const out = await createShipper(codeT, nameT);
       onCreated(String(out.settings.shipper_id));
     } catch (e) {
       setError(e); // 입력값은 그대로 둔다
@@ -111,7 +113,7 @@ export function NewShipperDialog({
     value: string,
     onChange: (v: string) => void,
     placeholder: string,
-    helpText: string,
+    helpText: string | null,
     line: Line,
     extra: { autoFocus?: boolean; maxLength?: number } = {},
   ) => (
@@ -128,13 +130,15 @@ export function NewShipperDialog({
         spellCheck={false}
         aria-required="true"
         aria-invalid={line?.tone === "bad"}
-        aria-describedby={`${id}-help ${id}-line`}
+        aria-describedby={helpText ? `${id}-help ${id}-line` : `${id}-line`}
         style={{ ...input, borderColor: line?.tone === "bad" ? colors.mismatch : colors.border }}
         {...extra}
       />
-      <span id={`${id}-help`} style={help}>
-        {helpText}
-      </span>
+      {helpText && (
+        <span id={`${id}-help`} style={help}>
+          {helpText}
+        </span>
+      )}
       <span
         id={`${id}-line`}
         role="status"
@@ -165,7 +169,6 @@ export function NewShipperDialog({
         </>
       }
     >
-      <p style={{ marginTop: 0, marginBottom: space.md, color: colors.muted, fontSize: font.md }}>{N.intro}</p>
       {field(
         "new-shipper-code",
         N.code,
@@ -177,14 +180,14 @@ export function NewShipperDialog({
         { autoFocus: true, maxLength: 40 },
       )}
       {field(
-        "new-shipper-alias",
-        N.alias,
-        alias,
-        (v) => setAlias(v.toUpperCase().replace(/[^A-Z ]/g, "")), // 영문만(앞뒤 공백은 검사·전송 때 지움)
-        N.aliasPlaceholder,
-        N.aliasHelp,
-        aliasLine,
-        { maxLength: 5 },
+        "new-shipper-name",
+        N.name,
+        name,
+        setName, // 글자 종류는 막지 않는다(앞뒤 공백은 검사·전송 때 지움, 최종 검사는 서버)
+        N.namePlaceholder,
+        null,
+        nameLine,
+        { maxLength: 100 },
       )}
       <Notice>{N.defaultRules}</Notice>
       {error !== null && <ErrorLine error={error} />}

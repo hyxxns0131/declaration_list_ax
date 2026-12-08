@@ -43,6 +43,11 @@ def normalize(
         name = lower.get(t.lower(), t)
         if known is not None and name not in known:
             uncertain = True
+            # 공식 코드명의 뚜렷한 오타('무착색유리제(가열조용)')면 그 코드명으로 맞춘다(12/08 LSY: 같은 재질이
+            # 오타 때문에 후보 두 개로 갈리던 것). 확인 필요 표시는 남긴다
+            from app.a3_judge.material.equiv import typo_of
+
+            name = typo_of(name, known) or name
         if name not in out:
             out.append(name)
     return ", ".join(sorted(out)), uncertain

@@ -190,10 +190,11 @@ def test_folder_names_shown_with_only_real_names_masked(rules, monkeypatch):
 
 
 def test_new_shipper_same_folder_name_rule(rules, monkeypatch):
-    sid = shippers.create_shipper("TEST000000004", "D", rules)["settings"]["shipper_id"]
-    _drive(monkeypatch, _folder_names_tree("D기업", "SECRET-FOLDER-ID-D"))
+    # 드라이브 폴더는 화주명이 아니라 서버가 자동으로 정한 내부 가명(첫 신규 화주 = C)으로 찾는다(12/08)
+    sid = shippers.create_shipper("TEST000000004", "주식회사 한국무역", rules)["settings"]["shipper_id"]
+    _drive(monkeypatch, _folder_names_tree("C기업", "SECRET-FOLDER-ID-D"))
     out = service.auto_folder(sid, rules)
-    assert out["status"] == "connected" and out["label"] == "D기업"
+    assert out["status"] == "connected" and out["label"] == "C기업"
     folders = {i["name"] for i in out["items"] if i["kind"] == "folder"}
     assert folders == EXPECTED_FOLDERS  # A·B와 같은 표시 규칙
     _no_secret(json.dumps(out, ensure_ascii=False))
@@ -202,9 +203,9 @@ def test_new_shipper_same_folder_name_rule(rules, monkeypatch):
 
 def test_new_shipper_without_drive_folder_is_not_found(rules, monkeypatch):
     sid = shippers.create_shipper("TEST000000005", "E", rules)["settings"]["shipper_id"]
-    _drive(monkeypatch, _standard_tree())  # E기업 폴더 없음
+    _drive(monkeypatch, _standard_tree())  # C기업(자동 가명) 폴더 없음
     out = service.auto_folder(sid, rules)
-    assert out["status"] == "not_found" and out["label"] == "E기업" and out["items"] == []
+    assert out["status"] == "not_found" and out["label"] == "C기업" and out["items"] == []
     assert service.folder_id_for(sid, rules) is None
 
 

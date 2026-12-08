@@ -42,3 +42,45 @@ def test_compare_sets():
         KNOWN,
     )
     assert got == {"불소수지 코팅": "same", "PP": "same", "알수없음": "unknown"}
+
+
+def test_typo_same_only_when_clear():
+    """12/08: 신고서·실적의 오타('가열조용', '불수지도장')는 가장 비슷한 공식 코드명이 뚜렷할 때만 같은 재질."""
+    from app.a3_judge.material.equiv import compare, typo_of
+
+    known = {
+        "무착색유리제(가열조리용)",
+        "무착색유리제(가열조리용이외)",
+        "금속제(불소수지도장)",
+        "스테인레스",
+        "고무제",
+    }
+    assert typo_of("무착색유리제(가열조용)", known) == "무착색유리제(가열조리용)"
+    assert compare("무착색유리제(가열조리용)", "무착색유리제(가열조용)", None, known) == "same"
+    assert compare("금속제(불수지도장)", "금속제(불소수지도장)", None, known) == "same"
+    # 공식 코드명은 오타로 보지 않음
+    assert typo_of("무착색유리제(가열조리용이외)", known) == ""
+    assert typo_of("폴리프로필렌", known | {"폴리에틸렌"}) == ""
+
+
+def test_heat_cook_other_is_different():
+    """12/08: '…(가열조리용이외)'는 '…(가열조리용)'과 다른 재질(세부 핵심어를 품어도)."""
+    from app.a3_judge.material.equiv import compare
+
+    known = {"무착색유리제(가열조리용)", "무착색유리제(가열조리용이외)"}
+    assert (
+        compare("무착색유리제(가열조리용이외)", "무착색유리제(가열조리용)", None, known)
+        == "different"
+    )
+    assert compare("무착색유리제(가열조리용)", "무착색유리제(가열조리용)", None, known) == "same"
+
+
+def test_normalize_fixes_clear_typo():
+    """12/08: 신고서 재질 오타는 공식 코드명으로 맞춰 후보가 갈리지 않게(확인 필요는 남김)."""
+    from app.a3_judge.material.codes import normalize
+
+    known = {"무착색유리제(가열조리용)", "무착색유리제(가열조리용이외)", "고무제"}
+    assert normalize("고무제, 무착색유리제(가열조용)", {}, known) == (
+        "고무제, 무착색유리제(가열조리용)",
+        True,
+    )
