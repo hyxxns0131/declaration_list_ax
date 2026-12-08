@@ -357,8 +357,45 @@ def fill_missing_receipt_no(cands: list[Candidate]) -> None:
         c.status["receipt_no"] = "need_check"
 
 
+def _sample_key(p: SamplePart) -> tuple[str, str, str]:
+    return (p.material, p.part, p.color)
+
+
+def _merge_samples(
+    rec: Record,
+    c: Candidate,
+    new_parts: list[SamplePart],
+    by_file: dict[str, list[SamplePart]] | None,
+) -> None:
+    """같은 접수번호 성적서 여러 개(시험성적서, 시험성적서(1) …)의 검체를 합친다(LSY 12/08).
+    by_file(파일 이름 → 그 파일 검체)이 있으면 같은 파일을 다시 저장할 때 그 파일 검체만 새 값으로 바꾼다.
+    어느 파일 것인지 모르는 예전 검체는 그대로 둔다(단, 근거가 이 파일뿐이면 이 파일 것으로 본다)."""
+    if by_file is None:
+        seen = {_sample_key(p) for p in rec.sample_parts}
+        for p in new_parts:
+            if _sample_key(p) not in seen:
+                seen.add(_sample_key(p))
+                rec.sample_parts.append(p)
+        return
+    known = {_sample_key(p) for parts in by_file.values() for p in parts}
+    reports = {e.note for e in rec.evidence if e.source == "TEST_REPORT"}
+    only_this = not by_file and reports <= {f"{c.kind} {c.filename}"}
+    legacy = [] if only_this else [p for p in rec.sample_parts if _sample_key(p) not in known]
+    by_file[c.filename] = new_parts
+    out: list[SamplePart] = []
+    seen = set()
+    for p in [*legacy, *(q for parts in by_file.values() for q in parts)]:
+        if _sample_key(p) not in seen:
+            seen.add(_sample_key(p))
+            out.append(p)
+    rec.sample_parts = out
+
+
 def _merge_record(
-    rec: Record | None, c: Candidate, decl_materials: list[str] | None = None
+    rec: Record | None,
+    c: Candidate,
+    decl_materials: list[str] | None = None,
+    by_file: dict[str, list[SamplePart]] | None = None,
 ) -> Record:
     rec = rec or Record(record_no=c.receipt_no)
     decl_materials = decl_materials or []
@@ -373,8 +410,6 @@ def _merge_record(
     rec.factory_name = rec.factory_name or c.maker_name
     rec.factory_address = rec.factory_address or c.maker_address
     if c.kind == "시험성적서":
-        # 같은 접수번호 성적서가 여러 개(시험성적서, 시험성적서(1) …)면 검체를 덮어쓰지 않고 합친다.
-        # 재질·부위·색이 모두 같은 줄은 한 번만(LSY 12/08)
         new_parts = [
             SamplePart(
                 material="" if is_sample_no(s.material) else s.material,
@@ -383,11 +418,7 @@ def _merge_record(
             )
             for s in c.sample_parts
         ]
-        seen = {(p.material, p.part, p.color) for p in rec.sample_parts}
-        for p in new_parts:
-            if (p.material, p.part, p.color) not in seen:
-                seen.add((p.material, p.part, p.color))
-                rec.sample_parts.append(p)
+        _merge_samples(rec, c, new_parts, by_file)
         # 실적 재질은 같은 접수번호 수입신고서 재질을 우선한다. 성적서 검체는 '검체(1)'처럼 부실할 때가 있다(LSY 12/04)
         if not any(e.source == "IMPORT_DECL" for e in rec.evidence):
             # 빈 '정밀 실적' 폴더로만 만든 실적(근거 RULE뿐)의 재질은 같은 모델 신고서에서 빌린 추정값이다.
@@ -426,6 +457,32 @@ def _merge_record(
     elif rec.memo.startswith(("재질 확인 필요", "승인일 확인 필요")):
         rec.memo = ""
     return rec
+
+
+def _sample_files_path(shipper_id: str, receipt_no: str) -> Path:
+    """접수번호별 '성적서 파일 → 검체' 기록(PC 안 DATA_DIR, 같은 파일 다시 저장 때 그 파일 검체만 바꾸려고, LSY 12/08)."""
+    safe = re.sub(r"[^0-9A-Za-z_-]", "_", receipt_no)
+    return get_settings().data_path / "registry" / shipper_id / "sample_files" / f"{safe}.json"
+
+
+def _load_sample_files(shipper_id: str, receipt_no: str) -> dict[str, list[SamplePart]]:
+    path = _sample_files_path(shipper_id, receipt_no)
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {
+        k: [SamplePart.model_validate(x) for x in v] for k, v in raw.items() if isinstance(v, list)
+    }
+
+
+def _save_sample_files(
+    shipper_id: str, receipt_no: str, by_file: dict[str, list[SamplePart]]
+) -> None:
+    path = _sample_files_path(shipper_id, receipt_no)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {k: [p.model_dump() for p in v] for k, v in by_file.items()}
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def commit_upload(upload_id: str, edits: list[dict]) -> dict:
@@ -479,8 +536,11 @@ def commit_upload(upload_id: str, edits: list[dict]) -> dict:
             if p.get("receipt_no") == c.receipt_no
             for m in p.get("materials", [])
         ]
-        rec = _merge_record(got[0] if got else None, c, mats)
+        by_file = _load_sample_files(shipper_id, c.receipt_no) if c.kind == "시험성적서" else None
+        rec = _merge_record(got[0] if got else None, c, mats, by_file)
         records.save(rec, shipper_id)
+        if by_file is not None:
+            _save_sample_files(shipper_id, c.receipt_no, by_file)
         saved_records.append(rec.record_no)
     return {
         "shipper_id": shipper_id,
