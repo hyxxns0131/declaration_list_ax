@@ -482,9 +482,10 @@ export function FinalEditTable({
     if (!line) return;
     const column = columns[ed.c - 1];
     const before = String(shown(line.row.cells[column]) ?? "");
-    // 12/08 LSY: 값을 안 바꾸고 Enter = 이 값이 맞다고 '확인' → 문제 칸(빨강·노랑)이면 확정 값으로 저장해 경고를 끈다
+    // 12/08 LSY: 노란 칸(확인 필요)에서 값을 안 바꾸고 Enter = 이 값이 맞다고 '확인' → 확정 값으로 저장해 노랑을 끈다.
+    // 빨강(꼭 필요한데 없음·서류끼리 다름)은 확인으로 끄지 않는다 — 자료를 채우거나 값을 고르면 꺼진다
     const confirm =
-      ed.text.trim() === before.trim() && !!before.trim() && line.row.cells[column]?.final_value == null && cellLevel(line.row, column, reqRef.current) != null;
+      ed.text.trim() === before.trim() && !!before.trim() && line.row.cells[column]?.final_value == null && cellLevel(line.row, column, reqRef.current) === "yellow";
     if (ed.text.trim() === before.trim() && !confirm) return;
     setError(null);
     try {

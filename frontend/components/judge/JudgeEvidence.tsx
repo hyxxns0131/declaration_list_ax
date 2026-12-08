@@ -13,6 +13,7 @@ import {
   SourceReview,
 } from "@/components/judge/JudgeDetailPanel";
 import { LabelReadBox } from "@/components/judge/LabelReadBox";
+import { cellLevel, useRequiredColumns } from "@/components/judge/cellLevel";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { ErrorLine, Skeleton } from "@/components/ui/StateBox";
@@ -123,6 +124,7 @@ export function JudgeEvidence({
   const [page, setPage] = useState<"main" | "label">("main"); // 라벨 읽기 = 창 안 다음 쪽(12/03)
   const reload = () => getJudge(row.row_id).then(setDetail).catch(setError);
   const cell = row.cells[column];
+  const req = useRequiredColumns();
   const current = String(shown(cell) ?? "");
 
   useEffect(() => {
@@ -132,7 +134,8 @@ export function JudgeEvidence({
   useEffect(() => setChoice(current), [current]);
 
   // 12/08 LSY: 프로그램 값이 맞으면 같은 값을 골라 '확인' → 확정 값으로 저장해 더 이상 문제 칸이 아니게
-  const confirmOnly = !!current.trim() && cell?.final_value == null;
+  // 노란 칸만(빨강은 자료를 채우거나 다른 값을 골라야 꺼짐)
+  const confirmOnly = !!current.trim() && cell?.final_value == null && cellLevel(row, column, req) === "yellow";
   const apply = async () => {
     const value = choice === DIRECT ? direct.trim() : choice;
     if (!value || (value === current && !confirmOnly)) return;
