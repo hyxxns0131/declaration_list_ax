@@ -52,7 +52,7 @@ export function hasRed(row: HistoryRow, columns: string[], req: RequiredColumns 
 /** 칸 색(12/08 LSY): 빨강 = 꼭 필요한 칸, 노랑 = 참고. 둘 다 칸 전체를 칠한다(알약은 글자가 잘려서 뺌).
  * 노랑은 검역이력 재질 10색의 연노랑(#fff2cc)과 헷갈리지 않게 조금 더 진하게. */
 export const YELLOW_BG = "#fff9db"; // 12/08: 힘 뺀 연노랑(재질 색 #fff2cc보다 더 옅게)
-export const YELLOW_INK = "#8a6d00";
+export const YELLOW_INK = "#1f2937"; // 12/08: 노란 칸 글자는 검정 굵게(노란 글자는 읽기 어려움)
 export const YELLOW_MARK = "#e0a800"; // 행 앞 노란 ⚠ (확인할 칸만 있을 때)
 
 export function hasYellow(row: HistoryRow, columns: string[], req: RequiredColumns | null): boolean {

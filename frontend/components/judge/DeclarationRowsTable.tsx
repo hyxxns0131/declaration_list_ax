@@ -160,7 +160,7 @@ export function DeclarationRowsTable({
                         ...(level === "red"
                           ? { background: colors.mismatchSoft }
                           : level === "yellow"
-                            ? { background: YELLOW_BG, color: YELLOW_INK }
+                            ? { background: YELLOW_BG, color: YELLOW_INK, fontWeight: 700 }
                             : {}),
                       }}
                       title={level === "red" ? P.levelRed : level === "yellow" ? P.levelYellow : undefined}

@@ -189,7 +189,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
               cursor: canEdit ? "cell" : "default",
               // 문제 칸(12/04): 빨간 굵은 글자로만 표시(LSY: 색·표시 중 하나만). 빈 칸은 '확인 필요'
               color: check ? ink : c === 0 ? colors.muted : colors.text, // 고칠 수 없는 칸도 진하게(12/04)
-              fontWeight: red || (c === 0 && line.newGroup) ? 700 : 400,
+              fontWeight: check || (c === 0 && line.newGroup) ? 700 : 400,
               background: check
                 ? softBg
                 : c < STICKY_LEFT.length
