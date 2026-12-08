@@ -89,3 +89,25 @@ def test_depth_from_row_name_when_no_report():
     c = r.cells[C_SPEC]
     assert c.ai_value == "깊이 2.5cm 미만" and c.flag == "need_check"
     assert c.evidence[0].source == "RULE"
+
+
+def test_part_word_and_all_candidates_in_evidence():
+    """12/08: 검체 이름 낱말(CREAM)로 맞춤. 못 정하면 성적서 후보를 비고·근거에 모두 남김."""
+    from app.a3_judge.pipeline.judge_row import _spec
+    from app.core.schema.history import C_MATERIAL, C_NAME_EN, C_SPEC
+
+    parts = [
+        SamplePart(part="CREAM BOWL (2.5 이상)", material="도자기제"),
+        SamplePart(part="MERINGUE BOWL (2.5 이상)", material="도자기제"),
+        SamplePart(part="MERINGUE SPOON (2.5 미만)", material="도자기제"),
+        SamplePart(part="NECTAR SPOON (2.5 미만)", material="도자기제"),
+        SamplePart(part="COOL MINT 접시 (2.5 미만)", material="도자기제"),
+    ]
+    assert _spec_from_reports(_row("STONEWARE (CREAM)"), _ctx(parts))[0] == "깊이 2.5cm 이상"
+    r = _row("식탁용식기")
+    r.set_ai(C_MATERIAL, "도자기제")
+    r.set_ai(C_NAME_EN, "STONEWARE (MERINGUE/CAMOMILLE)")
+    _spec(r, _ctx(parts))
+    c = r.cells[C_SPEC]
+    assert c.ai_value is None and "COOL MINT 접시 깊이 2.5cm 미만" in c.memo
+    assert len([e for e in c.evidence if e.source == "TEST_REPORT"]) == 5

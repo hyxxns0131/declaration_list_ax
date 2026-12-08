@@ -570,6 +570,15 @@ def _part_name_hits(part: str, text: str) -> bool:
     return len(pu) >= 4 and pu in re.sub(r"\s", "", text.upper())
 
 
+def _part_word_hits(part: str, text: str) -> bool:
+    """부위 이름의 낱말(종류 낱말 BOWL·접시 등은 빼고 4자 이상, 예: 'NECTAR SPOON'의 NECTAR)이 제품명에 있나(12/08).
+    같은 낱말을 가진 검체가 여러 구분이면 위에서 하나로 모이지 않아 쓰지 않는다."""
+    kinds = {w for k, vs in PART_WORDS.items() for w in (k, *vs)}
+    up = re.sub(r"\s", "", text.upper())
+    words = [w for w in re.findall(r"[A-Z가-힣]{4,}", part.upper()) if w.rstrip("S") not in kinds]
+    return any(w in up for w in words)
+
+
 def _part_hits(part: str, text: str) -> bool:
     """부위 종류 낱말이 같은가: 볼·접시·숟가락(한글) 또는 BOWL·PLATE·SPOON(영문)이 부위와 제품명에 같이 있으면(12/08:
     B사 성적서 부위가 'MERINGUE BOWL'·'COOL MINT 접시'처럼 영문·색 이름 + 종류라 종류 낱말로도 맞춘다)."""
@@ -652,6 +661,7 @@ def _spec_from_reports(
             [
                 x for x in items if _part_name_hits(x[1].split(" · ")[0], text)
             ],  # 부위 이름 그대로(12/08)
+            [x for x in items if _part_word_hits(x[1].split(" · ")[0], text)],  # 이름 낱말(12/08)
             [x for x in items if _part_hits(x[1], text) and color_hit(x)],
             [x for x in items if _part_hits(x[1], text)],
             [x for x in items if color_hit(x)],
@@ -979,11 +989,13 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
         )
         cands = _report_spec_candidates(row, ctx) if ctx else []
         if cands:  # 성적서에 부위별로 여러 구분 → 제품에 맞는 것 고르기(세트면 모두 해당할 수 있음)
-            need += f" · 성적서 후보: {' / '.join(cands[:4])}"
+            need += f" · 성적서 후보: {' / '.join(cands)}"  # 전부(12/08 LSY: 4개만 보이면 미만 후보가 잘림)
         row.set_ai(
             C_SPEC,
             None,
-            [ev("RULE", "spec_class", spec_note)],
+            # 하나로 못 정해도 성적서 후보를 근거에 모두 남긴다 → 근거 보기에서 고를 수 있게(12/08 LSY)
+            [ev("RULE", "spec_class", spec_note)]
+            + [ev("TEST_REPORT", "spec_class", f"성적서 후보: {c}") for c in cands],
             flag="need_input",
             memo=need,
         )
