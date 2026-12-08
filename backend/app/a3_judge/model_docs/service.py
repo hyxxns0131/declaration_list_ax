@@ -56,7 +56,7 @@ def _child(
         for k in kids:
             if folder_only and k.get("mimeType") != drive.FOLDER_MIME:
                 continue
-            if k.get("name") == want:
+            if drive.same_name(k.get("name"), want):
                 return k
     return None
 
