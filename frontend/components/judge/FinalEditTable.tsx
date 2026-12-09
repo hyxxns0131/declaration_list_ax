@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ClipboardEvent, CSSProperties, KeyboardEvent, MouseEvent } from "react";
 
+import { InfoTip } from "@/components/judge/InfoTip";
 import { onHistorySync, scheduleHistorySync, watchSheetChecks } from "@/components/judge/historySync";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import { diffValue, fixedDiffColumn, shipperDiffColumn } from "@/components/judge/groupDiff";
@@ -996,7 +997,10 @@ export function FinalEditTable({
           </tbody>
         </table>
       </div>
-      <div style={{ fontSize: font.sm, color: colors.muted }}>{copied ? JUDGE.page.gridCopied : pasteNote || F.hint}</div>
+      <div style={{ fontSize: font.sm, color: colors.muted, display: "flex", gap: space.sm, alignItems: "center" }}>
+        <InfoTip lines={JUDGE.info.history} />
+        {copied ? JUDGE.page.gridCopied : pasteNote}
+      </div>
     </div>
   );
 }

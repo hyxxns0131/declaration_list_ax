@@ -3,6 +3,7 @@
 // 위: 공통사항 — UNIPASS 수입신고서 입력 순서(매뉴얼 2020.8): 해외제조업소(공통사항) → 접수번호(실적, 여러 개면 콤마) → B/L번호(품목사항 공통정보) → 재질(성분·재질 탭) 칸을 누르면 복사. 아래: 유니패스 품목사항 15칸 순서 표.
 // 표는 엑셀처럼 — 칸 고르기·방향키·Tab·Enter 이동, Shift 범위, Ctrl+C 복사, F2·더블클릭·바로 입력으로 수정(제품명·한글명·수량·순중량만).
 // 고친 값은 검역이력 같은 칸의 확정 값(final_value)이 된다 → 검역이력 표·엑셀·드라이브 시트에 같은 값. 담당: LSY
+import { InfoTip } from "@/components/judge/InfoTip";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -75,6 +76,7 @@ export function ItemSheetPanel({
   onRowChanged,
   onClose,
   actions,
+  showHelp = true,
 }: {
   title: string;
   rowIds: string[];
@@ -82,6 +84,8 @@ export function ItemSheetPanel({
   onClose: () => void;
   /** 버튼 줄 앞에 같이 둘 버튼(품목사항 만들기·시트 열기 등, 12/07 LSY: 버튼 한 줄로) */
   actions?: ReactNode;
+  /** ⓘ 사용법을 이 표에 둘지(여러 표를 한 화면에 둘 때는 위에 한 번만, 12/09) */
+  showHelp?: boolean;
 }) {
   const [data, setData] = useState<ItemSheetPreview | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -289,9 +293,12 @@ export function ItemSheetPanel({
               </tbody>
             </table>
           </div>
-          <div style={{ color: colors.muted, fontSize: font.sm, marginTop: 4 }}>
-            {grid.copied ? P.copied : P.help}
-          </div>
+          {(showHelp || grid.copied) && (
+            <div style={{ color: colors.muted, fontSize: font.sm, marginTop: 4, display: "flex", gap: space.sm, alignItems: "center" }}>
+              {showHelp && <InfoTip lines={JUDGE.info.keys} />}
+              {grid.copied ? P.copied : null}
+            </div>
+          )}
         </>
       )}
     </section>
