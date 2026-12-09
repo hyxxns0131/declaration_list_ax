@@ -49,3 +49,35 @@ def test_title_photo_beats_text_heavy_photo():
     assert from_title(["광고 문구", "식품표시광고법에 의한 한글표시사항", "재질: 도자기"])[
         0
     ].startswith("식품표시")
+
+
+def test_garbled_text_tries_upside_down(monkeypatch):
+    """12/09 B사: 뒤집힌 라벨은 줄은 많아도 한자·기호 범벅 → 180°로 돌린 쪽을 쓴다."""
+    angles: list[int] = []
+    real_prepare = ocr.prepare
+
+    def prep(image: bytes, rotate: int = 0) -> bytes:
+        angles.append(rotate)
+        return real_prepare(image, rotate)
+
+    def fake(png: bytes):
+        if angles[-1] == 180:
+            return [
+                {"text": t}
+                for t in [
+                    "한글표시사항",
+                    "재질: 도자기제",
+                    "원산지: 중국",
+                    "제품명: 그릇",
+                    "용량: 300ml",
+                ]
+            ]
+        return [
+            {"text": t}
+            for t in ["卜•x匾七 극玉 :츊正", "소부&爹별넣류%|*L뿌豈류", "(을石”맆|븦罷"] * 3
+        ]
+
+    monkeypatch.setattr(ocr, "prepare", prep)
+    monkeypatch.setattr(ocr, "ocr_engine", fake)
+    lines = ocr.read_lines(_png(1600, 1200)) or []
+    assert lines[1] == "재질: 도자기제" and angles == [0, 90, 270, 180]
