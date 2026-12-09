@@ -214,28 +214,6 @@ export const JUDGE = {
     none: "조건에 맞는 것이 없습니다. 상태·날짜·찾을 글자를 바꿔 보세요.",
   },
 
-  // 신고건 묶고 풀기 편집 모드(12/09 LSY): 화면에서만 옮기고 [저장] 때 한 번에
-  groupEdit: {
-    open: "신고건 묶고 풀기",
-    openHint: "누르면 신고건마다 상자로 나뉜 화면이 열립니다. 행을 옮겨도 [저장]을 누르기 전에는 저장되지 않습니다",
-    title: "신고건 묶고 풀기",
-    hint: "행을 끌어 다른 신고건 상자에 놓거나, 체크한 행을 새 신고건으로 빼거나, 신고건을 다른 신고건에 합치세요. 승인 행은 옮길 수 없습니다",
-    toNew: (n: number) => `체크한 ${n}행 새 신고건으로`,
-    undo: "↶ 되돌리기",
-    changed: (n: number) => `바뀐 행 ${n}개`,
-    cancel: "취소",
-    save: "저장",
-    saving: "저장 중…",
-    partial: (done: number, total: number) => `${total}행 중 ${done}행만 저장됨 — [취소]를 누르면 저장된 상태로 다시 불러옵니다`,
-    newBox: (n: number) => `새 신고건 ${n}`,
-    rows: (n: number) => `${n}행`,
-    mergeTo: "이 신고건을 합칠 곳:",
-    locked: "승인 행은 옮길 수 없습니다",
-    drag: "끌어서 다른 신고건 상자에 놓기 (체크한 행이면 함께 옮김)",
-    pick: "행 고르기",
-    movedMark: "옮김",
-    lockedMark: "승인",
-  },
   finalEdit: {
     levelRed: "필수 — 꼭 있어야 하는 칸이 비었거나 서류끼리 다름",
     levelYellow: "참고 — 확인하면 좋은 칸(꼭 필요하지는 않거나 값은 있음)",
@@ -253,7 +231,7 @@ export const JUDGE = {
     rowIssues: (reds: string[], yellows: string[]) =>
       [reds.length ? `필수: ${reds.join(", ")}` : "", yellows.length ? `확인: ${yellows.join(", ")}` : ""].filter(Boolean).join(" / "),
     pickLabel: (group: string) => `${group} 행을 품목사항으로 고르기`,
-    pickHint: "행을 체크하면 품목사항으로 넘깁니다 — 신고건을 합치거나 나누려면 [신고건 묶고 풀기]",
+    pickHint: "행을 체크하세요 — 같은 신고건이면 품목사항으로, 여러 신고건이면 합치기, 일부만 고르면 따로 신고",
     pickOther: "체크해서 고르기",
     pickedIn: (group: string) => `${group} 안에서 고르는 중`,
     // 신고건 합치기·나누기(12/08 기업 피드백): 실적번호가 달라도 한 건, 묶였던 부분품을 따로 신고
