@@ -57,9 +57,7 @@ TAG_RECORD = "실적"
 TAG_MAKER = "제조사"
 TAG_SPEC = "재질 구분"
 TAG_MATERIAL_RULE = "재질 규칙"
-TAG_SPEC_TEXT_NUMBER = (
-    "성적서 깊이"  # 실적 성적서 깊이 글자 ≠ 숫자일 때 비고(12/09 LSY, 확인 필요 아님)
-)
+TAG_SPEC_TEXT_NUMBER = "성적서 깊이"  # 예전 비고 태그(지금은 실적 근거 '참고'로만, 12/09 LSY)
 TAG_MATERIAL_TYPO = (
     "재질 오타"  # 자료의 재질 오타를 공식 코드명으로 맞췄을 때 비고 끝에(12/09 LSY, 확인 필요 아님)
 )
@@ -1668,12 +1666,17 @@ def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address
             choice = split
     if choice.value:
         rec = next(r for r in ctx.records if r.record_no == choice.record_no)
-        row.set_note(TAG_SPEC_TEXT_NUMBER, _spec_text_number_note(rec, ctx) or None)
+        row.set_note(
+            TAG_SPEC_TEXT_NUMBER, None
+        )  # 비고 대신 근거 '참고'로(12/09 LSY) — 예전 비고 지움
         e = Evidence(source="RULE", ref=choice.record_no, note=f"정밀검사 면제: {choice.note}")
+        evs = [e]
+        if ref := _spec_text_number_note(rec, ctx):
+            evs.append(Evidence(source="TEST_REPORT", ref=choice.record_no, note=f"참고: {ref}"))
         row.set_ai(
             C_RECORD,
             choice.value,
-            [e],
+            evs,
             flag="need_check" if choice.need_check else "ok",
             memo=choice.note if choice.need_check else "",
         )

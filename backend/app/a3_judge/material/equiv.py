@@ -24,9 +24,6 @@ from typing import Literal
 
 Verdict = Literal["same", "different", "unknown"]
 
-# 오타로 볼 비슷함 기준(글자 맞추기용, 법령 수치 아님) — 가장 비슷한 것이 2등보다 이만큼은 더 비슷해야 함
-TYPO_MIN = 0.9
-TYPO_GAP = 0.05
 TYPO_MAX_CHARS = 2  # 오타로 고칠 수 있는 글자 수(빠짐·바뀜·더해짐 합)
 
 # 표기만 다른 말(앞 → 뒤로 맞춤). 재질 판정 기준이 아니라 글자 맞추기용
@@ -64,10 +61,6 @@ def _core(detail: str) -> str:
     for w in COATING_WORDS:
         s = s.replace(w, "")
     return s
-
-
-def _ratio(a: str, b: str) -> float:
-    return SequenceMatcher(None, a, b).ratio()
 
 
 def typo_of(text: str, names: set[str] | frozenset[str]) -> str:
