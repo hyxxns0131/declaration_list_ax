@@ -62,7 +62,6 @@ function LabelDetail({
           {n}
         </div>
       ))}
-      {!s && <div style={muted}>{L.none}</div>}
       {s && (
         <>
           <div style={{ color: s.model_confirmed ? colors.ok : colors.mismatch }}>
