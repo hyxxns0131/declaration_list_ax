@@ -566,8 +566,26 @@ def _classified_tree():
     }
 
 
+def _record_submissions(monkeypatch) -> list[list[str]]:
+    """깊이마다 pool.map에 '제출한' 폴더 id 순서를 기록한다. 조회는 진짜 스레드 풀(WORKERS개)로 그대로 돈다.
+    스레드가 실제로 끝나는 순서는 보장되지 않으므로(간헐 실패, PR #73 리뷰) 실행 순서 대신 제출 순서를 본다.
+    조회 제한(MAX_FOLDERS)도 이 제출 목록 앞에서부터 자르므로 우선순위는 제출 순서로 보장된다."""
+    submitted: list[list[str]] = []
+    real_pool = service.ThreadPoolExecutor
+
+    class RecordingPool(real_pool):
+        def map(self, fn, *iterables, **kw):
+            ids = list(iterables[0])
+            submitted.append(ids)
+            return super().map(fn, ids, *iterables[1:], **kw)
+
+    monkeypatch.setattr(service, "ThreadPoolExecutor", RecordingPool)
+    return submitted
+
+
 def test_intake_product_and_excluded_areas(rules, monkeypatch):
     calls = _drive(monkeypatch, _classified_tree())
+    submitted = _record_submissions(monkeypatch)
     out = service.auto_folder("A", rules)
     done = [(i["depth"], i["name"]) for i in out["items"] if i["done"]]
     # 처리완료(12/09): 접수 건 끝에 done=True로, 하위 폴더·파일도 같이(조회용, 새 접수 건과 구분)
@@ -594,10 +612,11 @@ def test_intake_product_and_excluded_areas(rules, monkeypatch):
     assert out["excluded"] == ["결과물"]
     assert all(not i["done"] for i in out["product_items"])
     assert not {"OUT", "OUT1"} & set(calls)  # 결과물은 열지도 않음
-    assert calls.index("S1") < calls.index("DONE")  # 새 접수 건을 처리완료보다 먼저 연다
-    assert calls.index("P") < calls.index(
-        "S1"
-    )  # 제품 자료 폴더를 먼저 열어 조회 제한에 밀리지 않게
+    assert {"S1", "S1a", "S2", "S3", "P", "P1", "DONE", "DONE1"} <= set(calls)  # 나머지는 모두 열림
+    # 화주 폴더 바로 아래(깊이 2) 제출 순서: 제품 자료 → 새 접수 건 → 처리완료(조회 제한에 밀리지 않게). 결과물은 제출 안 함
+    level2 = next(ids for ids in submitted if "P" in ids)
+    assert level2[0] == "P" and level2[-1] == "DONE"
+    assert set(level2[1:-1]) == {"S1", "S2", "S3"} and "OUT" not in level2
 
 
 def test_product_folder_name_ignores_spaces(rules, monkeypatch):
