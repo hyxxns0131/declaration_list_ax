@@ -12,15 +12,22 @@ export function toTsv(values: string[][]): string {
   return values.map((row) => row.map((v) => v.replace(/[\t\r\n]+/g, " ")).join("\t")).join("\n");
 }
 
-export function useSheetGrid(values: string[][], onEdit?: (pos: Pos) => void) {
+// 고른 범위 모양(검역이력과 같게, 12/09 LSY): 연한 파랑 채움 + 바깥만 진한 파란 선 + 지금 칸 굵은 테두리
+export const SEL_FILL = "#e6effc";
+export const SEL_EDGE = "#1a73e8";
+
+export function useSheetGrid(values: string[][], onEdit?: (pos: Pos) => void, headers?: string[]) {
   const ref = useRef<HTMLTableElement | null>(null);
   const [cur, setCur] = useState<Pos | null>(null);
   const [anchor, setAnchor] = useState<Pos | null>(null);
   const [copied, setCopied] = useState(false);
   const dragging = useRef(false); // 마우스로 끌어 범위 고르기(12/03)
+  const headDrag = useRef(false); // 머리글 끌어 여러 열 고르기(12/09)
+  const [withHead, setWithHead] = useState(false); // 머리글로 고르면 복사에 머리글도
   useEffect(() => {
     const up = () => {
       dragging.current = false;
+      headDrag.current = false;
     };
     window.addEventListener("mouseup", up);
     return () => window.removeEventListener("mouseup", up);
@@ -59,7 +66,8 @@ export function useSheetGrid(values: string[][], onEdit?: (pos: Pos) => void) {
   const copy = async () => {
     const g = range();
     if (!g) return;
-    const text = toTsv(values.slice(g.r1, g.r2 + 1).map((row) => row.slice(g.c1, g.c2 + 1)));
+    const body = values.slice(g.r1, g.r2 + 1).map((row) => row.slice(g.c1, g.c2 + 1));
+    const text = toTsv(withHead && headers ? [headers.slice(g.c1, g.c2 + 1), ...body] : body);
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -134,6 +142,7 @@ export function useSheetGrid(values: string[][], onEdit?: (pos: Pos) => void) {
       // 칸 안의 버튼(근거·수정, 제품명)은 그대로 동작
       if ((e.target as HTMLElement).closest("button,input,a")) return;
       dragging.current = true;
+      setWithHead(false);
       if (e.shiftKey && cur) {
         e.preventDefault();
         setCur({ r, c });
@@ -155,5 +164,40 @@ export function useSheetGrid(values: string[][], onEdit?: (pos: Pos) => void) {
     },
   });
 
-  return { ref, onKeyDown, cellProps, selected, copied, cur };
+  // 머리글: 누르면 열 전체, 끌면 여러 열, Shift+누르기 = 넓히기. 복사에 머리글 포함(12/09)
+  const headProps = (c: number) => ({
+    onMouseDown: (e: MouseEvent<HTMLElement>) => {
+      if (!rows) return;
+      e.preventDefault();
+      headDrag.current = true;
+      if (!e.shiftKey || !withHead) setAnchor({ r: 0, c });
+      setCur({ r: rows - 1, c });
+      setWithHead(true);
+      ref.current?.querySelector<HTMLElement>(`:scope > tbody > tr > [data-r="0"][data-c="${c}"]`)?.focus({ preventScroll: true });
+    },
+    onMouseEnter: () => {
+      if (headDrag.current && rows) setCur({ r: rows - 1, c });
+    },
+  });
+  const headSelected = (c: number) => {
+    const g = range();
+    return withHead && !!g && c >= g.c1 && c <= g.c2;
+  };
+  // 칸 모양: 범위 채움 + 바깥 선 + 지금 칸
+  const look = (r: number, c: number): { background?: string; boxShadow?: string } => {
+    const g = range();
+    const isCur = cur?.r === r && cur.c === c;
+    if (!g || !selected(r, c)) return {};
+    const sh = [
+      isCur ? `inset 0 0 0 2px ${SEL_EDGE}` : "",
+      r === g.r1 ? `inset 0 1px 0 ${SEL_EDGE}` : "",
+      r === g.r2 ? `inset 0 -1px 0 ${SEL_EDGE}` : "",
+      c === g.c1 ? `inset 1px 0 0 ${SEL_EDGE}` : "",
+      c === g.c2 ? `inset -1px 0 0 ${SEL_EDGE}` : "",
+    ].filter(Boolean);
+    const one = g.r1 === g.r2 && g.c1 === g.c2;
+    return { background: isCur && !one ? undefined : one ? undefined : SEL_FILL, boxShadow: sh.join(", ") || undefined };
+  };
+
+  return { ref, onKeyDown, cellProps, selected, copied, cur, headProps, headSelected, look };
 }
