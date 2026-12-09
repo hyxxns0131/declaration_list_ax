@@ -9,10 +9,16 @@
 from pydantic import BaseModel
 from pydantic import Field as PField
 
-from app.a3_judge.label_read.fields import LabelFields, from_title, label_score, parse_fields
+from app.a3_judge.label_read.fields import (
+    TITLE_WIN,
+    LabelFields,
+    from_title,
+    label_score,
+    parse_fields,
+)
 from app.a3_judge.label_read.material_map import MaterialMap, map_label_materials
 from app.a3_judge.label_read.media import extract_media
-from app.a3_judge.label_read.ocr import read_lines
+from app.a3_judge.label_read.ocr import read_lines, tiles
 from app.a3_judge.material.codes import load_aliases, load_known_names
 from app.a3_judge.model_docs import service as model_docs
 
@@ -50,6 +56,14 @@ def read_label_lines(files: list[tuple[str, bytes]]) -> tuple[list[str], str, li
                 continue
             candidates.append(lines)
             ocr_lines += len(lines)
+            if label_score(lines) < TITLE_WIN:
+                # 라벨 제목이 안 보이면 사진 일부에 작은 라벨이 있을 수 있음 → 조각내 다시 읽기(12/09 LSY)
+                for part in tiles(img):
+                    got = read_lines(part)
+                    if got:
+                        candidates.append(got)
+                        if label_score(got) >= TITLE_WIN:
+                            break
         seen.append(f"사진 {len(m.images)}장·사진 글자 {ocr_lines}줄·칸 글자 {len(m.texts)}줄")
         for lines in candidates:
             s = label_score(lines)

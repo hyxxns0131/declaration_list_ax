@@ -12,9 +12,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app.a3_judge.label_read.fields import label_score, split_items  # noqa: E402
+from app.a3_judge.label_read.fields import TITLE_WIN, label_score, split_items  # noqa: E402
 from app.a3_judge.label_read.media import extract_media  # noqa: E402
-from app.a3_judge.label_read.ocr import read_lines  # noqa: E402
+from app.a3_judge.label_read.ocr import read_lines, tiles  # noqa: E402
 from app.core.masking import all_names, mask_text  # noqa: E402
 
 
@@ -29,6 +29,12 @@ def main(path: str) -> None:
             print(f"사진 {i}: OCR 실패(Windows OCR 필요)")
             continue
         groups.append((f"사진 {i}", lines))
+        if label_score(lines) < TITLE_WIN:  # 프로그램과 같이: 제목이 안 보이면 조각내 다시 읽기
+            for j, part in enumerate(tiles(img)):
+                got = read_lines(part) or []
+                groups.append((f"사진 {i} 조각 {j}", got))
+                if label_score(got) >= TITLE_WIN:
+                    break
     for title, lines in groups:
         print(f"\n===== {title}: {len(lines)}줄, 라벨 점수 {label_score(lines)} =====")
         for line in lines:

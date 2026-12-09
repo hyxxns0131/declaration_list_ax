@@ -81,3 +81,10 @@ def test_garbled_text_tries_upside_down(monkeypatch):
     monkeypatch.setattr(ocr, "ocr_engine", fake)
     lines = ocr.read_lines(_png(1600, 1200)) or []
     assert lines[1] == "재질: 도자기제" and angles == [0, 90, 270, 180]
+
+
+def test_tiles_cover_corners():
+    """12/09: 큰 사진 귀퉁이의 작은 라벨 → 가운데 + 네 귀퉁이 조각(겹침)."""
+    parts = [Image.open(BytesIO(p)) for p in ocr.tiles(_png(1000, 800))]
+    assert len(parts) == 5
+    assert all(p.size == (625, 500) for p in parts)  # 절반 + 겹침 25%

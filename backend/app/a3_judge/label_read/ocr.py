@@ -81,3 +81,33 @@ def read_lines(image: bytes) -> list[str] | None:
         if len(lines) >= FEW_LINES and ratio >= GOOD_RATIO:
             break
     return best[1] if best else None
+
+
+TILE_GRID = 2  # 라벨이 큰 사진의 일부일 때(상자 사진 오른쪽 위 등) 나눠 읽는 칸 수(가로·세로)
+TILE_OVERLAP = 0.25  # 칸끼리 겹치는 비율 — 라벨이 칸 경계에 걸려도 한 칸에 통째로 들어오게
+
+
+def tiles(image: bytes) -> list[bytes]:
+    """사진을 겹치게 나눈 조각들(2×2 + 가운데). 12/09 B사: 상자 사진 한 귀퉁이의 작은 라벨은
+    통째로 읽으면 글자가 작아 깨진다 → 조각마다 키워서 다시 읽는다. 순서: 가운데 → 네 귀퉁이."""
+    from PIL import Image
+
+    with Image.open(BytesIO(image)) as im:
+        im = im.convert("RGB")
+        w, h = im.size
+        tw, th = (
+            round(w / TILE_GRID * (1 + TILE_OVERLAP)),
+            round(h / TILE_GRID * (1 + TILE_OVERLAP)),
+        )
+        boxes = [((w - tw) // 2, (h - th) // 2)]
+        for gy in range(TILE_GRID):
+            for gx in range(TILE_GRID):
+                x = 0 if gx == 0 else w - tw
+                y = 0 if gy == 0 else h - th
+                boxes.append((x, y))
+        out = []
+        for x, y in boxes:
+            buf = BytesIO()
+            im.crop((x, y, x + tw, y + th)).save(buf, format="PNG")
+            out.append(buf.getvalue())
+        return out
