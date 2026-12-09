@@ -83,3 +83,21 @@ def test_records_with_spec_uses_report():
     got = _records_with_spec([r], "깊이 2.5cm 미만, 가열조리용", ctx)[0]  # type: ignore[arg-type]
     assert r.spec_class == ""  # 원본은 그대로
     assert got.spec_class and not same_spec(got.spec_class, "깊이 2.5cm 이상")
+
+
+def test_depth_text_vs_numbers_accepts_row_side():
+    """깊이 글자 '이상' · 숫자 '미만', 행이 '미만'이면 실적을 건너뛰지 않는다(비고만, 12/09)."""
+    from types import SimpleNamespace
+
+    from app.a3_judge.pipeline.judge_row import _records_with_spec, _spec_text_number_note
+    from app.a3_judge.spec_class.parse import same_spec
+    from app.a3_judge.spec_class.tests.test_judge_report import TABLE
+
+    r = _rec("R1", ["무착색유리제(가열조리용)"], "", "2023-12-12")
+    r.sample_parts = [_glass_part("볼 *2.5cm이상 [단위 µg/cm2 | 납 8 → 0 | 카드뮴 0.7 → 불검출]")]
+    ctx = SimpleNamespace(settings=None, rule=lambda k, d=None: TABLE)
+    row_spec = "깊이 2.5cm 미만, 가열조리용"
+    got = _records_with_spec([r], row_spec, ctx)[0]  # type: ignore[arg-type]
+    assert same_spec(got.spec_class, row_spec)
+    note = _spec_text_number_note(r, ctx)  # type: ignore[arg-type]
+    assert "깊이 글자" in note and "숫자로는" in note and "확인 필요" not in note

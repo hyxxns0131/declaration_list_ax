@@ -57,7 +57,12 @@ TAG_RECORD = "실적"
 TAG_MAKER = "제조사"
 TAG_SPEC = "재질 구분"
 TAG_MATERIAL_RULE = "재질 규칙"
-TAG_MATERIAL_TYPO = "재질 오타"  # 자료의 재질 오타를 공식 코드명으로 맞췄을 때 비고 끝에(12/09 LSY, 확인 필요 아님)
+TAG_SPEC_TEXT_NUMBER = (
+    "성적서 깊이"  # 실적 성적서 깊이 글자 ≠ 숫자일 때 비고(12/09 LSY, 확인 필요 아님)
+)
+TAG_MATERIAL_TYPO = (
+    "재질 오타"  # 자료의 재질 오타를 공식 코드명으로 맞췄을 때 비고 끝에(12/09 LSY, 확인 필요 아님)
+)
 TAG_RECORD_RULE = "실적 규칙"
 TAG_PHOTO = "현품 사진"
 TAG_COLOR_PHOTO = "색상 사진"
@@ -1577,16 +1582,28 @@ def _records_with_spec(records: list, row_spec: str, ctx: JudgeContext | None = 
         if r.spec_class or not r.sample_parts:
             out.append(r)
             continue
-        specs = list(
-            dict.fromkeys(
-                x
-                for sp in r.sample_parts
-                if (x := sample_spec_info(r, sp, settings, "", law).value)
-            )
-        )
+        infos = [sample_spec_info(r, sp, settings, "", law) for sp in r.sample_parts]
+        specs = list(dict.fromkeys(i.value for i in infos if i.value))
         hit = next((x for x in specs if same_spec(x, row_spec)), "")
+        if not hit:
+            # 성적서 깊이 글자와 숫자가 다르고 숫자 쪽이 이 행과 같으면 인정(비고에만 적음, 12/09 LSY)
+            hit = next(
+                (i.numbers for i in infos if i.numbers and same_spec(i.numbers, row_spec)), ""
+            )
         out.append(r.model_copy(update={"spec_class": hit or " / ".join(specs)}) if specs else r)
     return out
+
+
+def _spec_text_number_note(rec, ctx: JudgeContext) -> str:
+    """고른 실적 성적서의 깊이 글자와 숫자가 다르면 비고 한 줄(확인 필요 아님, 12/09 LSY)."""
+    from app.a3_judge.spec_class.record_spec import sample_spec_info
+
+    law = _law_or_rule_table(ctx)
+    for sp in rec.sample_parts:
+        i = sample_spec_info(rec, sp, ctx.settings, "", law)
+        if i.source == "깊이 글자" and i.numbers and "성적서 숫자로는" in i.note:
+            return f"실적 {rec.record_no} 성적서 깊이 글자 {i.value} · 숫자로는 {i.numbers}"
+    return ""
 
 
 FOLDER_RECORD_NOTE = "드라이브 모델 폴더의 '정밀 실적' 폴더로 연결 — 공장·재질 확인 필요"
@@ -1651,6 +1668,7 @@ def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address
             choice = split
     if choice.value:
         rec = next(r for r in ctx.records if r.record_no == choice.record_no)
+        row.set_note(TAG_SPEC_TEXT_NUMBER, _spec_text_number_note(rec, ctx) or None)
         e = Evidence(source="RULE", ref=choice.record_no, note=f"정밀검사 면제: {choice.note}")
         row.set_ai(
             C_RECORD,

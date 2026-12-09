@@ -7,7 +7,7 @@
   3) 성적서 시험 기준 수치(납 8·카드뮴 0.7 µg/cm² 등) → 공전 표(spec_class/judge_report, 행 재질 구분과 같은 계산)
   4) 성적서 시험 단위만 → 공전 표
   5) 검역 이력 실적DB '규격 구분'(담당자 옛 기록) — 1~4가 모두 없을 때만
-2와 3이 다르면 2를 쓰고 note에 '성적서 숫자로는 …'을, 5(실적DB)가 고른 값과 다르면 note에 '실적DB 기록: …'을 남긴다.
+2와 3이 다르면 2를 쓰고 note에 '성적서 숫자로는 …'을(확인 필요 아님, 판단은 둘 중 행과 같은 쪽을 인정),, 5(실적DB)가 고른 값과 다르면 note에 '실적DB 기록: …'을 남긴다.
 기록은 바꾸지 않는다(보여 주기만). 유리제·도자기제·법랑·옹기류 검체만(공전 총칙 3.자, 최신본 확인 필요).
 """
 
@@ -24,6 +24,7 @@ class SpecInfo(BaseModel):
     value: str = ""
     source: str = ""  # 설정 · 깊이 글자 · 성적서 숫자 · 시험 단위 · 실적DB
     note: str = ""  # 근거끼리 다를 때 한 줄(없으면 '')
+    numbers: str = ""  # 성적서 숫자로 정한 값(깊이 글자와 다를 때 비교용, 12/09)
 
 
 def _from_numbers(rec: Record, sp: SamplePart, table: dict | None) -> str:
@@ -77,8 +78,8 @@ def sample_spec_info(
         else:
             v = _with_heat(v, sp.material)
         if numbers and not same_spec(numbers, v):
-            notes.append(f"성적서 숫자로는 {numbers} → 확인 필요")
-        info = SpecInfo(value=v, source="깊이 글자")
+            notes.append(f"성적서 숫자로는 {numbers}")
+        info = SpecInfo(value=v, source="깊이 글자", numbers=numbers)
     elif numbers:
         info = SpecInfo(value=numbers, source="성적서 숫자")
     elif unit := unit_conditions(sp.part, [sp.material or "", *rec.materials], table):
