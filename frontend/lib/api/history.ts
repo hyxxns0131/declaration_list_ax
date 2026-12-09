@@ -44,6 +44,11 @@ export const patchCell = (
   body: { column: string; value?: CellValue; memo?: string; clear?: boolean },
 ) => api<HistoryRow>(`/history/${encodeURIComponent(rowId)}`, { method: "PATCH", body: JSON.stringify(body) });
 
+/** 담당자가 고친 칸 검사(HS 요청 12/09): {row_id: {칸: {level, reason}}} */
+export type EditLevel = "error" | "note" | "ok";
+export type EditChecks = Record<string, Record<string, { level: EditLevel; reason: string }>>;
+export const getEditChecks = (shipperId: string) => api<EditChecks>(`/history/edit-checks${qs({ shipper_id: shipperId })}`);
+
 export const refreshHistory = (shipperId: string) =>
   api<RefreshResult>(`/history/refresh${qs({ shipper_id: shipperId })}`, { method: "POST" });
 
