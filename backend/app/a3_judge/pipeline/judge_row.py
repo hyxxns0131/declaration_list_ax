@@ -801,26 +801,44 @@ def _color_from_report(row: HistoryRow, ctx: JudgeContext) -> None:
                 no_hit = no
     if not colors:
         return
-    # 근거 창 후보: 실적 성적서 검체 색 전부(어느 검체인지 함께) — 고를 게 없어 애매하던 것(12/09 LSY)
+    names = row.text(C_NAME_KO) + " " + row.text(C_NAME_EN)
+
+    def part_hit(b: str) -> bool:  # 검체 부위 이름(MERINGUE BOWL 등)이 이 행 제품명에 있나
+        return any(_part_name_hits(p, names) or _part_word_hits(p, names) for p in parts.get(b, []))
+
+    # 근거 창 후보: 실적 성적서 검체 색 전부, 제품명과 맞는 검체 먼저(12/09 LSY)
+    order = sorted(colors, key=lambda b: not part_hit(b))
     cand_evs = [
         ev(
             "TEST_REPORT",
             no_hit,
-            f"{COLOR_CAND}{c}" + (f" (검체 {', '.join(parts[b])})" if parts.get(b) else ""),
+            f"{COLOR_CAND}{colors[b]}"
+            + (
+                f" (검체 {', '.join(parts[b])}{' · 제품명과 맞음' if part_hit(b) else ''})"
+                if parts.get(b)
+                else ""
+            ),
         )
-        for b, c in colors.items()
+        for b in order
     ]
     picked = colors
     if len(colors) > 1:
-        up = re.sub(r"\s", "", (row.text(C_NAME_KO) + row.text(C_NAME_EN)).upper())
-        picked = {b: c for b, c in colors.items() if color_words_in(c, up) or b in up}
+        up = re.sub(r"\s", "", names.upper())
+        by_part = {b: c for b, c in colors.items() if part_hit(b)}
+        picked = (
+            by_part
+            if len(by_part) == 1
+            else {b: c for b, c in colors.items() if color_words_in(c, up) or b in up}
+        )
     if len(picked) != 1:
-        note = f"실적 {no_hit} 성적서 검체 색이 여러 개 — 제품에 맞는 색 고르기"
-        row.set_ai(COLOR_COLUMN, None, cand_evs, flag="need_check", memo=note)
+        note = f"실적 {no_hit} 성적서 검체 색 {len(colors)}개 중 제품명으로 하나를 못 고름 — 제품에 맞는 색 고르기"
+        row.set_ai(
+            COLOR_COLUMN, None, [ev("RULE", no_hit, note), *cand_evs], flag="need_check", memo=note
+        )
         return
     ((base, color),) = picked.items()
     why = f" · 검체 {', '.join(parts[base])}" if parts.get(base) else ""
-    why += " · 제품명에 든 색" if len(colors) > 1 else " · 성적서 검체 색이 하나"
+    why += " · 제품명과 맞는 검체 색" if len(colors) > 1 else " · 성적서 검체 색이 하나"
     note = f"{REPORT_COLOR_NOTE}: 실적 {no_hit}{why}"
     row.set_ai(
         COLOR_COLUMN,
