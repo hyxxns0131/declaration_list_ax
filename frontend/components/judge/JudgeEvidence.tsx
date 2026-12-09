@@ -34,6 +34,9 @@ export const JUDGE_COLUMNS = {
 } as const;
 
 type Kind = keyof typeof JUDGE_COLUMNS;
+/** 색상 칸(12/09 LSY): 표 칸 목록(JUDGE_COLUMNS)에는 넣지 않고 이 창에서만 — 근거 + 직접 입력·저장·되돌리기 */
+export const COLOR_EVIDENCE_COLUMN = "색상";
+type ViewKind = Kind | "color";
 
 export function kindOf(column: string): Kind | null {
   const hit = (Object.keys(JUDGE_COLUMNS) as Kind[]).find(
@@ -72,7 +75,8 @@ function specOptions(row: HistoryRow): Option[] {
   }));
 }
 
-function options(kind: Kind, d: JudgeDetail, row: HistoryRow): Option[] {
+function options(kind: ViewKind, d: JudgeDetail, row: HistoryRow): Option[] {
+  if (kind === "color") return [];
   if (kind === "spec") return specOptions(row);
   if (kind === "material")
     return (d.material?.candidates ?? []).map((v) => ({ value: v, label: v }));
@@ -116,7 +120,7 @@ export function JudgeEvidence({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const kind = kindOf(column) ?? "material";
+  const kind: ViewKind = column === COLOR_EVIDENCE_COLUMN ? "color" : (kindOf(column) ?? "material");
   const [detail, setDetail] = useState<JudgeDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [choice, setChoice] = useState<string>("");
@@ -233,7 +237,7 @@ export function JudgeEvidence({
             />
           )}
           {detail && kind === "material" && <SourceReview detail={detail} />}
-          {kind !== "record" && (
+          {kind !== "record" && kind !== "color" && (
             <ProductLink
               rowId={row.row_id}
               model={row.model}
@@ -248,7 +252,7 @@ export function JudgeEvidence({
           {detail && kind === "record" && <RecordCard detail={detail} />}
           {detail && (kind === "maker" || kind === "record") && <FactoryCases detail={detail} />}
           {/* 카드가 근거를 다 보여 주므로, 판단 정보를 못 받았을 때만 칸 근거 목록 */}
-          {(!detail || kind === "spec") && (
+          {(!detail || kind === "spec" || kind === "color") && (
             <>
               <h4 style={{ marginBottom: 0 }}>{JUDGE.evidence.basis}</h4>
               {evidence.length === 0 ? (
@@ -279,7 +283,7 @@ export function JudgeEvidence({
               )}
             </>
           )}
-          {cell?.memo && kind !== "spec" && (
+          {cell?.memo && kind !== "spec" && kind !== "color" && (
             <p style={{ color: colors.needCheck, fontSize: font.sm }}>
               ? {cell.memo}
             </p>
