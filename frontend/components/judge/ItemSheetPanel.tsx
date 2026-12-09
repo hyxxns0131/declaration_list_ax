@@ -206,6 +206,11 @@ export function ItemSheetPanel({
             <CopyChip label={P.bl} value={(data.bl_nos ?? []).join(",")} />
             <CopyChip label={P.material} value={k.material} />
           </div>
+          {data.record_nos.length > 0 && (
+            <div style={{ color: colors.muted, fontSize: font.sm }}>
+              {P.note(data.record_nos.join(", "), k.factory_code, k.material)}
+            </div>
+          )}
           {data.missing_record_rows.length > 0 && (
             <div style={{ color: colors.needCheck, fontSize: font.sm }}>
               {JUDGE.itemSheet.noRecord} {data.missing_record_rows.join(", ")}

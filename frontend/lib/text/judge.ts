@@ -326,6 +326,8 @@ export const JUDGE = {
     copied: "복사했습니다 ✓",
     close: "닫기",
     common: "공통사항(누르면 복사):",
+    note: (records: string, factory: string, material: string) =>
+      `참고사항: 정밀검사 실적 ${records} 사용 (해외제조업소 ${factory || "확인 필요"}, 재질 ${material || "확인 필요"})`,
     factory: "해외제조업소",
     records: "실적번호(접수번호)",
     bl: "B/L번호",
