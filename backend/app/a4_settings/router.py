@@ -18,16 +18,18 @@ GET  /settings/shippers/{id}/rule-versions/{vid|current|held/{key}}/history.xlsx
 POST /settings/shippers/{id}/rule-versions/{vid}/valid-to  마지막 날 수정 줄 추가(지우기·고치기 없음, HS 결정 12/04)
 GET  /settings/shippers/{id}/drive-folder 드라이브 접수 폴더 자동 연결·안의 항목(가명·가린 이름만, ID 없음, 조회만) — 12/02
 GET  /settings/shippers/{id}/drive-folder/open-url [폴더 열기] 연결 폴더 열기 주소(주소에만 폴더 ID, 읽기만) — 12/09
+POST /settings/shippers/{id}/drive-folder/base-folders 신규 화주 기본 폴더 3개 중 없는 것만 다시 준비(연습 드라이브만) — 12/09
 POST /settings/shippers/{id}/folder-search-check  자료 폴더 검색 기준 [검색 확인]: 저장된 기준의 실제 폴더 1개로 실제 검색(읽기만) — 12/07
 """
 
 from datetime import date
 from urllib.parse import quote
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, File, Form, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict
 from pydantic import Field as PField
 
+from app.a4_settings.drive_folders import reference_upload
 from app.a4_settings.drive_folders import service as drive_folders
 from app.a4_settings.dry_run.service import dry_run
 from app.a4_settings.engine.service import view_rules
@@ -98,7 +100,14 @@ def save(shipper_id: str, body: SaveIn, request: Request) -> dict:
     # 규칙 버전 기록(AGENTS 5-6): 지금 결과물(=끝난 기간의 마지막 결과물)로. 실패해도 설정 저장은 그대로 — 결과는 rule_version으로 안내
     token = _token(request)
     out["rule_version"] = versions.record_change(
-        shipper_id, saved.before, saved.after, saved.previous_rules_since, token, valid_to
+        shipper_id,
+        saved.before,
+        saved.after,
+        saved.previous_rules_since,
+        token,
+        valid_to,
+        before_unset=saved.before_unset,
+        after_unset=saved.after_unset,
     )
     # 규칙 버전 기준 확정(12/03): 새 규칙은 이 저장이 성공한 시각부터 새로 만드는 행에만 적용한다.
     # 저장 전에 있던 행은 모두 이전 규칙 기간의 행이므로 값·판단·신고건을 그대로 둔다(재계산하지 않음, final_value 유지).
@@ -208,6 +217,48 @@ def drive_folder(shipper_id: str) -> dict:
 def drive_folder_open_url(shipper_id: str) -> dict:
     """[폴더 열기]: 이 화주에 연결된 드라이브 폴더 열기 주소(주소에 폴더 ID 포함 — 이 응답만 예외, 새 탭 링크로만 씀)."""
     return drive_folders.open_url(shipper_id)
+
+
+@router.post("/shippers/{shipper_id}/drive-folder/base-folders")
+def drive_folder_base_folders(shipper_id: str) -> dict:
+    """신규 화주 기본 폴더(현품사진 및 한글표시 사항·결과물·처리완료) 중 없는 것만 다시 준비 → {state, created, reason}.
+    자동 준비(처음 연결 때)가 실패했을 때 화면 [기본 폴더 다시 준비]가 부른다. 기본 화주(A사·B사)는 not_applicable."""
+    service.get_shipper(shipper_id)  # 없는 화주면 404
+    return drive_folders.prepare_base_folders(shipper_id)
+
+
+class ReferencePreview(BaseModel):
+    names: list[str]
+    model: str = ""
+    record: str = ""
+    approved: date | None = None
+
+
+@router.post("/shippers/{shipper_id}/reference-upload/preview")
+def preview_reference_upload(shipper_id: str, body: ReferencePreview) -> dict:
+    service.get_shipper(shipper_id)
+    return reference_upload.place(shipper_id, **body.model_dump())
+
+
+@router.post("/shippers/{shipper_id}/reference-upload")
+def save_reference_upload(
+    shipper_id: str,
+    files: list[UploadFile] = File(...),
+    key: str = Form(...),
+    model: str = Form(""),
+    record: str = Form(""),
+    approved: date | None = Form(None),
+) -> dict:
+    service.get_shipper(shipper_id)
+    return reference_upload.place(
+        shipper_id,
+        [f.filename or "" for f in files],
+        model,
+        record,
+        approved,
+        key=key,
+        payloads=[f.file.read() for f in files],
+    )
 
 
 @router.post("/shippers/{shipper_id}/folder-search-check")

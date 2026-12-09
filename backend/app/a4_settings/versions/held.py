@@ -13,11 +13,15 @@
 """
 
 import json
+import logging
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
 
 from app.core.config import get_settings
+
+log = logging.getLogger(__name__)
 
 FILE = "rule_versions_held.jsonl"
 
@@ -42,6 +46,113 @@ def read_all() -> list[dict]:
     return out
 
 
+# 쓰기 실패(파일 잠김·권한·디스크) 대비(12/09): 잠깐 실패는 그 자리에서 몇 번 더 쓰고,
+# 그래도 못 쓰면 대기 파일(PENDING_FILE)에 두었다가 다음 저장 때 보관 순서대로 먼저 쓴다.
+# 대기 파일에도 못 쓰면 메모리에만 둔다(이때만 프로그램을 끄면 사라짐) → 부르는 쪽이 그 차이를 알린다.
+PENDING_FILE = "rule_versions_held_pending.jsonl"
+WRITE_TRIES = 3
+WRITE_WAIT_SECONDS = 0.2
+_pending: list[dict] = []  # 대기 파일에도 못 쓴 기록(마지막 수단)
+
+
+def _pending_path() -> Path:
+    return get_settings().data_path / PENDING_FILE
+
+
+def _append_once(path: Path, line: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(line)
+
+
+def _write_once(line: str) -> None:
+    _append_once(_path(), line)
+
+
+def _retry(fn, line: str) -> None:
+    for n in range(WRITE_TRIES):
+        try:
+            fn(line)
+            return
+        except OSError:
+            if n == WRITE_TRIES - 1:
+                raise
+            time.sleep(WRITE_WAIT_SECONDS)
+
+
+def _line(item: dict) -> str:
+    return json.dumps(item, ensure_ascii=False) + "\n"
+
+
+def _write(item: dict) -> None:
+    _retry(_write_once, _line(item))
+
+
+def _read_pending_file() -> list[dict]:
+    p = _pending_path()
+    if not p.exists():
+        return []
+    out = []
+    for line in p.read_text(encoding="utf-8").splitlines():
+        try:
+            out.append(json.loads(line))
+        except ValueError:
+            continue
+    return out
+
+
+def _rewrite_pending_file(items: list[dict]) -> None:
+    """남은 대기 기록으로 대기 파일을 바꾼다(임시 파일 → 교체). 남은 게 없으면 지운다."""
+    p = _pending_path()
+    if not items:
+        p.unlink(missing_ok=True)
+        return
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text("".join(_line(x) for x in items), encoding="utf-8")
+    tmp.replace(p)
+
+
+def pending() -> list[dict]:
+    """아직 보관 파일에 못 쓴 기록(대기 파일 + 메모리, 보관 순서)."""
+    return _read_pending_file() + list(_pending)
+
+
+def _queue(item: dict) -> bool:
+    """대기 목록에 넣는다. 대기 파일에 남겼으면 True(재시작해도 유지), 메모리에만 두었으면 False."""
+    try:
+        _retry(lambda line: _append_once(_pending_path(), line), _line(item))
+        return True
+    except OSError:
+        _pending.append(item)
+        return False
+
+
+def flush_pending() -> int:
+    """대기 기록을 보관 순서대로 쓴다. 쓴 개수. 중간에 실패하면 나머지는 그대로 남긴다."""
+    try:
+        queued = _read_pending_file()
+    except OSError:
+        queued = []
+    items = queued + list(_pending)
+    done = 0
+    for item in items:
+        try:
+            _write(item)
+        except OSError:
+            break
+        done += 1
+    if not done:
+        return 0
+    rest = items[done:]
+    n_file = max(0, len(queued) - done)
+    try:
+        _rewrite_pending_file(rest[:n_file])
+    except OSError:
+        log.warning("held pending file rewrite failed")
+    del _pending[: max(0, done - len(queued))]
+    return done
+
+
 def add(
     shipper_id: str,
     *,
@@ -53,7 +164,8 @@ def add(
     rules: dict,
     snapshot: dict,
 ) -> dict:
-    """한 줄 추가(덧붙이기만). 돌려주는 값 = 저장한 기록."""
+    """한 줄 추가(덧붙이기만). 돌려주는 값 = 저장한 기록.
+    대기 기록이 있으면 먼저 쓴다(순서 유지). 끝내 못 쓰면 이 기록을 대기 목록에 넣고 PendingWrite를 던진다."""
     from app.core.masking import mask_screen  # 늦게 불러 순환 import를 피한다
 
     item = mask_screen(
@@ -71,11 +183,27 @@ def add(
             "held_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         }
     )
-    p = _path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    with p.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(item, ensure_ascii=False) + "\n")
+    flush_pending()
+    if pending():  # 앞 기록을 아직 못 썼으면 순서가 바뀌지 않게 뒤에 줄 세운다
+        durable = _queue(item)
+        raise PendingWrite(item, len(pending()), durable)
+    try:
+        _write(item)
+    except OSError:
+        durable = _queue(item)
+        raise PendingWrite(item, len(pending()), durable) from None
     return item
+
+
+class PendingWrite(Exception):
+    """PC 보관 파일에 쓰지 못해 대기 목록에 둔 기록(item), 대기 개수(count),
+    대기 파일에 남겼는지(durable: True면 재시작해도 유지, False면 메모리에만)."""
+
+    def __init__(self, item: dict, count: int, durable: bool):
+        super().__init__("held record pending")
+        self.item = item
+        self.count = count
+        self.durable = durable
 
 
 def for_shipper(shipper_id: str) -> list[dict]:

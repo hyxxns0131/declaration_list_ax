@@ -1,6 +1,8 @@
 """신고건 키: 모선(화물관리번호 앞 11자리)·제조업소·재질·색상. 순수 함수. 담당: LSY [개선] A3-4
 
-반드시 조건: 같은 모선, 같은 제조업소(RULES 11-6). 재질·색상은 화주 설정으로 켜고 끈다.
+묶음 조건 4개(모선·제조업소·재질·색상)는 모두 화주 설정으로 켜고 끈다(RULES 11-6, HS 요청 12/07).
+모선 group_by_vessel·제조업소 group_by_maker는 기본 켬 — 끄면 그 키를 빈 값으로 두어 달라도 함께 묶일 수 있다
+(연결: JUJ 요청 docs/notes/JUJ/grouping-switches.md, 12/09 반영 — LSY 검토 필요).
 색상 기준(color_basis, 로직 점검 반영 11/25): '내색' = 색상 칸(내색), '외색' = 외색 칸, 없음(null) = 내색+외색 모두.
 화물관리번호가 아직 없으면(유니패스 전) 모선명으로 묶고 경고를 남긴다 — 확인 필요 2.
 """
@@ -61,8 +63,8 @@ def color_key(row: HistoryRow, basis: str | None) -> str:
 
 def row_key(row: HistoryRow, settings: ShipperSettings) -> DeclarationKey:
     return DeclarationKey(
-        vessel_key=vessel_key(row),
-        factory_code=factory_key(row),
+        vessel_key=vessel_key(row) if getattr(settings, "group_by_vessel", True) else "",
+        factory_code=factory_key(row) if getattr(settings, "group_by_maker", True) else "",
         material=material_key(row) if getattr(settings, "group_by_material", True) else "",
         color=color_key(row, getattr(settings, "color_basis", None))
         if getattr(settings, "group_by_color", False)

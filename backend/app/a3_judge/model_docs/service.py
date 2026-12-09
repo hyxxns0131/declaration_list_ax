@@ -35,7 +35,8 @@ _known_files: dict[str, dict] = {}
 def _kind(f: dict) -> str:
     name = str(f.get("name", ""))
     if f.get("mimeType") == drive.FOLDER_MIME:
-        return "precise" if name.startswith(PRECISE_PREFIX) else "folder"
+        # '정밀 실적 …'(띄어쓰기, 실제 A사 폴더 대부분)도 정밀실적 폴더(12/10)
+        return "precise" if re.sub(r"\s", "", name).startswith(PRECISE_PREFIX) else "folder"
     low = name.lower()
     if low.endswith(".json"):
         if "수입신고서" in name:
@@ -113,6 +114,29 @@ def search_order(shipper_id: str) -> tuple[str, str]:
     return ("record", "model") if basis == "record" else ("model", "record")
 
 
+def _shipper_folder(shipper_id: str, root: str, h: dict[str, str]) -> tuple[dict | None, str]:
+    """화주 폴더 → (폴더|None, 못 찾은 이유). 12/09: 기업 설정 [다시 불러오기]·[폴더 열기]·[검색 확인]과 같은
+    폴더를 쓴다(A4 drive_folders.pick_folder 공개 함수: 저장된 연결 우선, 없으면 A사 → A기업 → A, 여러 개면
+    고르지 않음). 화주 설정을 못 읽는 등 그 함수를 쓸 수 없으면 예전처럼 'A사' 이름 하나로 찾는다."""
+    kids = drive.list_children(root, h)
+    try:
+        from app.a4_settings.drive_folders.service import AMBIGUOUS, CONNECTED, pick_folder
+
+        found = pick_folder(shipper_id, kids)
+    except Exception:  # noqa: BLE001 — 화주 설정을 못 읽어도 자료 찾기는 예전 이름으로 계속
+        found = None
+    if found and found[0] == CONNECTED:
+        return next(k for k in kids if str(k.get("id")) == found[2]), ""
+    if found and found[0] == AMBIGUOUS:
+        return None, f"화주 폴더가 여러 개라 고르지 않음({found[1]})"
+    if found:
+        return None, f"화주 폴더 없음({found[1].replace('·', ' 또는 ')})"
+    names = shipper_folder_names(shipper_id)
+    folders = [k for k in kids if k.get("mimeType") == drive.FOLDER_MIME]
+    hit = next((k for want in names for k in folders if k.get("name") == want), None)
+    return hit, "" if hit else f"화주 폴더 없음({' 또는 '.join(names)})"
+
+
 CACHE_SECONDS = (
     600  # 한 번 찾은 자료 목록은 10분 동안 다시 드라이브에 묻지 않음(화면 품질용 값, 12/09 LSY)
 )
@@ -166,14 +190,9 @@ def _find_model_docs(shipper_id: str, model: str, record_no: str = "", name_en: 
     def _search() -> tuple[dict | None, str, str, str]:
         base0 = ""
         root = get_settings().drive_inbox_folder_id
-        shipper = _child(root, shipper_folder_names(shipper_id), h)
+        shipper, why = _shipper_folder(shipper_id, root, h)
         if not shipper:
-            return (
-                None,
-                base0,
-                "model",
-                f"화주 폴더 없음({' 또는 '.join(shipper_folder_names(shipper_id))})",
-            )
+            return None, base0, "model", why  # 연결 폴더 기준 이유(없음·여러 개, 12/09)
         docs = _child(shipper["id"], [MODEL_DOCS_DIR], h)
         if not docs:
             return None, base0, "model", f"'{shipper['name']}/{MODEL_DOCS_DIR}' 폴더 없음"
@@ -265,6 +284,7 @@ def _find_model_docs(shipper_id: str, model: str, record_no: str = "", name_en: 
             if listed is not None and saved and hit["id"] == saved["id"]
             else drive.list_children(hit["id"], h)
         )
+        raw = raw + _precise_files(raw, rec, h)
         files = [
             # 파일 이름에도 화주명이 들어갈 수 있어 가린다(목록이 없으면 이름 그대로 — 가명 폴더만 있는 경우)
             {
@@ -297,6 +317,21 @@ def _find_model_docs(shipper_id: str, model: str, record_no: str = "", name_en: 
         if f["kind"] not in ("folder", "precise"):
             _known_files[f["id"]] = originals[f["id"]]
     out.update(ok=True, files=files)
+    return out
+
+
+def _precise_files(raw: list[dict], rec: str, h: dict[str, str]) -> list[dict]:
+    """모델 폴더 안 '정밀실적 {실적번호} (날짜)' 폴더의 파일(시험성적서 JSON 등)도 목록에 넣는다(12/10, 자료 폴더 구조).
+    실적번호를 알면 그 번호 폴더만 연다(다른 실적 성적서와 섞지 않음). 한 단계만 연다."""
+    out: list[dict] = []
+    for f in raw:
+        if _kind(f) != "precise":
+            continue
+        if rec and record_key(str(f.get("name", ""))) != rec:
+            continue
+        out += [
+            k for k in drive.list_children(f["id"], h) if k.get("mimeType") != drive.FOLDER_MIME
+        ]
     return out
 
 

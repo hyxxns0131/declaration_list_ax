@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 import { DriveFolderAuto } from "@/components/settings/DriveFolderAuto";
 import { FolderSearchCheck } from "@/components/settings/FolderSearchCheck";
 import { PhotoSettings } from "@/components/settings/PhotoSettings";
+import { ReferenceUpload } from "@/components/settings/ReferenceUpload";
 import { ShipperNotes } from "@/components/settings/ShipperNotes";
 import { SourceOrderList } from "@/components/settings/SourceOrderList";
 import { SpecOverridesTable } from "@/components/settings/SpecOverridesTable";
@@ -521,6 +522,14 @@ export function RuleGroups({
                   <FolderSearchCheck
                     key={`${String(values.shipper_id ?? "")}|${String(v ?? "")}`}
                     shipperId={String(values.shipper_id ?? "")}
+                    unsaved={unsaved}
+                  />
+                )}
+                {r.key === "folder_search_basis" && (
+                  <ReferenceUpload
+                    key={`${String(values.shipper_id ?? "")}|${String(v ?? "")}`}
+                    shipperId={String(values.shipper_id ?? "")}
+                    basis={String(v ?? "")}
                     unsaved={unsaved}
                   />
                 )}

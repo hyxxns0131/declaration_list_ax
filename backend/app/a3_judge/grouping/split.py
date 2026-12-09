@@ -66,6 +66,8 @@ def group_rows(rows: list[HistoryRow], settings: ShipperSettings) -> list[Declar
 
     max_rows = settings.max_rows_per_declaration
     one_record = getattr(settings, "one_record_per_declaration", True)
+    by_vessel = getattr(settings, "group_by_vessel", True)
+    by_maker = getattr(settings, "group_by_maker", True)
     out: list[Declaration] = []
 
     # 신고건 순서(12/07 LSY): 모선 → 제조업소 → 재질 → 색상 → 규칙 기간. 빈 값은 뒤로. 같은 키 안 행 순서는 위 sort_by
@@ -79,9 +81,10 @@ def group_rows(rows: list[HistoryRow], settings: ShipperSettings) -> list[Declar
         for i in range(0, len(members), size):
             chunk = members[i : i + size]
             warnings: list[str] = []
-            if k.vessel_key.startswith(NO_CARGO_PREFIX) or not k.vessel_key:
+            # 모선·제조사 경고는 그 묶음 조건이 켜졌을 때만(꺼져 있으면 키가 일부러 빈 값, 12/09 JUJ 요청)
+            if by_vessel and (k.vessel_key.startswith(NO_CARGO_PREFIX) or not k.vessel_key):
                 warnings.append(W_NO_CARGO)
-            if not k.factory_code:
+            if by_maker and not k.factory_code:
                 warnings.append(W_NO_FACTORY)
             if not any(material_key(r) for r in chunk):
                 warnings.append(W_NO_MATERIAL)
