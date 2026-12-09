@@ -790,9 +790,12 @@ def _color_from_report(row: HistoryRow, ctx: JudgeContext) -> None:
     for no in _row_record_nos(row, ctx):
         rec = next((r for r in ctx.records if r.record_no == no), None)
         for sp in rec.sample_parts if rec else []:
-            c = (sp.color or "").strip()
-            if c:
-                base = re.sub(r"\(.*?\)|\s", "", c)
+            # 한 칸에 여러 색('MERINGUE/CAMOMILLE/NUTMEG, MERINGUE/CAMOMILLE, MERINGUE')이면 색마다 나눔 —
+            # 같은 색이 후보에 두 번 보이고 제품명과 못 맞추던 것(12/09 LSY)
+            for c in dict.fromkeys(x.strip() for x in re.split(r"[/,]", sp.color or "")):
+                if not c:
+                    continue
+                base = re.sub(r"\(.*?\)|\s", "", c).upper()
                 if len(c) > len(colors.get(base, "")):
                     colors[base] = c
                 part = _UNIT_TAG.sub("", sp.part or "").strip()
@@ -803,7 +806,13 @@ def _color_from_report(row: HistoryRow, ctx: JudgeContext) -> None:
         return
     names = row.text(C_NAME_KO) + " " + row.text(C_NAME_EN)
 
-    def part_hit(b: str) -> bool:  # 검체 부위 이름(MERINGUE BOWL 등)이 이 행 제품명에 있나
+    up_names = re.sub(r"\s", "", names.upper())
+
+    def part_hit(
+        b: str,
+    ) -> bool:  # 검체 부위 이름(MERINGUE BOWL 등) 또는 색 이름이 이 행 제품명에 있나
+        if len(b) >= 4 and b in up_names:
+            return True
         return any(_part_name_hits(p, names) or _part_word_hits(p, names) for p in parts.get(b, []))
 
     # 근거 창 후보: 실적 성적서 검체 색 전부, 제품명과 맞는 검체 먼저(12/09 LSY)
