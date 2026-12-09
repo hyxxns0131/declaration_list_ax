@@ -284,6 +284,8 @@ export function FactoryCard({ detail }: { detail: JudgeDetail }) {
             <li key={c.code} style={item}>
               <b>{c.code}</b>{" "}
               {c.status && <Badge tone={c.status === "선택" ? "ok" : c.status === "제외" ? "neutral" : "info"}>{c.status}</Badge>}
+              {c.past && <> <Badge tone="neutral">{D.factoryPast}</Badge></>}
+              {c.doc_best && <> <Badge tone="neutral">{D.factoryDocBest}</Badge></>}
               <div style={{ color: colors.muted }}>{c.address}</div>
               {typeof c.score === "number" && <div>{JUDGE.evidence.score(c.score, m?.rule?.min_score)}</div>}
               {verdictOf(c.code) && (

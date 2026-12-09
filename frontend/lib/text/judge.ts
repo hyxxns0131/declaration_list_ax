@@ -96,6 +96,8 @@ export const JUDGE = {
     factoryAi: "AI로 주소 비교",
     factoryAiBusy: "AI가 주소를 비교하는 중…",
     factoryAiHint: "서류 주소와 등록 공장 주소의 표기 차이(띄어쓰기·약어)를 AI가 봅니다. 참고 의견이며 칸은 바뀌지 않습니다 — 아래 후보에서 직접 고르세요",
+    factoryPast: "이전 신고",
+    factoryDocBest: "서류 주소",
     factoryAiPick: (code: string) => `AI 의견: ${code}와 같은 곳으로 보임 (확인 필요)`,
     factoryAiNone: "AI 의견: 하나로 정하기 어려움 — 직접 확인",
     factoryAiVerdict: { same: "같은 곳", different: "다른 곳", unknown: "모름" },

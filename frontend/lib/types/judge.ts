@@ -7,6 +7,8 @@ export interface FactoryCandidate {
   address: string;
   status?: string;
   score?: number;
+  past?: boolean; // 같은 모델 이전 신고 코드(12/09)
+  doc_best?: boolean; // 서류 주소로 뚜렷한 1위(12/09)
 }
 
 export interface RecordCandidate {

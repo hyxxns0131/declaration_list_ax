@@ -40,6 +40,17 @@ def choose_factory(
         ({**f, "score": addr_score(doc_address, f.get("address", ""))} for f in ok),
         key=lambda f: -f["score"],
     )
+    # 후보 표시용(12/09 LSY, 기능 3 가이드 3-3): 같은 모델 이전 신고 코드 · 서류 주소로 뚜렷한 1위
+    past_set = {c for c in past_codes if c}
+    top = (
+        scored[0]["code"]
+        if doc_address
+        and scored
+        and scored[0]["score"] >= min_score
+        and scored[0]["score"] - (scored[1]["score"] if len(scored) > 1 else 0.0) >= min_gap
+        else ""
+    )
+    scored = [{**f, "past": f["code"] in past_set, "doc_best": f["code"] == top} for f in scored]
     out = FactoryChoice(name=company, candidates=scored)
     if not factories:
         out.notes.append(
@@ -98,9 +109,13 @@ def choose_factory(
         got = step()
         if got:
             if prefer_past and got.how == "past" and got.need_check:
-                got.notes[-1] = (
-                    f"화주 요청 예외: 과거 신고 공장 코드 우선({got.code}) — 서류 주소와 다름"
+                best = next((f for f in scored if f["doc_best"]), None)
+                doc = (
+                    f" · 서류 주소로는 {best['code']}(주소 일치 {best['score']:.0%})"
+                    if best and best["code"] != got.code
+                    else " — 서류 주소와 다름"
                 )
+                got.notes[-1] = f"과거 신고 공장 {got.code} 사용(화주 요청 예외){doc} → 확인 필요"
             return got
     if len(ok) == 1 and not doc_address and not past_codes:
         f = ok[0]
