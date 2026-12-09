@@ -119,8 +119,10 @@ export function DeclarationRowsTable({
         <tbody>
           {rows.map((row, r) => {
             const why = attention(row);
-            const redCols = COLS.filter((col) => cellLevel(row, col, req) === "red");
-            const yellowCols = COLS.filter((col) => cellLevel(row, col, req) === "yellow");
+            // 표에 안 보이는 칸(반입일 등) 때문에 ⚠가 뜰 수도 있어서 행의 모든 칸을 본다(12/09 LSY)
+            const allCols = [...new Set([...COLS, ...(req?.required ?? []), ...Object.keys(row.cells)])];
+            const redCols = allCols.filter((col) => cellLevel(row, col, req) === "red");
+            const yellowCols = allCols.filter((col) => cellLevel(row, col, req) === "yellow");
             const tip = P.issueCols(redCols, yellowCols) || why;
             return (
               <tr
