@@ -181,11 +181,11 @@ def test_missing_folders(env, monkeypatch, change, status):
     assert service.check("A")["status"] == status
 
 
-def test_drive_not_connected(env, monkeypatch):
+def test_no_token_needs_login(env, monkeypatch):
     calls = _drive(monkeypatch, _tree())
     monkeypatch.setattr(service.drive, "status", lambda: {"ok": False, "reason": "token.json 없음"})
     out = service.check("A")
-    assert out["status"] == "drive_not_connected" and out["ok"] is False and calls == []
+    assert out["status"] == "login_required" and out["ok"] is False and calls == []
 
 
 def test_drive_error(env, monkeypatch):
@@ -206,6 +206,7 @@ def test_search_returning_other_basis_is_not_success(env, monkeypatch):
             "ok": True,
             "reason": "",
             "path": "A사/x/MODEL-100",
+            "folder_url": "https://drive.google.com/drive/folders/a-m1",
             "basis": "record",
             "files": [{}],
         },
@@ -244,3 +245,211 @@ def test_api(env, monkeypatch):
     )
     _no_ids(r.json())
     assert c.post("/api/settings/shippers/NOPE/folder-search-check").status_code == 404
+
+
+# ---- 12/09: 실패 이유 구분 · 연결 폴더 기준(drive_folders.resolve 공용) ----
+from app.a4_settings.drive_folders import store  # noqa: E402
+
+URL = "https://drive.google.com/drive/folders/{}"
+
+
+def _link(sid, fid, label):
+    data = store.load()
+    data["folders"][sid] = {"folder_id": fid, "label": label, "saved_at": "2026-12-09T00:00:00"}
+    store.save(data)
+
+
+def _linked(sid):
+    e = store.load()["folders"].get(sid) or {}
+    return e.get("folder_id"), e.get("label")
+
+
+def _status_error(code):
+    def fail(folder_id, h):
+        req = httpx.Request("GET", "https://example.invalid/drive")
+        raise httpx.HTTPStatusError("x", request=req, response=httpx.Response(code, request=req))
+
+    return fail
+
+
+def _a_named(name, fid="a2"):
+    """A 화주 폴더 이름만 바꾼 나무(A사 자리에 name)."""
+    tree = _tree()
+    tree[INBOX] = [_folder(name, fid), _folder("B사", "b")]
+    tree[fid] = [_folder(DOCS, f"{fid}-docs")]
+    tree[f"{fid}-docs"] = [_folder("MODEL-100", f"{fid}-m1")]
+    tree[f"{fid}-m1"] = [_file("라벨.pdf", f"{fid}-f1")]
+    return tree
+
+
+def _fake_search_in(folder_ids: dict[str, str]):
+    """연결 폴더를 쓰는 검색 함수 흉내(LSY 패치 뒤 동작): 화주 → 그 폴더의 MODEL-100 폴더 주소."""
+
+    def find(shipper_id, model, record_no="", name_en="", fresh=False):
+        fid = folder_ids[shipper_id]
+        return {
+            "ok": True,
+            "reason": "",
+            "path": f"x/{DOCS}/{model}",
+            "basis": "model",
+            "folder_url": URL.format(f"{fid}-m1"),
+            "files": [{"id": "f"}],
+        }
+
+    return find
+
+
+@pytest.mark.parametrize("name", ["A사", "A기업", "A"])
+def test_unlinked_connects_each_name_and_checks_that_folder(env, monkeypatch, name):
+    """연결이 없으면 A사 → A기업 → A로 찾아 연결·저장하고, 그 폴더 안에서 고른 폴더로 확인한다."""
+    _drive(monkeypatch, _a_named(name))
+    monkeypatch.setattr(service.model_docs, "find_model_docs", _fake_search_in({"A": "a2"}))
+    out = service.check("A")
+    assert out["status"] == "ok" and out["label"] == name and out["file_count"] == 1
+    assert _linked("A") == ("a2", name)  # [다시 불러오기]와 같은 연결 저장
+    _no_ids(out)
+
+
+def test_linked_folder_wins_over_separate_a_sa_folder(env, monkeypatch):
+    """A기업에 연결돼 있으면 A사 폴더가 따로 있어도 A기업 폴더로 확인한다(옮겨 가지 않음)."""
+    tree = _a_named("A기업", "a2")
+    tree[INBOX].append(_folder("A사", "a"))
+    _drive(monkeypatch, tree)
+    _link("A", "a2", "A기업")
+    monkeypatch.setattr(service.model_docs, "find_model_docs", _fake_search_in({"A": "a2"}))
+    out = service.check("A")
+    assert out["status"] == "ok" and out["label"] == "A기업"
+    assert _linked("A") == ("a2", "A기업")
+
+
+def _name_only_search(tree):
+    """'A사' 이름 폴더만 보는 검색 함수 흉내(연결 폴더를 쓰지 않는 검색) — 검색 확인이 불일치를 알아채는지."""
+
+    def find(shipper_id, model, record_no="", name_en="", fresh=False):
+        top = next((k for k in tree[INBOX] if k["name"] == "A사"), None)
+        if not top:
+            return {
+                "ok": False,
+                "reason": "화주 폴더 없음(A사)",
+                "path": "",
+                "basis": "model",
+                "files": [],
+            }
+        return {
+            "ok": True,
+            "reason": "",
+            "path": f"A사/{DOCS}/{model}",
+            "basis": "model",
+            "folder_url": URL.format("a-m1"),
+            "files": [{"id": "f"}],
+        }
+
+    return find
+
+
+def test_search_looking_at_other_folder_is_reported(env, monkeypatch):
+    """연결은 A기업인데 검색 함수가 A사 폴더를 보면 성공으로 보이지 않고 search_folder_differs."""
+    tree = _a_named("A기업", "a2")
+    tree[INBOX].append(_folder("A사", "a"))
+    _drive(monkeypatch, tree)
+    _link("A", "a2", "A기업")
+    monkeypatch.setattr(service.model_docs, "find_model_docs", _name_only_search(tree))
+    out = service.check("A")
+    assert out["status"] == "search_folder_differs" and out["ok"] is False
+    assert out["folder_found"] is False and out["file_count"] == 0
+
+
+def test_search_not_finding_shipper_folder_is_reported(env, monkeypatch):
+    tree = _a_named("A기업")  # A사 폴더는 없음
+    _drive(monkeypatch, tree)
+    monkeypatch.setattr(service.model_docs, "find_model_docs", _name_only_search(tree))
+    out = service.check("A")
+    assert out["status"] == "search_folder_differs" and out["label"] == "A기업"
+
+
+def test_duplicate_names_are_not_picked(env, monkeypatch):
+    tree = _tree()
+    tree[INBOX] = [_folder("A사", "a"), _folder("A사", "a9"), _folder("A기업", "a2")]
+    _drive(monkeypatch, tree)
+    out = service.check("A")
+    assert out["status"] == "shipper_folder_ambiguous" and out["label"] == "A사"
+    assert _linked("A") == (None, None)  # 고르지 않고 저장도 안 함
+    _no_ids(out)
+
+
+def test_missing_shipper_folder_lists_candidates(env, monkeypatch):
+    tree = _tree()
+    tree[INBOX] = [_folder("B사", "b")]
+    _drive(monkeypatch, tree)
+    out = service.check("A")
+    assert out["status"] == "shipper_folder_missing" and out["candidates"] == "A사·A기업·A"
+
+
+@pytest.mark.parametrize(
+    ("code", "status"), [(401, "login_required"), (403, "permission_denied"), (500, "drive_error")]
+)
+def test_http_status_decides_reason(env, monkeypatch, code, status):
+    monkeypatch.setattr(service.drive, "list_children", _status_error(code))
+    out = service.check("A")
+    assert out["status"] == status and out["ok"] is False
+    _no_ids(out)
+
+
+def test_permission_error_inside_linked_folder(env, monkeypatch):
+    tree = _tree()
+    real = _drive(monkeypatch, tree)  # noqa: F841
+    base = service.drive.list_children
+
+    def partly(folder_id, h):
+        if folder_id == "a":
+            return _status_error(403)(folder_id, h)
+        return base(folder_id, h)
+
+    monkeypatch.setattr(service.drive, "list_children", partly)
+    out = service.check("A")
+    assert out["status"] == "permission_denied" and out["label"] == "A사"
+
+
+def test_token_refresh_failure_needs_login(env, monkeypatch):
+    calls = _drive(monkeypatch, _tree())
+    monkeypatch.setattr(service.google_auth, "headers", lambda: None)
+    assert service.check("A")["status"] == "login_required" and calls == []
+
+
+def test_inbox_not_configured(env, monkeypatch):
+    from types import SimpleNamespace
+
+    calls = _drive(monkeypatch, _tree())
+    monkeypatch.setattr(service, "get_settings", lambda: SimpleNamespace(drive_inbox_folder_id=""))
+    assert service.check("A")["status"] == "folder_not_configured" and calls == []
+
+
+def test_saved_link_permission_check_keeps_link(env, monkeypatch):
+    """저장된 폴더가 목록에 없고 그 폴더 확인이 403이면 권한 없음 — 연결은 지우지 않는다."""
+    _drive(monkeypatch, _tree())
+    _link("A", "gone", "A사")
+
+    class R:
+        status_code = 403
+
+    monkeypatch.setattr(service.drive_folders.drive, "google_request", lambda *a, **k: R())
+    out = service.check("A")
+    assert out["status"] == "permission_denied" and _linked("A") == ("gone", "A사")
+
+
+# ---- 실제 검색 함수(a3 model_docs, 12/09 연결 폴더 기준)와 함께: 가짜는 드라이브 목록뿐 ----
+@pytest.mark.parametrize("name", ["A사", "A기업", "A"])
+def test_real_search_each_compatible_name(env, monkeypatch, name):
+    _drive(monkeypatch, _a_named(name))
+    out = service.check("A")
+    assert out["status"] == "ok" and out["label"] == name and out["file_count"] == 1
+    _no_ids(out)
+
+
+def test_real_search_uses_linked_folder_not_separate_a_sa(env, monkeypatch):
+    tree = _a_named("A기업", "a2")
+    tree[INBOX].append(_folder("A사", "a"))
+    _drive(monkeypatch, tree)
+    _link("A", "a2", "A기업")
+    out = service.check("A")
+    assert out["status"] == "ok" and out["label"] == "A기업" and _linked("A") == ("a2", "A기업")

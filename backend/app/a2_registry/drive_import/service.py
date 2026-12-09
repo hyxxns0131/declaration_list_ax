@@ -70,6 +70,26 @@ def _find(parent: str, names: list[str], h: dict[str, str]) -> dict | None:
     return None
 
 
+def _shipper_folder(shipper_id: str, root: str, h: dict[str, str]) -> tuple[dict | None, str]:
+    """화주 폴더 → (폴더|None, 이유). 12/10: 기업 설정에 연결된 폴더(A4 drive_folders.pick_folder 공개 함수 —
+    저장된 연결 우선, 없으면 A사 → A기업 → A, 여러 개면 고르지 않음). 화주 설정을 못 읽으면 예전처럼 'A사' 이름으로."""
+    kids = drive.list_children(root, h)
+    try:
+        from app.a4_settings.drive_folders.service import AMBIGUOUS, CONNECTED, pick_folder
+
+        found = pick_folder(shipper_id, kids)
+    except Exception:  # noqa: BLE001 — 화주 설정을 못 읽어도 가져오기는 예전 이름으로 계속
+        found = None
+    if found and found[0] == CONNECTED:
+        return next(k for k in kids if str(k.get("id")) == found[2]), ""
+    if found and found[0] == AMBIGUOUS:
+        return None, f"화주 폴더가 여러 개라 고르지 않음({found[1]})"
+    if found:
+        return None, "서류 접수 폴더에 이 화주 폴더가 없습니다"
+    hit = _find(root, shipper_folder_names(shipper_id), h)
+    return hit, "" if hit else "서류 접수 폴더에 이 화주 폴더가 없습니다"
+
+
 RECORD_DIR_RE = re.compile(r"정밀\s*(?:검사)?\s*실적\D*?((?:\d[\s\-]?){11}\d)(.*)")
 DATE_RE = re.compile(r"(\d{4})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})|(\d{4})(\d{2})(\d{2})")
 
@@ -436,9 +456,9 @@ def _import_from_drive(shipper_id: str, known: set[str], force: bool) -> dict:
     root = get_settings().drive_inbox_folder_id
     if not root:
         return {"ok": False, "reason": "DRIVE_INBOX_FOLDER_ID가 .env에 없습니다"}
-    shipper = _find(root, shipper_folder_names(shipper_id), h)
+    shipper, why = _shipper_folder(shipper_id, root, h)
     if not shipper:
-        return {"ok": False, "reason": "서류 접수 폴더에 이 화주 폴더가 없습니다"}
+        return {"ok": False, "reason": why}
     docs = _find(shipper["id"], DOCS_DIRS, h)
     if not docs:
         return {"ok": False, "reason": f"화주 폴더에 '{DOCS_DIRS[0]}' 폴더가 없습니다"}

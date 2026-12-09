@@ -26,6 +26,10 @@ export interface RuleVersionResult {
   changed_keys?: string[];
   held_key?: string;
   label?: string | null; // 버전 이름 = 검역이력 엑셀 파일 이름(12/05)
+  /** 결과물을 남기지 못한 이유(12/09): no_rows = 처리한 행 없음 · settings_incomplete = 행은 있는데 미설정 때문에 못 만듦(규칙만 기록) */
+  result_missing?: "no_rows" | "settings_incomplete" | "snapshot_error" | null;
+  /** PC 보관 파일에 쓰지 못해 대기 중인 기록 수(다음 저장 때 먼저 씀, 프로그램을 끄면 사라짐) */
+  pending?: number;
 }
 
 export type SaveShipperResult = ShipperDetail & {
@@ -105,25 +109,45 @@ export interface DriveFolderAuto {
   excluded: string[];
   truncated: boolean;
   names_hidden: boolean;
+  /** 신규 화주 기본 폴더 준비(12/09). 예전 응답에는 없을 수 있다 */
+  base_folders?: BaseFolders;
+}
+
+/** 신규 화주 기본 폴더(현품사진 및 한글표시 사항·결과물·처리완료) 준비 결과. ready는 세 폴더를 다시 읽어 확인했을 때만.
+ *  state=null: 아직 준비 기록 없음 · not_applicable: 기본 화주(A사·B사) · reason: 실패 이유 코드 */
+export interface BaseFolders {
+  state: "ready" | "failed" | "not_applicable" | null;
+  created: string[];
+  reason: string;
 }
 
 /** 자료 폴더 검색 기준 [검색 확인] 결과(백엔드 a4_settings/folder_search_check). ok=true일 때만 화면이 성공 문구를 보인다 */
 export interface FolderSearchCheck {
+  /** 12/09: 실패 이유를 실제 응답 기준으로 나눔. 표에 없는 코드가 오면 화면은 기본 실패 문구 */
   status:
     | "ok"
     | "basis_not_set"
-    | "drive_not_connected"
+    | "folder_not_configured"
+    | "login_required"
+    | "permission_denied"
+    | "drive_error"
+    | "busy"
     | "shipper_folder_missing"
+    | "shipper_folder_ambiguous"
     | "docs_folder_missing"
     | "no_sample_folder"
+    | "search_folder_differs"
     | "not_found"
-    | "mismatch"
-    | "drive_error";
+    | "mismatch";
   ok: boolean;
   basis: "model" | "record" | null;
   sample_kind: "model" | "record" | null;
   /** 확인에 쓴 폴더 이름(화주명만 가림). 화주명 목록이 없으면 null */
   sample: string | null;
+  /** 연결(또는 이름이 겹친) 화주 폴더 이름(가명, 예: C사·C기업). 폴더 ID는 없음 */
+  label: string | null;
+  /** 화주 폴더가 없을 때 찾아 본 이름 후보('C사·C기업·C') */
+  candidates: string | null;
   folder_found: boolean;
   returned_basis: "model" | "record" | null;
   file_count: number;
@@ -146,6 +170,12 @@ export interface DriveFolderOpenUrl {
 
 export const getDriveFolderOpenUrl = (id: string) =>
   api<DriveFolderOpenUrl>(`/settings/shippers/${encodeURIComponent(id)}/drive-folder/open-url`);
+
+/** 기본 폴더 다시 준비(자동 준비 실패 뒤 버튼). 없는 폴더만 만든다 */
+export const prepareBaseFolders = (id: string) =>
+  api<BaseFolders>(`/settings/shippers/${encodeURIComponent(id)}/drive-folder/base-folders`, {
+    method: "POST",
+  });
 
 export const getDriveFolder = (id: string) =>
   api<DriveFolderAuto>(
@@ -171,6 +201,8 @@ export const deleteShipper = (id: string) =>
 
 /** 결과물 묶음(A3 snapshot): 검역이력(시트 칸 그대로, 빈 배열 = 신고건 사이 빈 행) + 신고건별 품목사항(15칸) */
 export interface VersionSnapshot {
+  /** 결과물을 남기지 못한 이유(12/09). 없으면 결과물이 기록된 것 */
+  empty_reason?: "no_rows" | "settings_incomplete" | "snapshot_error";
   shipper?: string;
   at?: string;
   counts?: { rows?: number; declarations?: number };
@@ -311,3 +343,32 @@ export const getRuleVersion = (id: string, versionId: number) =>
   api<RuleVersionOne>(
     `${versionsBase(id)}/${encodeURIComponent(String(versionId))}`,
   );
+
+export interface ReferenceSelection {
+  names: string[];
+  model: string;
+  record: string;
+  approved: string | null;
+}
+
+interface ReferencePlacement {
+  paths: string[];
+  key: string;
+  saved: number;
+  already: number;
+}
+
+const referenceUploadPath = (id: string) => `/settings/shippers/${encodeURIComponent(id)}/reference-upload`;
+
+export const previewReferenceUpload = (id: string, selection: ReferenceSelection) =>
+  api<ReferencePlacement>(`${referenceUploadPath(id)}/preview`, { method: "POST", body: JSON.stringify(selection) });
+
+export function saveReferenceUpload(id: string, selection: ReferenceSelection, files: File[], key: string) {
+  const body = new FormData();
+  for (const file of files) body.append("files", file);
+  body.set("key", key);
+  body.set("model", selection.model);
+  body.set("record", selection.record);
+  if (selection.approved) body.set("approved", selection.approved);
+  return api<ReferencePlacement>(referenceUploadPath(id), { method: "POST", body });
+}

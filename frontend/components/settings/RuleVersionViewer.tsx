@@ -340,7 +340,7 @@ function HeldView({ h, shipperId }: { h: HeldRecordDetail; shipperId: string }) 
             fontSize: font.sm,
           }}
         >
-          {TX.heldNote}
+          {TX.heldNote(h.snapshot?.empty_reason)}
         </p>
         <HistoryDownload shipperId={shipperId} target={`held:${h.key}`} filename={h.filename} past />
         <h4 style={{ margin: `${space.md}px 0 ${space.xs}px` }}>

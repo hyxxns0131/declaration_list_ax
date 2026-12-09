@@ -132,7 +132,9 @@ def get_shipper(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
     if not exists(shipper_id, rules_dir):
         raise AppError("not_found", f"화주 {shipper_id} 설정이 없습니다.", 404)
     unset = unset_keys(shipper_id)
-    merged = view_rules(shipper_id, rules_dir).model_dump()  # 미설정 항목은 None(기본값으로 채우지 않음)
+    merged = view_rules(
+        shipper_id, rules_dir
+    ).model_dump()  # 미설정 항목은 None(기본값으로 채우지 않음)
     base = default(rules_dir)
     diff = sorted(
         k
@@ -146,7 +148,9 @@ def get_shipper(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
         "differs_from_default": diff,
         "default": base,
         "shipper_default": shipper_default.model_dump(),
-        "shipper_name": shipper_name(shipper_id, rules_dir),  # 화면 표시용(settings 밖 — 저장·규칙 버전에 안 들어감)
+        "shipper_name": shipper_name(
+            shipper_id, rules_dir
+        ),  # 화면 표시용(settings 밖 — 저장·규칙 버전에 안 들어감)
         "unset_keys": unset,  # 아직 고르지 않은 규칙 키(12/08). '사용 안 함'(false·빈 값)과 구분
     }
 
@@ -301,6 +305,10 @@ class TrackedSave(NamedTuple):
     before: ShipperSettings
     after: ShipperSettings
     previous_rules_since: str | None
+    before_unset: tuple[
+        str, ...
+    ] = ()  # 저장 직전·직후 미설정 키(새 화주, 12/09) — 버전 기록·비교에 함께
+    after_unset: tuple[str, ...] = ()
 
 
 def _next_unset(shipper_id: str, data: dict, unset: list[str] | None) -> set[str]:
@@ -324,7 +332,9 @@ def save_shipper_tracked(
     if not exists(shipper_id, rules_dir):
         raise AppError("not_found", f"화주 {shipper_id} 설정이 없습니다.", 404)
     still_unset = _next_unset(shipper_id, data, unset)
-    data = {k: v for k, v in data.items() if k not in still_unset}  # 미설정 키 값(None)은 검증·저장하지 않음
+    data = {
+        k: v for k, v in data.items() if k not in still_unset
+    }  # 미설정 키 값(None)은 검증·저장하지 않음
     data = normalize_input(data)
     data["shipper_id"] = shipper_id
     validate(data, rules_dir)
@@ -349,6 +359,8 @@ def save_shipper_tracked(
             # 저장 직전·직후 규칙(같은 잠금 안). 미설정 항목은 None으로 비교한다(처리용 get_rules는 쓰지 않음)
             before = view_rules(shipper_id, rules_dir)
             after = blank_unset(preview_rules(shipper_id, values, rules_dir), still_unset)
+            before_unset = tuple(sorted(entry.get(UNSET) or []))
+            after_unset = tuple(sorted(still_unset))
             previous_since = entry.get("rules_since")
             entry["values"] = values
             if still_unset:
@@ -356,7 +368,8 @@ def save_shipper_tracked(
             else:
                 entry.pop(UNSET, None)
             entry["saved_at"] = datetime.now().isoformat(timespec="seconds")
-            if versions.rules_of(before) != versions.rules_of(after):
+            # 미설정 목록도 비교(12/09): 미설정 → '기본값 사용'(None)처럼 값이 같아 보여도 고른 것이면 규칙 변경
+            if versions.rules_of(before, before_unset) != versions.rules_of(after, after_unset):
                 # 설정 저장이 성공한 시점부터 새 규칙 적용 → 다음 버전 기록의 valid_from(바로 전 규칙을 저장한 날)
                 # 마이크로초까지: 같은 초에 두 번 바꿔도 기간 id(행 rule_since·당시 규칙 조회 rules_at)가 겹치지 않게(12/04)
                 now = datetime.now().astimezone()
@@ -370,7 +383,9 @@ def save_shipper_tracked(
             "busy", "다른 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.", 503
         ) from None
     local_db.audit("settings_save", shipper_id, ",".join(sorted(values)))
-    return TrackedSave(get_shipper(shipper_id, rules_dir), before, after, previous_since)
+    return TrackedSave(
+        get_shipper(shipper_id, rules_dir), before, after, previous_since, before_unset, after_unset
+    )
 
 
 # ── 신규 화주 등록 (통관고유부호 + 화주 별칭, A4-1 개편 11/26) ──
@@ -414,11 +429,17 @@ def _taken(data: dict, cfg: dict, dev: bool, rules_dir: Path) -> tuple[set, set,
             status == registry.ACTIVE
             and (sid in created or (shippers_dir / f"{sid}.json").exists())
         )
-        if e.get("alias"):  # 삭제·중단된 화주의 가명도 다시 쓰지 않는다(규칙 버전·드라이브 폴더가 섞이지 않게)
+        if e.get(
+            "alias"
+        ):  # 삭제·중단된 화주의 가명도 다시 쓰지 않는다(규칙 버전·드라이브 폴더가 섞이지 않게)
             aliases.add(str(e["alias"]).upper())
         if live:
             codes.add(e["customs_code"])
-            names.add(identity.name_key(e.get("shipper_name") or identity.display_name(e.get("alias", ""))))
+            names.add(
+                identity.name_key(
+                    e.get("shipper_name") or identity.display_name(e.get("alias", ""))
+                )
+            )
         elif status == registry.DELETED:
             deleted.add(e["customs_code"])
     # 기본 화주 가상 부호(seed). 등록부에 같은 id가 있으면 등록부가 우선(실제 부호 전환 대비, 전환 기능은 범위 밖)
@@ -507,7 +528,9 @@ def create_shipper(customs_code: str, shipper_name: str, rules_dir: Path = RULES
     dev = _is_dev(cfg)
     code = identity.normalize_code(customs_code)
     name = identity.normalize_name(shipper_name)
-    _raise_reasons(identity.check_code_format(code, dev, cfg), identity.check_name_format(name, cfg))
+    _raise_reasons(
+        identity.check_code_format(code, dev, cfg), identity.check_name_format(name, cfg)
+    )
 
     shippers_dir = rules_dir / "shippers"
     prefix = cfg.get("id_prefix", "S")
@@ -549,6 +572,9 @@ def create_shipper(customs_code: str, shipper_name: str, rules_dir: Path = RULES
                     # 모든 업무 규칙을 '미설정'으로 시작(12/08). 공통 기본값을 자동으로 적용하지 않는다
                     UNSET: sorted(rule_index(catalog(rules_dir))),
                     "created_at": datetime.now().isoformat(timespec="seconds"),
+                    # 첫 규칙 기간(모두 미설정)의 시작 = 등록 시각(12/09). 없으면 첫 버전이 '시작일 미상
+                    # (버전 기록 전부터 쓰던 규칙)'으로 남는데, 새 화주는 시작 시각을 안다
+                    "rules_since": datetime.now().astimezone().isoformat(timespec="microseconds"),
                 }
                 overrides.save(store)
                 written = True

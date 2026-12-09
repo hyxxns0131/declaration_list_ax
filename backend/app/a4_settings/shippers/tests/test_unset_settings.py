@@ -53,7 +53,9 @@ def test_partial_save_keeps_rest_unset_after_reload(rules):
     again = service.get_shipper(sid, rules)
     assert again["settings"]["inbox"] is True and "inbox" not in again["unset_keys"]
     assert set(again["unset_keys"]) == _rule_keys(rules) - {"inbox"}
-    assert all(again["settings"][k] is None for k in again["unset_keys"])  # 기본값으로 다시 채우지 않음
+    assert all(
+        again["settings"][k] is None for k in again["unset_keys"]
+    )  # 기본값으로 다시 채우지 않음
 
 
 def test_explicit_off_is_different_from_unset(rules):
@@ -95,7 +97,9 @@ def test_processing_blocked_while_unset_and_guides(rules):
     assert "화주설정에서 먼저 정해 주세요" in e.value.message and "받는 서류" in e.value.message
     with pytest.raises(SettingsIncomplete):
         declarations_for(sid, [])  # 처리 함수(신고건 나누기)도 기본값으로 진행하지 않음
-    assert engine.folder_search_basis(sid, rules) is None  # 자료 폴더 기준 미설정 = 설정 필요(검색 안 함)
+    assert (
+        engine.folder_search_basis(sid, rules) is None
+    )  # 자료 폴더 기준 미설정 = 설정 필요(검색 안 함)
 
 
 def test_processing_api_returns_409_with_guide(rules, monkeypatch):
@@ -124,9 +128,10 @@ def test_after_all_chosen_processing_uses_chosen_values(rules):
 
 def test_first_choice_is_rule_change(rules):
     sid = _new(rules)
-    assert engine.current_rules_since(sid) is None
+    created = engine.current_rules_since(sid)
+    assert created is not None  # 첫 규칙 기간(모두 미설정)의 시작 = 등록 시각(12/09)
     service.save_shipper(sid, {"inbox": False}, rules)
-    assert engine.current_rules_since(sid) is not None  # 미설정 → 값 = 규칙이 바뀐 저장
+    assert engine.current_rules_since(sid) > created  # 미설정 → 값 = 규칙이 바뀐 저장(새 기간)
 
 
 def test_existing_shippers_unchanged_and_cannot_be_unset(rules):

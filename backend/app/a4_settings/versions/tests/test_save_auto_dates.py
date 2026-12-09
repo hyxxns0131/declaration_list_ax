@@ -36,7 +36,9 @@ def _client(monkeypatch, rules_dir, seen: list) -> TestClient:
         shippers, "save_shipper_tracked", lambda sid, data: real(sid, data, rules_dir)
     )
 
-    def fake_record(sid, before, after, prev_since, token, valid_to=None):
+    def fake_record(
+        sid, before, after, prev_since, token, valid_to=None, **unset
+    ):  # 미설정 목록(12/09)
         changed = versions.changed_list(versions.rules_of(before), versions.rules_of(after))
         seen.append(
             {"prev_since": prev_since, "valid_to": valid_to, "changed": [c["key"] for c in changed]}

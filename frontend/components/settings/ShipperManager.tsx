@@ -231,7 +231,16 @@ export function ShipperManager({
               : rv.status === "held"
                 ? SETTINGS.ruleVersion.held(rv.message, rv.label)
                 : SETTINGS.ruleVersion.other(rv.message);
-      setMsg([SETTINGS.saved(Boolean(rv && rv.status !== "unchanged")), versionNote].filter(Boolean).join(" "));
+      // 행이 있는데 결과물을 남기지 못했으면(미설정) 성공 문구만 보이지 않게 맨 앞에 알린다(12/09)
+      const missing =
+        rv?.result_missing === "settings_incomplete" || rv?.result_missing === "snapshot_error"
+          ? SETTINGS.ruleVersion.resultMissing
+          : "";
+      setMsg(
+        [missing, SETTINGS.saved(Boolean(rv && rv.status !== "unchanged")), versionNote]
+          .filter(Boolean)
+          .join(" "),
+      );
       await loadList(confirm.shipperId);
     } catch (e) {
       setConfirmError(e); // 입력값은 지우지 않는다(DESIGN 7장). 팝업에서 [다시 시도]
