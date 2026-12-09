@@ -359,6 +359,9 @@ def fill_missing_receipt_no(cands: list[Candidate]) -> None:
         c.status["receipt_no"] = "need_check"
 
 
+_UNIT_TAG_RE = re.compile(r"\[단위[^\]]*\]")
+
+
 def _sample_key(p: SamplePart) -> tuple[str, str, str]:
     return (p.material, p.part, p.color)
 
@@ -379,8 +382,14 @@ def _add_sample(out: list[SamplePart], p: SamplePart) -> None:
     same = next((q for q in out if key[1] and _sample_words(q) == key), None)
     if same is None:
         out.append(p)
-    elif not same.color and p.color:
+        return
+    if not same.color and p.color:
         same.color = p.color
+    # 성적서 숫자 태그('[단위 mg/L | 납 0.5 → 0.0 …]')도 옮긴다 — 예전 검체(실적DB)와 같은 검체로 합쳐질 때
+    # 버려져 재질 구분을 못 정하던 것(12/09 LSY). 새 태그가 있으면 새 것으로 바꾼다
+    tag = _UNIT_TAG_RE.search(p.part or "")
+    if tag:
+        same.part = f"{_UNIT_TAG_RE.sub('', same.part or '').strip()} {tag.group(0)}".strip()
 
 
 def _merge_samples(
