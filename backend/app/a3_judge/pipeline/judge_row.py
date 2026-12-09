@@ -1540,7 +1540,7 @@ def _factory_cases(row: HistoryRow, ctx: JudgeContext, maker: dict) -> list[str]
     out = []
     for c in cands:
         choice = choose_record(
-            _records_with_spec(ctx.records, row.text(C_SPEC), ctx.settings),
+            _records_with_spec(ctx.records, row.text(C_SPEC), ctx),
             material_list(row.text(C_MATERIAL)),
             c["code"],
             c.get("address", ""),
@@ -1559,22 +1559,51 @@ def _factory_cases(row: HistoryRow, ctx: JudgeContext, maker: dict) -> list[str]
     return out
 
 
-def _records_with_spec(records: list, row_spec: str, settings) -> list:
-    """실적 재질 구분 칸이 비었으면 탭 2 실적 표와 같은 계산(a2 records_sheet.sample_spec: 기업 설정 고정 →
-    성적서 깊이 글자 → 공전 시험 단위 → 실적DB 규격 구분)으로 채운 사본(12/09 LSY: 화면엔 구분이 보이는데
-    판단은 빈 칸으로 보고 '실적 쪽 재질 구분 기록 없음'을 띄우던 것). 저장하지 않는다.
+def _record_specs_from_report(r, law: dict | None) -> list[str]:
+    """실적 성적서 검체의 시험 기준 수치(납 8·카드뮴 0.7 µg/cm² 등) → 공전 표로 정한 재질 구분.
+    행 재질 구분과 같은 계산(spec_class/judge_report, '성적서 우선'). 숫자가 없으면 빈 목록."""
+    from app.a3_judge.spec_class.judge_report import OK, SampleTest, judge_report, parse_tag
+
+    tests = []
+    for sp in r.sample_parts:
+        unit, limits, results = parse_tag(sp.part)
+        if unit or limits:
+            tests.append(
+                SampleTest(
+                    material=sp.material,
+                    part=_UNIT_TAG.sub("", sp.part or "").strip(),
+                    unit=unit,
+                    limits=limits,
+                    results=results,
+                    record_no=r.record_no,
+                )
+            )
+    if not tests:
+        return []
+    return list(
+        dict.fromkeys(x.value for x in judge_report(tests, law) if x.outcome == OK and x.value)
+    )
+
+
+def _records_with_spec(records: list, row_spec: str, ctx: JudgeContext | None = None) -> list:
+    """실적 재질 구분 칸이 비었으면 채운 사본으로 비교한다(저장하지 않음, 12/09 LSY).
+    순서는 '성적서 우선': ① 성적서 시험 기준 수치 → 공전 표(행 재질 구분과 같은 계산)
+    ② 탭 2 실적 표와 같은 계산(a2 records_sheet.sample_spec: 기업 설정 고정 → 성적서 깊이 글자 → 공전 시험 단위
+    → 실적DB 규격 구분). ①이 있으면 ②는 쓰지 않는다(12/09: ②의 실적DB '이상'이 성적서 숫자 '미만'을 이기던 것).
     검체마다 구분이 다르면 이 행 구분과 같은 것이 있을 때 그것, 없으면 ' / '로 이어 붙인다(다름으로 비교됨)."""
     if not row_spec:
         return records
     from app.a2_registry.records_sheet.service import sample_spec
     from app.a3_judge.spec_class.parse import same_spec
 
+    settings = ctx.settings if ctx else None
+    law = _law_or_rule_table(ctx) if ctx else None
     out = []
     for r in records:
         if r.spec_class or not r.sample_parts:
             out.append(r)
             continue
-        specs = list(
+        specs = _record_specs_from_report(r, law) or list(
             dict.fromkeys(x for sp in r.sample_parts if (x := sample_spec(r, sp, settings)))
         )
         hit = next((x for x in specs if same_spec(x, row_spec)), "")
@@ -1623,7 +1652,7 @@ def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address
         row.set_note(TAG_RECORD, expiry_warning(rec, ctx.today, ctx.warn_days) or None)
         return detail
     choice = choose_record(
-        _records_with_spec(ctx.records, row.text(C_SPEC), ctx.settings),
+        _records_with_spec(ctx.records, row.text(C_SPEC), ctx),
         mats,
         code,
         address,
