@@ -75,8 +75,16 @@ def typo_of(text: str, names: set[str] | frozenset[str]) -> str:
     if not ranked or ranked[0][0] < TYPO_MIN:
         return ""
     if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < TYPO_GAP:
-        return ""
+        # 비슷한 이름이 둘 이상이면: 글자만 빠진 오타('가열조용' ← '가열조리용')로 설명되는 것이 하나뿐일 때만(12/09 LSY)
+        near = [k for r, k in ranked if r >= TYPO_MIN and _dropped_only(t, k)]
+        return sq[near[0]] if len(near) == 1 else ""
     return sq[ranked[0][1]]
+
+
+def _dropped_only(typo: str, name: str) -> bool:
+    """typo가 name에서 글자 몇 개만 빠진 것인지(순서 유지)."""
+    it = iter(name)
+    return len(typo) < len(name) and all(ch in it for ch in typo)
 
 
 def compare(
