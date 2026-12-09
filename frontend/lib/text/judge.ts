@@ -256,6 +256,9 @@ export const JUDGE = {
     pickedGroup: (group: string, n: number) => `${group} · 고른 행 ${n}개`,
     manyDecls: (n: number) => `신고건 ${n}개를 함께 봅니다. 신고는 신고건마다 따로 합니다.`,
     oneExcel: "한 엑셀로 내려받기 (신고건 사이 빈 줄)",
+    eachExcel: (n: number) => `신고용 엑셀 ${n}개 한 번에 받기`,
+    eachExcelFail: (name: string, reason: string) => `${name} 엑셀 못 받음: ${reason}`,
+    bookDone: (title: string, tab: string) => `드라이브 품목사항 시트 반영: ${title} › ${tab} 탭`,
   },
   itemSheetPage: {
     moved: "품목사항은 '4. 재질·실적 판단 › 품목사항 내려받기'로 옮겼습니다. 이동 중…",

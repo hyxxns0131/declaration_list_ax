@@ -35,6 +35,20 @@ export interface GoogleSheetOut {
   rows?: number;
 }
 
+/** 여러 신고건 → 구글 시트 파일 1개 + 신고건마다 탭(12/09 LSY) */
+export type GoogleBookOut = {
+  ok: boolean;
+  reason?: string;
+  title?: string;
+  url?: string;
+  tabs: { declaration_id: string; ok: boolean; title?: string; url?: string; reason?: string }[];
+};
+export const createItemGoogleBook = (shipperId: string, groups: { declaration_id: string; row_ids: string[] }[]) =>
+  api<GoogleBookOut>("/judge/item-sheet/google-book", {
+    method: "POST",
+    body: JSON.stringify({ shipper_id: shipperId, groups }),
+  });
+
 /** 신고건 1건 → 화주 결과물 폴더(DRIVE_WRITE_FOLDER_ID/{화주}/결과물)에 구글 시트 새로 만들기. 로그인·폴더 없으면 ok=false + reason */
 export const createItemGoogleSheet = (
   shipperId: string,

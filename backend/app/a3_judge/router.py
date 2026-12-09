@@ -62,6 +62,22 @@ def _token(request: Request) -> str | None:
     return sess.get("remote_token")
 
 
+class BookIn(BaseModel):
+    shipper_id: str
+    groups: list[dict]  # [{declaration_id, row_ids}]
+
+
+@router.post("/item-sheet/google-book")
+def item_sheet_google_book(request: Request, body: BookIn) -> dict:
+    """여러 신고건 → 구글 시트 파일 1개 + 신고건마다 탭(12/09 LSY). 실패해도 이유만."""
+    from app.a3_judge.item_sheet.google_book import create_item_book
+
+    try:
+        return create_item_book(body.shipper_id, body.groups, _token(request))
+    except AppError as e:
+        return {"ok": False, "reason": e.message, "tabs": []}
+
+
 @router.post("/item-sheet/google")
 def item_sheet_google(
     request: Request, shipper_id: str, declaration_id: str, row_ids: str = ""

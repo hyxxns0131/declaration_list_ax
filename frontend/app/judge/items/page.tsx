@@ -10,7 +10,7 @@ import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import { ACTION_BORDER, ItemSheetPanel } from "@/components/judge/ItemSheetPanel";
 import { SavedItemSheets } from "@/components/judge/SavedItemSheets";
 import { scheduleHistorySync } from "@/components/judge/historySync";
-import { createItemGoogleSheet, downloadItemReview, getDeclarations, saveItemSheet } from "@/lib/api/judge";
+import { createItemGoogleBook, createItemGoogleSheet, createItemSheet, downloadItemReview, downloadItemSheet, getDeclarations, saveItemSheet } from "@/lib/api/judge";
 import { PageHeader } from "@/components/ui/Card";
 import { colors, font, space } from "@/components/ui/tokens";
 import { useShipper } from "@/lib/hooks/useShipper";
@@ -59,12 +59,33 @@ export default function JudgeItemsPage() {
   useEffect(() => {
     if (!shipperId || !groups) return;
     let alive = true;
-    for (const g of groups) {
-      if (!g.decl) continue;
+    const real = groups.filter((g) => g.decl);
+    for (const g of real) {
       saveItemSheet(shipperId, g.decl, g.ids)
         .then(() => alive && setSavedKey((k) => k + 1))
         .catch(() => undefined);
       setSheets((s) => ({ ...s, [g.decl]: { text: JUDGE.itemSheetPage.sheetMaking } }));
+    }
+    // 여러 신고건: 구글 시트 파일 1개 + 신고건마다 탭(12/09 LSY B안)
+    if (real.length > 1) {
+      createItemGoogleBook(shipperId, real.map((g) => ({ declaration_id: g.decl, row_ids: g.ids })))
+        .then((r) => {
+          if (!alive) return;
+          const notes: Record<string, SheetNote> = {};
+          for (const g of real) {
+            const t = r.tabs.find((x) => x.declaration_id === g.decl);
+            notes[g.decl] = t?.ok
+              ? { text: I.bookDone(r.title ?? "", t.title ?? ""), url: t.url }
+              : { text: JUDGE.itemSheetPage.googleFail(t?.reason ?? r.reason ?? "") };
+          }
+          setSheets((s) => ({ ...s, ...notes }));
+        })
+        .catch(() => alive && setSheets((s) => ({ ...s, ...Object.fromEntries(real.map((g) => [g.decl, { text: JUDGE.itemSheetPage.googleFail("") }])) })));
+      return () => {
+        alive = false;
+      };
+    }
+    for (const g of real) {
       createItemGoogleSheet(shipperId, g.decl, g.ids)
         .then((r) => {
           if (!alive) return;
@@ -83,6 +104,23 @@ export default function JudgeItemsPage() {
     if (shipperId) scheduleHistorySync(shipperId);
   }, [shipperId]);
   const allIds = (groups ?? []).flatMap((g) => g.ids);
+  // 신고용 엑셀을 신고건마다 하나씩 차례로 받기(12/09 LSY). 브라우저가 '여러 파일 받기 허용'을 물을 수 있음
+  const [eachMsg, setEachMsg] = useState<string[]>([]);
+  const eachExcel = async () => {
+    if (!groups) return;
+    setExcelBusy(true);
+    const fails: string[] = [];
+    for (const g of groups) {
+      try {
+        const out = await createItemSheet(g.ids);
+        await downloadItemSheet(out.file_id, out.filename);
+      } catch (e) {
+        fails.push(I.eachExcelFail(names[g.decl] ?? g.decl, e instanceof Error ? e.message : ""));
+      }
+    }
+    setEachMsg(fails);
+    setExcelBusy(false);
+  };
   const oneExcel = async () => {
     if (!shipperId || !groups) return;
     setExcelBusy(true);
@@ -106,9 +144,17 @@ export default function JudgeItemsPage() {
           {groups.length > 1 && (
             <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
               <span style={{ fontSize: font.sm, color: colors.muted }}>{I.manyDecls(groups.length)}</span>
+              <Button small disabled={excelBusy || !shipperId} onClick={eachExcel}>
+                {I.eachExcel(groups.length)}
+              </Button>
               <Button small disabled={excelBusy || !shipperId} onClick={oneExcel}>
                 {I.oneExcel}
               </Button>
+              {eachMsg.map((m) => (
+                <span key={m} style={{ fontSize: font.sm, color: colors.mismatch }}>
+                  {m}
+                </span>
+              ))}
             </div>
           )}
           {groups.map((g) => {
