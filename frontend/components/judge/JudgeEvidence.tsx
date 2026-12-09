@@ -83,9 +83,13 @@ function colorOptions(row: HistoryRow): Option[] {
     if (!e.note.startsWith(COLOR_CAND)) continue;
     const rest = e.note.slice(COLOR_CAND.length);
     const m = rest.match(/^(.*?)\s\((검체 .*)\)$/);
-    const value = (m ? m[1] : rest).trim();
-    if (value && !out.some((o) => o.value === value))
-      out.push({ value, label: value, note: [m?.[2], e.ref && `실적 ${e.ref}`].filter(Boolean).join(" · ") });
+    // 한 검체 색 칸에 여러 색('A/B/C, A/B, A')이면 보기에서만 색마다 나누고, 같은 색은 한 줄로 합친다(12/09 LSY)
+    const note = [m?.[2], e.ref && `실적 ${e.ref}`].filter(Boolean).join(" · ");
+    for (const value of (m ? m[1] : rest).split(/[/,]/).map((v) => v.trim()).filter(Boolean)) {
+      const hit = out.find((o) => o.value.toUpperCase() === value.toUpperCase());
+      if (!hit) out.push({ value, label: value, note });
+      else if (m?.[2] && !hit.note?.includes(m[2])) hit.note = `${hit.note} / ${m[2]}`;
+    }
   }
   return out;
 }
