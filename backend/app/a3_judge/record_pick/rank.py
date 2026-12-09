@@ -154,8 +154,8 @@ def choose_record(
         skipped = [r.record_no for r, _ in skipped_pairs]
         if skipped:
             notes.append(f"재질 구분이 달라 건너뛴 실적: {', '.join(skipped)}")
-        if no_spec:
-            notes.append("실적 쪽 재질 구분 기록 없음 → 같은 구분인지 확인 필요")
+        # 실적 쪽 구분 기록 없음 문구는 고른 실적 기준으로 아래에서 붙인다(12/09: 다른 후보가 비어도 뜨던 것)
+        del no_spec
         if pool and not kept:
             out.precise_needed, out.need_check = True, True
             out.note = no_record.spec_mismatch(notes)
@@ -204,6 +204,8 @@ def choose_record(
             _mark(out)
             return out
 
+    if same_spec and spec and not best.spec_class:
+        notes.append("실적 쪽 재질 구분 기록 없음 → 같은 구분인지 확인 필요")
     out.record_no = best.record_no
     out.value = format_record_cell(best.record_no, best.approved_on)
     _mark(out)
