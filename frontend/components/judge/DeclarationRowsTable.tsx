@@ -135,7 +135,8 @@ export function DeclarationRowsTable({
                   boxShadow: activeId === row.row_id ? `inset 6px 0 0 ${colors.primary}, inset 0 0 0 2px ${colors.primary}` : undefined,
                 }}
               >
-                <td style={{ ...td, whiteSpace: "nowrap" }}>
+                {/* 마우스 올림 범위 = 칸 전체(12/09 LSY: ⚠ 글자만으로는 너무 작아 잘 안 잡힘) */}
+                <td title={why || hasYellow(row, COLS, req) ? tip : undefined} style={{ ...td, whiteSpace: "nowrap", cursor: why || hasYellow(row, COLS, req) ? "help" : undefined }}>
                   {why ? (
                     <span title={tip} aria-label={tip} style={{ color: colors.mismatch, fontWeight: 700, marginLeft: 4 }}>
                       ⚠
