@@ -18,7 +18,6 @@ export interface Tab {
   key: "alerts" | "judge" | "none";
   href: string;
   label: string;
-  owner: string;
   side: SideItem[];
 }
 
@@ -33,7 +32,6 @@ export const TABS: readonly Tab[] = [
     key: "alerts",
     href: "/",
     label: T.tabs.alerts,
-    owner: "KHS",
     // 실적 관리(HS 요청 12/07): 실적을 엑셀처럼 보고 고침 + 복사·엑셀·구글 시트
     side: [
       { href: "/", label: T.side.alerts.home, icon: "⏰" },
@@ -45,7 +43,6 @@ export const TABS: readonly Tab[] = [
     key: "judge",
     href: "/judge/",
     label: T.tabs.judge,
-    owner: "KHS · LSY",
     side: [
       { href: "/judge/", label: T.side.judge.all, icon: "▦" },
       { href: "/judge/item-sheet/", label: T.side.itemSheet.all, icon: "▤" },
@@ -56,7 +53,7 @@ export const TABS: readonly Tab[] = [
 ];
 
 /** 탭에 없는 화면(연결 설정·규칙 설정·규칙 버전): 위 탭은 아무것도 강조하지 않는다 */
-const NO_TAB: Tab = { key: "none", href: "", label: "", owner: "KHS", side: [] };
+const NO_TAB: Tab = { key: "none", href: "", label: "", side: [] };
 
 const norm = (p: string) => (p.endsWith("/") ? p : `${p}/`);
 

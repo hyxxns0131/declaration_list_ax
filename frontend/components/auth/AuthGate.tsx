@@ -203,6 +203,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           }}
         >
           <aside
+            className="shell-sidebar"
             style={{
               width: open ? SIDE_W : RAIL_W,
               flexShrink: 0,
@@ -233,7 +234,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
                 style={{
                   display: "block",
                   textAlign: open ? "left" : "center",
-                  color: colors.heading,
+                  color: colors.sidebarActiveText,
                   fontWeight: 800,
                   fontSize: font.md,
                   padding: open ? `0 ${space.sm}px` : 0,
@@ -265,7 +266,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
                         justifyContent: open ? "flex-start" : "center",
                         whiteSpace: "nowrap",
                         padding: `${space.sm + 2}px ${space.sm + 4}px`,
-                        borderRadius: 999,
+                        borderRadius: 10,
                         textDecoration: "none",
                         color: on ? colors.sidebarActiveText : colors.sidebarText,
                         background: on ? colors.sidebarActive : "transparent",
@@ -297,7 +298,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
                 >
                   ⟲{open && ` ${T.sidebar.versions}`}
                 </Link>
-                {open && <SideLabel>{`담당 ${tab.owner}`}</SideLabel>}
               </div>
             </div>
           </aside>
@@ -318,28 +318,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
           </main>
         </div>
       </div>
-    </div>
-  );
-}
-
-/** 사이드바 아래 작은 대문자·자간 머리글 + 가는 선. */
-function SideLabel({ children }: { children: string }) {
-  return (
-    <div
-      style={{
-        fontSize: 11,
-        fontWeight: 700,
-        letterSpacing: "0.14em",
-        textTransform: "uppercase",
-        color: colors.sidebarText,
-        padding: `0 ${space.sm}px`,
-        display: "flex",
-        alignItems: "center",
-        gap: space.sm,
-      }}
-    >
-      {children}
-      <span style={{ flex: 1, height: 1, background: colors.line }} />
     </div>
   );
 }
