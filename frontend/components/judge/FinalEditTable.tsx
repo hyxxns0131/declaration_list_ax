@@ -56,7 +56,8 @@ const stickyCol = (c: number, bg: string) =>
 // 신고건 칸 고정 너비 + 그 옆 구분 칸(따로 한 칸, 12/04 LSY): 둘 다 왼쪽 고정, 구분 오른쪽에 진한 선으로 B/L과 나눔
 // 머리글 오른쪽 끝을 끌어 바꿀 수 있음(표의 CSS 변수 --gw·--dw, 12/08 LSY). 구분 칸 기본은 좁게(170 → 110)
 // 고른 범위 칠(엑셀 선택 색처럼 연한 파랑)
-const SEL_BG = "#d3e3fb";
+const SEL_BG = "#e6effc"; // 고른 범위 채움(연하게, 12/09)
+const SEL_EDGE = "#1a73e8"; // 고른 범위 바깥 선
 const GROUP_KEY = "__group";
 const DIFF_KEY = "__diff";
 const GROUP_W = "var(--gw, 150px)";
@@ -111,6 +112,8 @@ type RowProps = {
   columns: string[];
   selFrom: number; // 이 줄에서 고른 칸 범위(없으면 -1)
   selTo: number;
+  selTop: boolean; // 고른 범위의 맨 위·맨 아래 줄(바깥 테두리, 12/09)
+  selBottom: boolean;
   curC: number; // 이 줄의 지금 칸(없으면 -1) — Tab으로 들어올 칸
   firstRow: boolean;
   editC: number;
@@ -134,7 +137,7 @@ function diffTdOf(line: Line, lock: boolean) {
   );
 }
 
-const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, picked, pickable, onPick, req }: RowProps) {
+const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, selTop, selBottom, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, picked, pickable, onPick, req }: RowProps) {
   const lock = locked(line.row);
   // 확인할 칸 이름 — 가로로 넘기기 전에도 보이게 맨 앞(신고건 칸)에 ⚠ 표시(피드백 11월 '첫 열에 느낌표', 12/03)
   // 12/08 LSY: ⚠는 빨강(꼭 필요한 칸이 비었거나 서류끼리 다름) 칸만
@@ -210,12 +213,16 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                   : columns[c - 1] === MATERIAL_COL
                     ? line.matColor // 원본 시트처럼 같은 재질 = 같은 색(12/01)
                     : undefined,
-              boxShadow: curC === c
-                ? `inset 0 0 0 2px ${colors.primary}`
-                : manual
-                    ? `inset 3px 0 0 ${colors.edited}`
-                    : "none",
-            }}
+              // 고른 범위: 연한 파랑 + 바깥에만 진한 파란 선, 지금 칸은 굵은 테두리(구글 시트처럼, 12/09 LSY)
+              boxShadow: [
+                curC === c ? `inset 0 0 0 2px ${colors.primary}` : "",
+                sel && selTop ? `inset 0 1px 0 ${SEL_EDGE}` : "",
+                sel && selBottom ? `inset 0 -1px 0 ${SEL_EDGE}` : "",
+                sel && c === selFrom ? `inset 1px 0 0 ${SEL_EDGE}` : "",
+                sel && c === selTo ? `inset -1px 0 0 ${SEL_EDGE}` : "",
+                curC !== c && manual ? `inset 3px 0 0 ${colors.edited}` : "",
+              ].filter(Boolean).join(", ") || "none",
+              }}
           >
             {editC === c ? (
               <input
@@ -393,11 +400,20 @@ export function FinalEditTable({
     for (const ls of byDecl.values()) {
       const vals = ls.map((l) => l.diff ?? "").filter(Boolean);
       if (vals.length < 2 || new Set(vals).size < 2) continue;
-      let n = 0;
-      while (vals.every((v) => n < v.length && v[n] === vals[0][n])) n += 1;
-      const cut = vals[0].slice(0, n).search(/[\s(,/-][^\s(,/-]*$/); // 단어 경계까지만 자름
-      const k = cut > 0 ? cut + 1 : 0;
-      if (k >= 4) ls.forEach((l) => (l.diffShort = l.diff ? `…${l.diff.slice(k)}` : l.diff));
+      // 행마다: 다른 행과 가장 길게 같은 앞부분을 뺀다(12/09 LSY: SET 행 하나만 달라도 전부 'STONEWARE (…'로 보이던 것)
+      const common = (x: string, y: string) => {
+        let n = 0;
+        while (n < x.length && n < y.length && x[n] === y[n]) n += 1;
+        return n;
+      };
+      ls.forEach((l) => {
+        const v = l.diff ?? "";
+        if (!v) return;
+        const n = Math.max(0, ...vals.filter((o) => o !== v).map((o) => common(v, o)));
+        const cut = v.slice(0, n).search(/[\s(,/-][^\s(,/-]*$/); // 단어 경계까지만 자름
+        const k = cut > 0 ? cut + 1 : 0;
+        if (k >= 4) l.diffShort = `…${v.slice(k)}`;
+      });
     }
     return out;
   }, [data, decls, diffCol]);
@@ -456,14 +472,20 @@ export function FinalEditTable({
   useEffect(() => {
     const up = () => {
       dragRef.current = false;
+      headDragRef.current = false;
     };
     window.addEventListener("mouseup", up);
     return () => window.removeEventListener("mouseup", up);
   }, []);
   // 머리글 누르면 그 열 전체 선택 + 복사 때 머리글도 같이(엑셀처럼, 12/08 LSY). Shift+누르기 = 열 범위 넓히기
   const [withHead, setWithHead] = useState(false);
+  const headDragRef = useRef(false);
+  const dragCol = (c: number) => {
+    if (headDragRef.current && nRows) setCur({ r: nRows - 1, c });
+  };
   const pickCol = (c: number, shift: boolean) => {
     if (!nRows) return;
+    headDragRef.current = true; // 머리글 끌어 여러 열 고르기(12/09)
     if (!shift || !withHead) setAnchor({ r: 0, c });
     setCur({ r: nRows - 1, c });
     setWithHead(true);
@@ -905,7 +927,7 @@ export function FinalEditTable({
                 {diffCol && <span style={{ color: colors.muted, fontWeight: 400 }}> {diffCol.split(" (")[0].split("(")[0]}</span>}
                 {resizer(DIFF_KEY)}
               </th>
-              <th onMouseDown={(e) => pickCol(0, e.shiftKey)} style={{ ...th, cursor: "pointer", ...stickyCol(0, th.background), borderRight: `1px solid ${HEAD_LINE}`, width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W, zIndex: 5 /* 옆으로 넘길 때 다른 머리글이 위로 지나가지 않게(12/04) */ }}>
+              <th onMouseDown={(e) => pickCol(0, e.shiftKey)} onMouseEnter={() => dragCol(0)} style={{ ...th, cursor: "pointer", ...stickyCol(0, th.background), borderRight: `1px solid ${HEAD_LINE}`, width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W, zIndex: 5 /* 옆으로 넘길 때 다른 머리글이 위로 지나가지 않게(12/04) */ }}>
                 {F.groupCol}
                 {resizer(GROUP_KEY)}
               </th>
@@ -915,6 +937,7 @@ export function FinalEditTable({
                   onMouseDown={(e) => {
                     if ((e.target as HTMLElement).getAttribute("role") !== "separator") pickCol(j + 1, e.shiftKey);
                   }}
+                  onMouseEnter={() => dragCol(j + 1)}
                   style={{
                     ...th,
                     cursor: "pointer",
@@ -953,6 +976,8 @@ export function FinalEditTable({
                   req={req}
                   selFrom={inSel && range ? range.c1 : -1}
                   selTo={inSel && range ? range.c2 : -2}
+                  selTop={!!range && r === range.r1}
+                  selBottom={!!range && r === range.r2}
                   curC={cur?.r === r ? cur.c : -1}
                   firstRow={r === 0 && !cur}
                   editC={editing?.r === r ? editing.c : -1}
