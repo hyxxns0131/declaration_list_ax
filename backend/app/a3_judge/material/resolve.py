@@ -133,15 +133,33 @@ def to_code_names(text: str, aliases: dict[str, str], known) -> str:
     if not names:
         return text
     lower = {k.lower(): v for k, v in aliases.items()}
+    raws = [lower.get(r.lower(), r) for r in split_materials(text)]
     out: list[str] = []
-    for raw in split_materials(text):
-        name = lower.get(raw.lower(), raw)
+    used: set[str] = set()
+    # 1) 바탕 이름('금속제')은 코드명이 아님 → 같이 적힌 재질 X로 '금속제(X…)' 코드명이 하나로 정해지면 합친다
+    #    (12/09 확인: '금속제'는 코드명 없음, '불소수지'는 따로도 코드명 → 둘이 같이 있을 때만 '금속제(불소수지도장)')
+    for base in raws:
+        if base in names:
+            continue
+        for x in raws:
+            if x == base or x in used:
+                continue
+            hits = [
+                n
+                for n in names
+                if split_code_name(n)[0] == base and split_code_name(n)[1].startswith(x)
+            ]
+            if len(hits) == 1:
+                out.append(hits[0])
+                used |= {base, x}
+                break
+    for name in raws:
+        if name in used:
+            continue
         if name not in names:
             hits = [n for n in names if compare(name, n, aliases, set(names)) == "same"]
-            if len(hits) == 1:  # 하나로 정해질 때만 바꾼다(여럿이면 그대로 두고 담당자가 봄)
+            if len(hits) == 1:  # 하나로 정해질 때만 바꾼다(여럿이면 그대로 두고 '코드명 확인 필요')
                 name = hits[0]
         if name not in out:
             out.append(name)
-    bases = {split_code_name(n)[0] for n in out if split_code_name(n)[1]}
-    out = [n for n in out if split_code_name(n)[1] or n not in bases]
     return ", ".join(sorted(out))
