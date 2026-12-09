@@ -200,6 +200,14 @@ def archive(shipper_id: str) -> dict:
     return service.archive_ready(shipper_id)
 
 
+@router.get("/edit-checks")
+def edit_checks(shipper_id: str) -> dict[str, dict[str, dict[str, str]]]:
+    """담당자가 고친 칸 검사(HS 요청 12/09): {row_id: {칸: {level: error|note|ok, reason}}}. 값은 안 바꿈."""
+    from app.a1_history.rows.edit_check import check_shipper
+
+    return check_shipper(shipper_id)
+
+
 @router.get("/{row_id}")
 def get_row(row_id: str) -> HistoryRow:
     row = work_db.get_row(row_id)
