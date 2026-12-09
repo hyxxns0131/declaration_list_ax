@@ -998,7 +998,7 @@ export function FinalEditTable({
         </table>
       </div>
       <div style={{ fontSize: font.sm, color: colors.muted, display: "flex", gap: space.sm, alignItems: "center" }}>
-        <InfoTip lines={JUDGE.info.history} />
+        <InfoTip lines={JUDGE.info.history} up />
         {copied ? JUDGE.page.gridCopied : pasteNote}
       </div>
     </div>

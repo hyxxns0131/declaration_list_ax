@@ -7,6 +7,8 @@ export interface FactoryCandidate {
   address: string;
   status?: string;
   score?: number;
+  past?: boolean; // 같은 모델 이전 신고 코드(12/09)
+  doc_best?: boolean; // 서류 주소로 뚜렷한 1위(12/09)
 }
 
 export interface RecordCandidate {
@@ -59,6 +61,7 @@ export interface ItemSheetPreview {
   record_nos: string[];
   bl_nos?: string[]; // 품목사항 공통정보 B/L번호(12/03)
   missing_record_rows: string[];
+  record_map?: { record_no: string; items: string[] }[]; // 실적 2개 이상일 때 실적별 품목(12/09)
 }
 
 export interface ItemSheetOut {

@@ -49,3 +49,65 @@ def test_title_photo_beats_text_heavy_photo():
     assert from_title(["광고 문구", "식품표시광고법에 의한 한글표시사항", "재질: 도자기"])[
         0
     ].startswith("식품표시")
+
+
+def test_garbled_text_tries_upside_down(monkeypatch):
+    """12/09 B사: 뒤집힌 라벨은 줄은 많아도 한자·기호 범벅 → 180°로 돌린 쪽을 쓴다."""
+    angles: list[int] = []
+    real_prepare = ocr.prepare
+
+    def prep(image: bytes, rotate: int = 0) -> bytes:
+        angles.append(rotate)
+        return real_prepare(image, rotate)
+
+    def fake(png: bytes):
+        if angles[-1] == 180:
+            return [
+                {"text": t}
+                for t in [
+                    "한글표시사항",
+                    "재질: 도자기제",
+                    "원산지: 중국",
+                    "제품명: 그릇",
+                    "용량: 300ml",
+                ]
+            ]
+        return [
+            {"text": t}
+            for t in ["卜•x匾七 극玉 :츊正", "소부&爹별넣류%|*L뿌豈류", "(을石”맆|븦罷"] * 3
+        ]
+
+    monkeypatch.setattr(ocr, "prepare", prep)
+    monkeypatch.setattr(ocr, "ocr_engine", fake)
+    lines = ocr.read_lines(_png(1600, 1200)) or []
+    assert lines[1] == "재질: 도자기제" and angles == [0, 90, 270, 180]
+
+
+def test_tiles_cover_corners():
+    """12/09: 큰 사진 귀퉁이의 작은 라벨 → 가운데 + 네 귀퉁이 조각(겹침)."""
+    parts = [Image.open(BytesIO(p)) for p in ocr.tiles(_png(1000, 800))]
+    assert len(parts) == 5
+    assert all(p.size == (625, 500) for p in parts)  # 절반 + 겹침 25%
+
+
+def test_stops_after_good_label_and_skips_tiles(monkeypatch):
+    """12/09 속도: 통째로 읽은 사진에서 충분한 라벨이 나오면 남은 사진·조각은 읽지 않는다."""
+    from types import SimpleNamespace
+
+    from app.a3_judge.label_read import service
+
+    calls: list[bytes] = []
+    good = ["식품표시광고법에 의한 한글표시사항", "품명: 주방용품", "재질: 도자기제"]
+
+    def fake_read(img: bytes, rotate: bool = True):
+        calls.append(img)
+        return good if img == b"label" else ["상자 무늬"]
+
+    monkeypatch.setattr(service, "read_lines", fake_read)
+    monkeypatch.setattr(
+        service,
+        "extract_media",
+        lambda name, data: SimpleNamespace(texts=[], images=[b"box", b"label", b"more"]),
+    )
+    lines, _, _ = service.read_label_lines([("x.xlsx", b"")])
+    assert lines == good and calls == [b"box", b"label"]

@@ -113,7 +113,40 @@ def search_order(shipper_id: str) -> tuple[str, str]:
     return ("record", "model") if basis == "record" else ("model", "record")
 
 
-def find_model_docs(shipper_id: str, model: str, record_no: str = "", name_en: str = "") -> dict:
+CACHE_SECONDS = (
+    600  # 한 번 찾은 자료 목록은 10분 동안 다시 드라이브에 묻지 않음(화면 품질용 값, 12/09 LSY)
+)
+_DOCS_CACHE: dict[tuple[str, str, str, str], tuple[float, dict]] = {}
+
+
+def find_model_docs(
+    shipper_id: str, model: str, record_no: str = "", name_en: str = "", fresh: bool = False
+) -> dict:
+    """_find_model_docs 결과를 잠깐 기억한다(행을 열 때마다 '모델 자료를 찾는 중…'이 길던 것, 12/09 LSY).
+    찾은 것(ok)만 기억 — 못 찾은 결과는 폴더를 새로 올렸을 수 있어 매번 다시 본다. fresh=True면 새로 찾음.
+    담당자가 고른 파일(chosen)은 매번 기억 파일에서 다시 붙인다."""
+    import copy
+    import time
+
+    key = (shipper_id, model, record_no, name_en)
+    hit = _DOCS_CACHE.get(key)
+    if hit and not fresh and time.monotonic() - hit[0] < CACHE_SECONDS:
+        out = copy.deepcopy(hit[1])
+        if out.get("basis") == "record":
+            from app.a3_judge.model_docs import photo_memory
+
+            picked = photo_memory.recall(shipper_id, model)
+            for f in out["files"]:
+                f["chosen"] = f["id"] in picked
+            out["files"].sort(key=lambda f: (not f["chosen"], -f["score"]))
+        return out
+    out = _find_model_docs(shipper_id, model, record_no, name_en)
+    if out.get("ok"):
+        _DOCS_CACHE[key] = (time.monotonic(), copy.deepcopy(out))
+    return out
+
+
+def _find_model_docs(shipper_id: str, model: str, record_no: str = "", name_en: str = "") -> dict:
     """{ok, reason, path, basis, files:[{id,name,kind,score,chosen}]}. 연결·폴더가 없으면 ok=False + 이유(판단은 계속).
     basis: 실제로 찾은 폴더 기준 'model'(모델명 폴더) | 'record'(실적번호 폴더). 순서는 search_order(화주 설정)."""
     out: dict = {"ok": False, "reason": "", "path": "", "basis": "model", "files": []}
@@ -193,9 +226,12 @@ def find_model_docs(shipper_id: str, model: str, record_no: str = "", name_en: s
     try:
         hit, base, basis_found, why = None, "", "model", ""
         saved = photo_memory.recall_folder(shipper_id, mem_key)
+        listed: list[dict] | None = (
+            None  # 기억한 폴더를 열어 본 목록 = 파일 목록(같은 호출을 두 번 하지 않음, 12/09)
+        )
         if saved:
             try:
-                drive.list_children(saved["id"], h)
+                listed = drive.list_children(saved["id"], h)
                 hit, base, basis_found = (
                     {"id": saved["id"], "name": saved["name"]},
                     saved["base"],
@@ -224,7 +260,11 @@ def find_model_docs(shipper_id: str, model: str, record_no: str = "", name_en: s
             )
             return out
         names = all_names()
-        raw = drive.list_children(hit["id"], h)
+        raw = (
+            listed
+            if listed is not None and saved and hit["id"] == saved["id"]
+            else drive.list_children(hit["id"], h)
+        )
         files = [
             # 파일 이름에도 화주명이 들어갈 수 있어 가린다(목록이 없으면 이름 그대로 — 가명 폴더만 있는 경우)
             {

@@ -11,6 +11,7 @@ from datetime import date
 from app.a3_judge.grouping.keys import row_key
 from app.a3_judge.item_sheet.build import HEADERS, build_item_sheet
 from app.a3_judge.item_sheet.period_rules import PeriodRules
+from app.a3_judge.item_sheet.record_map import record_map
 from app.a3_judge.item_sheet.validate import check_one_declaration
 from app.a3_judge.item_sheet.writer import write_xlsx
 from app.a4_settings.engine.service import get_rules
@@ -59,6 +60,7 @@ def preview(row_ids: list[str], user_token: str | None = None) -> dict:
         "bl_count": len(bls),
         "bl_nos": bls,  # 품목사항 공통정보 B/L번호(필수기재, UNIPASS 매뉴얼 2020.8 Ⅰ-2) — 공통사항 칩(12/03)
         "record_nos": records,
+        "record_map": record_map(rows),  # 실적 2개 이상일 때 실적별 품목(12/09)
         "missing_record_rows": [
             f"{r.text(C_BL)} {r.model}".strip() for r in rows if not r.text(C_RECORD)
         ],
