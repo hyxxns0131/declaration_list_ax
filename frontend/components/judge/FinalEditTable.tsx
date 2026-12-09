@@ -27,6 +27,7 @@ import type { EditChecks, EditLevel } from "@/lib/api/history";
 import { getDeclarations } from "@/lib/api/judge";
 import type { HistorySheetOut } from "@/lib/api/judge";
 import { fmtCell, shown } from "@/lib/format";
+import { useDragAutoScroll } from "@/components/judge/autoScroll";
 import { keepInView } from "@/components/judge/keepInView";
 import { COL_LINE, GROUP_LINE, HEAD_LINE, ROW_LINE } from "@/components/judge/rowLine";
 import { YELLOW_BG, YELLOW_INK, YELLOW_MARK, cellLevel, useRequiredColumns } from "@/components/judge/cellLevel";
@@ -526,6 +527,15 @@ export function FinalEditTable({
   // 머리글 누르면 그 열 전체 선택 + 복사 때 머리글도 같이(엑셀처럼, 12/08 LSY). Shift+누르기 = 열 범위 넓히기
   const [withHead, setWithHead] = useState(false);
   const headDragRef = useRef(false);
+  // 끄는 중 표 끝에 가면 표가 따라 움직이며 선택이 늘어남(12/09 LSY)
+  useDragAutoScroll(
+    tableRef,
+    () => !editing && (dragRef.current || headDragRef.current),
+    (r, c) => setCur((p) => {
+      const n = headDragRef.current ? { r: nRows - 1, c } : { r, c };
+      return p && p.r === n.r && p.c === n.c ? p : n;
+    }),
+  );
   const dragCol = (c: number) => {
     if (headDragRef.current && nRows) setCur({ r: nRows - 1, c });
   };
