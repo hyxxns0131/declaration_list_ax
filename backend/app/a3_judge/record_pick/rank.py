@@ -19,7 +19,12 @@ from app.a3_judge.color.check import (  # noqa: F401 (color_words: 예전 이름
     color_words,
 )
 from app.a3_judge.record_pick import no_record
-from app.a3_judge.record_pick.eligibility import covers_materials, covers_product, factory_match
+from app.a3_judge.record_pick.eligibility import (
+    covers_materials,
+    covers_product,
+    factory_match,
+    material_set,
+)
 from app.a3_judge.record_pick.spec_filter import spec_ok as spec_fits
 from app.a3_judge.record_pick.spec_filter import split_by_spec
 from app.core.schema.record import Record
@@ -50,7 +55,7 @@ def _reason(
     if not checks["품명"]:
         out.append("다른 품명")
     if not checks["재질"]:
-        missing = sorted(set(materials) - set(rec.materials))
+        missing = sorted(material_set(materials) - material_set(rec.materials))
         out.append(f"재질 부족: {', '.join(missing)} 없음" if missing else "재질이 정해지지 않음")
     if not checks["재질 구분"]:
         out.append(f"재질 구분 다름({rec.spec_class})")
@@ -126,7 +131,7 @@ def choose_record(
                 "fits": fits,
                 # 근거 패널용: 검사별 통과 여부·빠진 재질·제외 이유 (11/26 [개선])
                 "checks": checks,
-                "missing_materials": sorted(set(materials) - set(r.materials)),
+                "missing_materials": sorted(material_set(materials) - material_set(r.materials)),
                 "status": "후보",
                 "reason": reason,
             }
