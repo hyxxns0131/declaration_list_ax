@@ -72,9 +72,22 @@ def parse_tag(part: str) -> tuple[str, dict[str, float], dict[str, str]]:
     for x in rest:
         if p := _ITEM.match(x):
             limits[p.group(1)] = float(p.group(2))
-            if p.group(3) is not None and p.group(3).strip():
-                results[p.group(1)] = p.group(3).strip()
+            if p.group(3) is not None and p.group(3).split("=")[0].strip():
+                results[p.group(1)] = p.group(3).split("=")[0].strip()
     return unit, limits, results
+
+
+def parse_verdicts(part: str) -> dict[str, str]:
+    """'[단위 … | 납 8 → 0 = 적합]' → {'납': '적합'} (성적서 판정 글자, 12/09 LSY). 없으면 {}."""
+    m = _TAG.search(part or "")
+    if not m:
+        return {}
+    out: dict[str, str] = {}
+    for x in m.group(1).split("|")[1:]:
+        if (p := _ITEM.match(x.strip())) and p.group(3) and "=" in p.group(3):
+            if v := p.group(3).split("=", 1)[1].strip():
+                out[p.group(1)] = v
+    return out
 
 
 def _heat(material: str) -> bool | None:

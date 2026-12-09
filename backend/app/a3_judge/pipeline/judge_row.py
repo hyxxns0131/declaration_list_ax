@@ -1653,6 +1653,43 @@ def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address
     return detail
 
 
+def _law_check_record(row: HistoryRow, ctx: JudgeContext) -> None:
+    """실적 칸에 든 실적의 성적서 시험 결과를 공전과 대조해 근거 한 줄로 붙인다(12/09 LSY).
+    값은 바꾸지 않는다. 부적합 의심·성적서 기준≠공전이면 칸을 확인 필요로(사람 값이 없을 때만)."""
+    from app.a3_judge.law_check.compare import Sample, check
+    from app.a3_judge.spec_class.judge_report import parse_tag, parse_verdicts
+
+    cell = row.cells.get(C_RECORD)
+    if not cell:
+        return
+    nos = [
+        n
+        for part in re.split(r"[,/\n]", row.text(C_RECORD) or "")
+        if (n := parse_record_cell(part)[0])
+    ]
+    table = _law_or_rule_table(ctx) or {}
+    for no in nos:
+        rec = next((r for r in ctx.records if r.record_no == no), None)
+        samples = []
+        for sp in rec.sample_parts if rec else []:
+            unit, limits, results = parse_tag(sp.part)
+            samples.append(
+                Sample(
+                    material=sp.material or "",
+                    unit=unit,
+                    limits=limits,
+                    results=results,
+                    verdicts=parse_verdicts(sp.part),
+                )
+            )
+        got = check(samples, table, no if len(nos) > 1 else "")
+        if not got.outcome:
+            continue
+        cell.evidence.append(Evidence(source="TEST_REPORT", ref=no, note=got.note))
+        if got.flag and cell.final_value is None and cell.flag == "ok":
+            cell.flag, cell.memo = "need_check", got.note
+
+
 def _edited(row: HistoryRow, col: str) -> bool:
     cell = row.cells.get(col)
     return bool(cell and cell.final_value)
@@ -1773,6 +1810,7 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
     _spec_report_first(row, ctx, past)  # 재질 구분만 성적서 → 같은 모델 이력 순서(HS 요청 12/08)
     maker_detail = _maker(row, past, ctx, product)
     record_detail = _record(row, past, ctx, maker_detail.get("address", ""))
+    _law_check_record(row, ctx)  # 고른 실적의 성적서 ↔ 공전 대조(12/09 LSY, 근거 한 줄)
     _color_from_report(row, ctx)  # 실적을 고른 뒤: 색상 칸이 비면 성적서 검체 색(B사)
     _spec_from_override(row, ctx)  # ① 기업 설정 실적별 재질 구분 고정(최우선, 담당자 값 다음)
     _spec_from_same_record(row, ctx)  # 실적을 고른 뒤: 같은 실적 = 같은 재질 구분(A기업 특이사항)
