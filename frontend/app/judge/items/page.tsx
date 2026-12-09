@@ -10,7 +10,7 @@ import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import { ACTION_BORDER, ItemSheetPanel } from "@/components/judge/ItemSheetPanel";
 import { SavedItemSheets } from "@/components/judge/SavedItemSheets";
 import { scheduleHistorySync } from "@/components/judge/historySync";
-import { createItemGoogleBook, createItemGoogleSheet, createItemSheet, downloadItemReview, downloadItemSheet, getDeclarations, saveItemSheet } from "@/lib/api/judge";
+import { createItemGoogleBook, createItemGoogleSheet, createItemSheet, downloadItemSheet, getDeclarations, saveItemSheet } from "@/lib/api/judge";
 import { PageHeader } from "@/components/ui/Card";
 import { colors, font, space } from "@/components/ui/tokens";
 import { useShipper } from "@/lib/hooks/useShipper";
@@ -121,15 +121,6 @@ export default function JudgeItemsPage() {
     setEachMsg(fails);
     setExcelBusy(false);
   };
-  const oneExcel = async () => {
-    if (!shipperId || !groups) return;
-    setExcelBusy(true);
-    try {
-      await downloadItemReview(shipperId, `품목사항_${shipperId}사_신고건${groups.length}개.xlsx`, groups.map((g) => g.decl).filter(Boolean), allIds);
-    } finally {
-      setExcelBusy(false);
-    }
-  };
 
   return (
     <div style={{ display: "grid", gap: space.md }}>
@@ -144,11 +135,9 @@ export default function JudgeItemsPage() {
           {groups.length > 1 && (
             <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
               <span style={{ fontSize: font.sm, color: colors.muted }}>{I.manyDecls(groups.length)}</span>
-              <Button small disabled={excelBusy || !shipperId} onClick={eachExcel}>
+              {/* 신고용 엑셀 신고건마다 1개(12/09 LSY). 검토용 한 파일은 검역이력에 있어 여기서는 뺌 */}
+              <Button small variant="primary" disabled={excelBusy || !shipperId} onClick={eachExcel}>
                 {I.eachExcel(groups.length)}
-              </Button>
-              <Button small disabled={excelBusy || !shipperId} onClick={oneExcel}>
-                {I.oneExcel}
               </Button>
               {eachMsg.map((m) => (
                 <span key={m} style={{ fontSize: font.sm, color: colors.mismatch }}>
