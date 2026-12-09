@@ -18,6 +18,7 @@ POST /judge/history-sheet/checks?shipper_id=  시트 체크박스(A1) → 품목
 POST /judge/history-sheet/sync?shipper_id=  검역이력 → 결과물 드라이브 구글 시트(화주별 1개, 한 방향, 12/01)
 GET  /judge/label-memory?shipper_id= · POST /judge/label-term/suggest · POST /judge/label-memory · DELETE /judge/label-memory  라벨 못 맞춘 표기: 전에 고른 값·AI 후보(누를 때만)·기억(추천만, 12/01)
 GET  /judge/{row_id}/source?source=&ref=  재질 근거 카드 [자세히]: 근거 1건 원래 값(읽기만, 11/30)
+POST /judge/report-items · DELETE /judge/report-items  성적서에 없는 시험 항목(비소 등) 담당자 입력 → 다시 판단(12/09)
 POST /judge/spec-split/{row_id}/merge · /delete-set  세트 나눔 행 X: 하나로 합치기 / 세트 전체 지우기(12/09)
 GET  /judge/{row_id}/model-docs       모델 자료(현품사진·라벨 엑셀·수입신고서.json) 목록 — 가린 이름·종류만, 원본 내려받기 없음(11/30)
 """
@@ -127,6 +128,51 @@ def history_sheet_checks(shipper_id: str) -> dict:
         return process_checks(shipper_id)
     except AppError as e:
         return {"ok": False, "reason": e.message}
+
+
+class ReportItemIn(BaseModel):
+    shipper_id: str
+    record_no: str
+    material: str
+    item: str
+    limit: float | None = None
+    result: str = ""
+    memo: str = ""
+
+
+def _rejudge_now(shipper_id: str) -> int:
+    from app.a1_history.rows.service import rejudge as rows_rejudge
+    from app.a3_judge.pipeline import freshness
+
+    n = rows_rejudge(shipper_id)
+    freshness.remember(shipper_id)
+    return n
+
+
+@router.post("/report-items")
+def report_item_put(body: ReportItemIn) -> dict:
+    """성적서에 없던 항목을 담당자가 넣음 → 같은 실적을 쓰는 행 모두 다시 판단(확정 값 유지)."""
+    from app.a3_judge.spec_class import manual_items
+
+    if body.limit is None or not body.result.strip() or not body.item.strip():
+        raise AppError("bad_request", "기준값·측정값을 모두 넣어 주세요", 400)
+    manual_items.put(
+        body.shipper_id,
+        body.record_no,
+        body.material,
+        body.item.strip(),
+        manual_items.ManualItem(limit=body.limit, result=body.result.strip(), memo=body.memo),
+    )
+    return {"saved": True, "rejudged": _rejudge_now(body.shipper_id)}
+
+
+@router.delete("/report-items")
+def report_item_delete(shipper_id: str, record_no: str, material: str, item: str) -> dict:
+    """담당자가 넣은 보충값만 지움(성적서·탭 2 기록은 그대로)."""
+    from app.a3_judge.spec_class import manual_items
+
+    gone = manual_items.remove(shipper_id, record_no, material, item)
+    return {"removed": gone, "rejudged": _rejudge_now(shipper_id) if gone else 0}
 
 
 @router.post("/spec-split/{row_id}/merge")

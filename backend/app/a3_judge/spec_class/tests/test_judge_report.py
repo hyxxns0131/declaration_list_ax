@@ -118,7 +118,9 @@ def test_3_2_over_limit_or_empty():
     over = judge_sample(_glass({"납": 8.0, "카드뮴": 0.7}, {"납": "9", "카드뮴": "0"}), TABLE)
     assert over.outcome == SUSPECT and "기준 초과" in over.memo and over.value  # 깊이는 그대로
     empty = judge_sample(_glass({"납": 8.0, "카드뮴": 0.7}), TABLE)
-    assert empty.outcome != SUSPECT and "측정값 기록 없음" in empty.memo  # 기록 없음 ≠ 부적합(12/09)
+    assert (
+        empty.outcome != SUSPECT and "측정값 기록 없음" in empty.memo
+    )  # 기록 없음 ≠ 부적합(12/09)
 
 
 def test_3_3_history_differs_memo_only():
@@ -138,3 +140,44 @@ def test_0_each_material_separately():
     out = judge_report([glass, ceramic], TABLE)
     assert [r.outcome for r in out] == [OK, HUMAN]  # 한 재질이 사람 확인이어도 유리는 확정
     assert combine(out) == "깊이 2.5cm 미만, 가열조리용"
+
+
+def test_item_only_in_one_row_does_not_stop():
+    """가열조리용 줄에만 비소: 2단계에서 멈추지 않되, 그 줄로 맞으면 비소 없음 → 사람 확인(12/09)."""
+    table = {
+        "도자기제": [
+            {
+                "depth_min_cm": 2.5,
+                "heat": True,
+                "unit": VOL,
+                "limits": {"납": 0.5, "카드뮴": 0.05, "비소": 0.05},
+            },
+            {
+                "depth_min_cm": 2.5,
+                "heat": False,
+                "volume_max_ml": 1100,
+                "unit": VOL,
+                "limits": {"납": 2.0, "카드뮴": 0.5},
+            },
+            {
+                "depth_min_cm": 2.5,
+                "heat": False,
+                "volume_min_ml": 3000,
+                "unit": VOL,
+                "limits": {"납": 0.5, "카드뮴": 0.25},
+            },
+            {"flat": True, "unit": AREA, "limits": {"납": 8.0, "카드뮴": 0.7}},
+        ]
+    }
+    s = SampleTest(
+        material="도자기제",
+        unit="mg/L",
+        limits={"납": 0.5, "카드뮴": 0.05},
+        results={"납": "0.0", "카드뮴": "0.00"},
+        record_no="R1",
+    )
+    r = judge_sample(s, table)
+    # 2단계에서 멈추지 않고 줄은 찾지만, 맞춘 줄이 요구하는 비소가 없으니 확정하지 않는다(12/09 LSY)
+    assert r.outcome == HUMAN and r.step == "3-1" and "2.5cm 이상" in r.value
+    assert r.missing == ["비소"]
+    assert "비소" in r.memo

@@ -401,6 +401,19 @@ export const JUDGE = {
     done: (name: string) => `${name} 내려받기 완료`,
     retry: "다시 시도",
   },
+  // 성적서에 없는 시험 항목 직접 넣기(12/09 LSY)
+  reportGap: {
+    title: (item: string) => `${item} 근거 넣기`,
+    limit: "기준",
+    result: "측정",
+    memo: "근거 메모(성적서 쪽·추가 시험 등)",
+    save: "저장",
+    saving: "저장 중…",
+    remove: "지우기",
+    removeConfirm: "담당자가 넣은 값만 지웁니다(성적서 기록은 그대로). 지울까요?",
+    need: "기준값과 측정값을 모두 넣어 주세요",
+    entered: (item: string) => `${item}: 담당자 입력값으로 판단 중`,
+  },
   evidence: {
     title: (col: string, name: string) => `${col} · ${name}`,
     basis: "근거",
