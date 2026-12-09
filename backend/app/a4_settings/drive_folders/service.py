@@ -2,17 +2,33 @@
 담당: JUJ (A4-1, 팀 보안 기준·협의 11/30, 자동 표시 12/02). origin/JUJ(11d8037)의 연결 코드를 재사용.
 
 - 드라이브는 조회만 한다(core/storage/drive.list_children, GET). 폴더 생성·이동·삭제·다운로드는 하지 않는다.
-- 가명 규칙: 화주 별칭 + '기업'(A사 → A기업, C사 → C기업). 각 화주는 자기 가명 폴더에만 연결된다.
-  접수 폴더(DRIVE_INBOX_FOLDER_ID) 바로 아래에서 이름이 정확히 같은 폴더가 하나면 연결, 없으면 not_found,
-  여러 개면 ambiguous(임의로 고르지 않음). 수동 고르기·연결 버튼은 없다.
+- 폴더 이름 검색(12/08): 내부 가명(별칭, 사용자가 입력한 화주명이 아님) 기준으로 'A사' → 없으면 'A기업' → 없으면 'A'
+  순서로 찾는다(B사·신규 화주 C사·D사도 같음). 접수 폴더(DRIVE_INBOX_FOLDER_ID) 바로 아래에서 이름이 정확히 같은
+  폴더가 하나면 연결, 앞 순위 이름이 여러 개면 ambiguous(임의로 고르지 않고 뒤 순위로 넘어가지 않음), 모두 없으면 not_found.
+  이미 저장된 연결(12/09 보완): 같은 ID의 폴더가 지금 접수 폴더 아래에 허용된 이름(위 후보 중 하나)으로 있으면
+  그대로 쓴다. 이름이 A기업 → A사처럼 허용된 이름으로 바뀌었으면 같은 ID를 유지하고 저장된 이름만 고친다.
+  연결이 유효하면 A사 폴더가 새로 생겨도 옮겨 가지 않는다. 저장된 폴더가 목록에 없으면 그 폴더만 드라이브에 다시
+  물어 확인하고(목록 상한 때문에 빠졌을 수도 있음), 지워짐(404)·휴지통·접수 폴더 밖으로 옮겨짐·허용되지 않는 이름일
+  때만 '유효하지 않음'으로 보고 다시 찾는다. 다시 찾아 하나면 새 폴더로 바꾸고, 없거나 여러 개면 예전 연결을 지우고
+  그 상태를 안내한다(임의로 고르지 않음). 통신 오류·로그인 만료·권한 오류(403)는 확인하지 못한 것이므로 저장된
+  연결을 지우거나 바꾸지 않고 오류로 돌려준다. 이 확인은 화면의 최초 조회·[다시 불러오기] 때만 한다. 수동 고르기·연결 버튼은 없다.
 - 폴더 ID는 DATA_DIR/shipper_drive_folders.json(git 제외, store.py)에만 저장한다.
   폴더·파일 ID와 원래 폴더 이름은 API 응답·로그·오류 문구에 넣지 않는다.
 - 연결된 폴더 안 항목: 화주 폴더 '안에서만' 깊이 MAX_DEPTH까지(실제 구조 12/02 확인: 화주 폴더 → 묶음 폴더 →
   건별 폴더 → 서류 파일 = 깊이 3), 여는 폴더 MAX_FOLDERS개·항목 MAX_ITEMS개까지. 같은 깊이 폴더는 동시에 몇 개씩 조회.
   이름(폴더명은 B/L 번호 등 코드 포함)은 core/masking으로 실제 화주명 부분만 가린 뒤 보낸다.
+- 목록 분류(12/08, 화주설정 목록 표시에만): 화주 폴더 '바로 아래' 폴더 이름으로 나누고 그 하위 항목도 같은 분류를 따른다.
+  '현품사진 및 한글표시 사항' → 제품 자료(product_items), '결과물' → 목록에서 제외(열지도 않음),
+  '처리완료' → 접수 건 목록에 조회용으로 표시하되 done=True(12/09, 재처리 대상 아님, 새 접수 건 뒤에 둠),
+  그 밖의 폴더·파일(선적 건 폴더 이름은 숫자·B/L 번호·날짜 등 무엇이든) → 접수 건(items). 이름 비교는 띄어쓰기 무시.
+  다른 팀원의 자료 찾기·접수 처리(drive.inbox_folders, a2·a3)는 이 분류를 쓰지 않는다.
   화주명 목록(DATA_DIR/mask_names.json, core/mask_names가 Supabase 읽기로 생성)이 없으면 가릴 수 없으므로
   이름을 보내지 않고 종류만 보낸다(원문 표시 우회 없음).
 - 자동 접수(drive.inbox_folders)는 이 연결을 쓰지 않는다(기존 접수 로직 유지). folder_id_for()는 서버 안에서만 쓴다.
+- [폴더 열기](12/09): open_url()이 이 화주에 저장된 연결 폴더가 아직 그 이름으로 있는지 드라이브에서 확인한 뒤
+  드라이브 열기 주소(https://drive.google.com/drive/folders/<ID>)를 준다. 주소 자체에는 폴더 ID가 들어 있으므로
+  이 응답만 예외이고, 주소는 화면이 새 탭 링크로만 쓴다(목록·안내·오류 문구·로그에는 ID를 넣지 않음).
+  상위 공용 폴더(접수 폴더)는 열지 않는다. 업로드·폴더 만들기·옮기기는 하지 않는다(사용자가 열린 드라이브에서 직접).
 """
 
 import json
@@ -31,11 +47,21 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.storage import drive, google_auth
 
-PSEUDONYM_SUFFIX = "기업"  # 임시 기준(팀 협의 11/30): 화주 별칭 + '기업' = 드라이브 화주 폴더 가명
+# 드라이브 화주 폴더 이름 검색 순서(12/08): 별칭 + '사' → '기업'(팀 협의 11/30의 예전 기준) → 별칭만
+FOLDER_SUFFIXES = ("사", "기업", "")
 MAX_DEPTH = 3  # 화주 폴더 기준 1=바로 아래 … 3=건별 폴더 안 서류(실제 구조 12/02)
 MAX_FOLDERS = 80  # 한 번 표시할 때 여는 하위 폴더 수 상한(드라이브 조회 수 제한)
 MAX_ITEMS = 300  # 표시 항목 상한
 WORKERS = 6  # 같은 깊이 폴더를 동시에 조회하는 수
+
+# 화주 폴더 바로 아래 폴더 분류(12/08). 이름의 띄어쓰기는 무시하고 같으면 해당
+PRODUCT_FOLDERS = ("현품사진 및 한글표시 사항",)
+EXCLUDED_FOLDERS = ("결과물",)
+DONE_FOLDERS = ("처리완료",)  # 12/09: 제외하지 않고 접수 건에 '처리완료'로 표시(조회용)
+INTAKE = "intake"
+DONE = "done"
+PRODUCT = "product"
+EXCLUDED = "excluded"
 
 CONNECTED = "connected"
 NOT_FOUND = "not_found"
@@ -77,8 +103,8 @@ def _alias_of(shipper_id: str, reg: dict, seed: dict) -> str | None:
     return None
 
 
-def own_label(shipper_id: str, rules_dir: Path = RULES_DIR) -> str:
-    """이 화주의 폴더 가명(별칭 + '기업'). 화주가 없거나(삭제 포함) 별칭이 없으면 오류.
+def folder_labels(shipper_id: str, rules_dir: Path = RULES_DIR) -> list[str]:
+    """이 화주의 폴더 이름 후보, 찾는 순서대로(A사 → A기업 → A). 화주가 없거나(삭제 포함) 별칭이 없으면 오류.
     화주 존재는 A4 shippers.exists()(저장소 기본 화주 + DATA_DIR 신규 화주, 삭제 제외)로 판단한다."""
     # shippers.service가 이 모듈을 불러오므로 함수 안에서 불러 순환을 피한다
     from app.a4_settings.shippers.service import exists
@@ -88,7 +114,7 @@ def own_label(shipper_id: str, rules_dir: Path = RULES_DIR) -> str:
     alias = _alias_of(shipper_id, registry.load()["shippers"], _seed(rules_dir))
     if not alias:
         raise AppError("no_alias", "이 화주의 별칭이 없어 드라이브 폴더를 찾을 수 없습니다.", 409)
-    return f"{alias}{PSEUDONYM_SUFFIX}"
+    return [f"{alias}{suffix}" for suffix in FOLDER_SUFFIXES]
 
 
 def _headers() -> dict[str, str]:
@@ -137,10 +163,39 @@ def _order(children: list[dict]) -> list[dict]:
     return sorted(children, key=lambda c: (not _is_folder(c), str(c.get("name", ""))))
 
 
-def walk(root_id: str, h: dict[str, str]) -> tuple[list[tuple[int, dict]], bool]:
-    """화주 폴더(root_id) '안에서만' 깊이 MAX_DEPTH까지 조회해 (깊이, 항목)을 폴더→안의 항목 순서로 돌려준다.
-    같은 깊이 폴더는 WORKERS개씩 동시에 조회하고, 여는 폴더는 MAX_FOLDERS개까지. 넘으면 truncated=True."""
+def _squash(name: str) -> str:
+    return re.sub(r"\s+", "", name)
+
+
+_PRODUCT_KEYS = {_squash(n) for n in PRODUCT_FOLDERS}
+_EXCLUDED_KEYS = {_squash(n) for n in EXCLUDED_FOLDERS}
+_DONE_KEYS = {_squash(n) for n in DONE_FOLDERS}
+# 화주 폴더 바로 아래에서 여는 순서: 제품 자료 → 새 접수 건 → 처리완료(조회 수 제한에 새 접수 건이 밀리지 않게)
+_OPEN_ORDER = {PRODUCT: 0, INTAKE: 1, DONE: 2}
+
+
+def top_area(item: dict) -> str:
+    """화주 폴더 바로 아래 항목의 분류: 제품 자료·처리완료·제외·그 밖(접수 건). 파일은 늘 접수 건."""
+    if not _is_folder(item):
+        return INTAKE
+    key = _squash(str(item.get("name", "")))
+    if key in _EXCLUDED_KEYS:
+        return EXCLUDED
+    if key in _PRODUCT_KEYS:
+        return PRODUCT
+    if key in _DONE_KEYS:
+        return DONE
+    return INTAKE
+
+
+def walk(root_id: str, h: dict[str, str]) -> tuple[list[tuple[int, dict, str]], bool, list[str]]:
+    """화주 폴더(root_id) '안에서만' 깊이 MAX_DEPTH까지 조회해 (깊이, 항목, 분류)를 폴더→안의 항목 순서로 돌려준다.
+    분류는 화주 폴더 바로 아래 조상 폴더의 top_area. 제외 폴더(결과물)는 열지 않고 목록에도 넣지 않는다.
+    제품 자료 → 새 접수 건 → 처리완료 순서로 열어(조회 수 제한에 밀리지 않게) 같은 깊이 폴더는 WORKERS개씩 동시에 조회하고,
+    여는 폴더는 MAX_FOLDERS개까지, 항목은 MAX_ITEMS개까지(제외 항목은 세지 않음). 넘으면 truncated=True.
+    세 번째 값: 제외한 폴더의 기준 이름(중복 없이)."""
     tree: dict[str, list[dict]] = {}
+    excluded: list[str] = []
     level, depth, opened, truncated = [root_id], 1, 0, False
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         while level and depth <= MAX_DEPTH:
@@ -154,27 +209,35 @@ def walk(root_id: str, h: dict[str, str]) -> tuple[list[tuple[int, dict]], bool]
             nxt: list[str] = []
             for fid, children in zip(level, results, strict=True):
                 ordered = _order(children)
+                if depth == 1:  # 화주 폴더 바로 아래: 제외 폴더는 빼고, 제품 자료 폴더를 먼저
+                    for c in ordered:
+                        if top_area(c) == EXCLUDED:
+                            excluded.append(_squash(str(c.get("name", ""))))
+                    ordered = [c for c in ordered if top_area(c) != EXCLUDED]
+                    ordered.sort(key=lambda c: _OPEN_ORDER[top_area(c)])
                 tree[fid] = ordered
                 if depth < MAX_DEPTH:
                     nxt += [str(c["id"]) for c in ordered if _is_folder(c) and c.get("id")]
             level, depth = nxt, depth + 1
 
-    out: list[tuple[int, dict]] = []
+    out: list[tuple[int, dict, str]] = []
 
-    def emit(fid: str, d: int) -> None:
+    def emit(fid: str, d: int, area: str | None) -> None:
         for c in tree.get(fid, []):
-            out.append((d, c))
+            a = area or top_area(c)
+            out.append((d, c, a))
             if _is_folder(c) and c.get("id") in tree:
-                emit(str(c["id"]), d + 1)
+                emit(str(c["id"]), d + 1, a)
 
-    emit(root_id, 1)
+    emit(root_id, 1, None)
     if len(out) > MAX_ITEMS:
         out, truncated = out[:MAX_ITEMS], True
-    return out, truncated
+    return out, truncated, sorted(set(excluded), key=EXCLUDED_FOLDERS.index)
 
 
-def items_view(entries: list[tuple[int, dict]], names: list[str]) -> list[dict]:
-    """순수 함수: (깊이, 드라이브 항목) → 화면용 {name, kind, depth}. ID는 넣지 않는다.
+def items_view(entries: list[tuple[int, dict]], names: list[str], done: bool = False) -> list[dict]:
+    """순수 함수: (깊이, 드라이브 항목) → 화면용 {name, kind, depth, done}. ID는 넣지 않는다.
+    - done: 처리완료 폴더와 그 안 항목(조회용 표시, 재처리 대상 아님).
     - names(가릴 화주명 목록)가 있으면: 폴더명(영문·숫자 코드, B/L 번호 포함)과 파일 이름을 모두 보내되
       core/masking 화면 마스킹으로 실제 화주명 부분만 [화주]로 바꾼다(가명 'A기업' → 'A사', 연락처도 가림).
     - names가 비면 실명을 가릴 수 없으므로 원문을 보내지 않는다: name=None(종류만).
@@ -183,18 +246,19 @@ def items_view(entries: list[tuple[int, dict]], names: list[str]) -> list[dict]:
     for depth, c in entries:
         raw = str(c.get("name", ""))
         name = masking.mask_screen_text(raw, names) if names and raw else None
-        out.append({"name": name, "kind": _kind(c), "depth": depth})
+        out.append({"name": name, "kind": _kind(c), "depth": depth, "done": done})
     return out
 
 
 def _remember(shipper_id: str, own: str, folder_id: str, rules_dir: Path) -> None:
-    """자동으로 찾은 폴더 ID를 저장(바뀌었을 때만). 잠금 안에서 화주·가명을 다시 확인한다."""
-    if folder_id_for(shipper_id, rules_dir) == folder_id:
+    """자동으로 찾은 폴더 ID·이름을 저장(ID나 이름이 바뀌었을 때만). 잠금 안에서 화주·가명을 다시 확인한다."""
+    entry = store.load()["folders"].get(shipper_id) or {}
+    if folder_id_for(shipper_id, rules_dir) == folder_id and entry.get("label") == own:
         return
     try:
         with registry.locked():
             # 드라이브 조회 사이에 화주가 삭제·변경됐을 수 있다(delete_shipper도 같은 잠금을 쓴다)
-            if own_label(shipper_id, rules_dir) != own:
+            if own not in folder_labels(shipper_id, rules_dir):
                 raise AppError("not_found", "화주 설정이 없습니다.", 404)
             data = store.load()
             data["folders"][shipper_id] = {
@@ -209,40 +273,181 @@ def _remember(shipper_id: str, own: str, folder_id: str, rules_dir: Path) -> Non
         ) from None
 
 
+FOLDER_URL = "https://drive.google.com/drive/folders/{}"
+_NOT_LINKED = (
+    "이 화주의 드라이브 폴더가 아직 연결되지 않았습니다. [다시 불러오기]로 먼저 연결해 주세요."
+)
+_UNAVAILABLE = "연결된 폴더를 열 수 없습니다(지워졌거나 이름이 바뀌었거나 권한이 없음). [다시 불러오기]로 다시 연결해 주세요."
+
+
+def _meta_raw(folder_id: str, h: dict[str, str]) -> tuple[int, dict | None]:
+    """폴더 한 개 정보(이름·종류·휴지통·상위 폴더)를 읽는다 → (HTTP 상태, 본문|None). 통신 오류·5xx 등은 google_error.
+    403·404는 호출하는 쪽이 뜻을 정한다(열기: 열 수 없음 / 연결 확인: 404만 '지워짐', 403은 확인 못 함)."""
+    try:
+        r = drive.google_request(
+            "GET",
+            f"{drive.API}/{folder_id}",
+            headers=h,
+            params={"fields": "id,name,mimeType,trashed,parents", "supportsAllDrives": "true"},
+            timeout=30,
+        )
+    except httpx.HTTPError as e:
+        raise AppError(
+            "google_error", f"드라이브 폴더를 확인하지 못했습니다({type(e).__name__}).", 502
+        ) from None
+    if r.status_code in (403, 404):
+        return r.status_code, None
+    if r.status_code >= 400:
+        raise AppError(
+            "google_error", f"드라이브 폴더를 확인하지 못했습니다(HTTP {r.status_code}).", 502
+        )
+    return r.status_code, r.json()
+
+
+def _folder_meta(folder_id: str, h: dict[str, str]) -> dict | None:
+    """[폴더 열기]용: 없거나 권한이 없으면 None."""
+    return _meta_raw(folder_id, h)[1]
+
+
+def _usable(meta: dict | None, labels: list[str], inbox_id: str) -> bool:
+    """지금 접수 폴더 바로 아래에 있는, 휴지통에 없는, 허용된 이름(A사·A기업·A)의 폴더인지."""
+    return bool(
+        meta
+        and not meta.get("trashed")
+        and meta.get("mimeType") == drive.FOLDER_MIME
+        and meta.get("name") in labels
+        and inbox_id in (meta.get("parents") or [])
+    )
+
+
+def open_url(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
+    """[폴더 열기]: 이 화주에 연결된 드라이브 폴더의 열기 주소 {label, url}.
+    화주 없음 404, 구글 로그인 없음 409, 연결 없음 folder_not_linked 409, 폴더가 없어졌거나 이름이 바뀜·권한 없음
+    folder_unavailable 409, 드라이브 오류 502. 드라이브는 읽기만 한다."""
+    folder_labels(shipper_id, rules_dir)  # 없는(삭제된) 화주면 404
+    h = _headers()
+    folder_id = folder_id_for(shipper_id, rules_dir)
+    if (
+        not folder_id or folder_id == get_settings().drive_inbox_folder_id
+    ):  # 상위 공용 폴더는 열지 않음
+        raise AppError("folder_not_linked", _NOT_LINKED, 409)
+    meta = _folder_meta(folder_id, h)
+    # 같은 ID가 지금 접수 폴더 아래에 허용된 이름으로 있을 때만(밖으로 옮겨졌거나 지워졌으면 열지 않음)
+    if not _usable(
+        meta, folder_labels(shipper_id, rules_dir), get_settings().drive_inbox_folder_id
+    ):
+        raise AppError("folder_unavailable", _UNAVAILABLE, 409)
+    return {"label": str(meta["name"]), "url": FOLDER_URL.format(folder_id)}
+
+
+_EMPTY = {
+    "items": [],
+    "product_items": [],
+    "excluded": [],
+    "truncated": False,
+    "names_hidden": False,
+}
+
+
 def auto_folder(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
     """화주를 고르면 부르는 함수: 자기 가명 폴더 자동 연결 + 안의 항목(가린 이름·종류).
     응답: {status, label, items, truncated, names_hidden}. status = connected | not_found | ambiguous.
     로그인 없음·접수 폴더 미설정·드라이브 오류는 AppError(409·409·502)."""
-    own = own_label(shipper_id, rules_dir)
+    labels = folder_labels(shipper_id, rules_dir)
     h = _headers()
-    matches = [c for c in _inbox_folders(h) if c.get("name") == own and c.get("id")]
-    base = {"label": own, "items": [], "truncated": False, "names_hidden": False}
-    if not matches:
-        return {**base, "status": NOT_FOUND}
-    if len(matches) > 1:
-        return {**base, "status": AMBIGUOUS}
-    folder_id = str(matches[0]["id"])
+    inbox = [c for c in _inbox_folders(h) if c.get("id")]
+    kept, stale = _kept(shipper_id, labels, inbox, h)
+    found = kept or _search(labels, inbox)
+    if found[0] != CONNECTED:
+        if (
+            stale
+        ):  # 저장된 폴더가 유효하지 않음을 확인했고 새 후보도 하나가 아님 → 예전 연결을 지우고 안내
+            _drop(shipper_id, stale)
+        return {"label": found[1], **_EMPTY, "status": found[0]}
+    _, own, folder_id = found
+    base = {"label": own, **_EMPTY}
     _remember(shipper_id, own, folder_id, rules_dir)
-    entries, truncated = walk(folder_id, h)
+    entries, truncated, excluded = walk(folder_id, h)
     names = masking.screen_names()
     return {
         **base,
         "status": CONNECTED,
-        "items": items_view(entries, names),
+        # 접수 건(선적 건 폴더·서류)과 제품 자료(현품사진 및 한글표시 사항)를 나눠 보낸다. 같은 항목은 한쪽에만
+        # 처리완료는 접수 건 목록 끝에 done=True로(새 접수 건과 구분, 조회용)
+        "items": items_view([(d, c) for d, c, a in entries if a == INTAKE], names)
+        + items_view([(d, c) for d, c, a in entries if a == DONE], names, done=True),
+        "product_items": items_view([(d, c) for d, c, a in entries if a == PRODUCT], names),
+        "excluded": excluded,
         "truncated": truncated,
         "names_hidden": not names,
     }
 
 
+def _kept(
+    shipper_id: str, labels: list[str], inbox: list[dict], h: dict[str, str]
+) -> tuple[tuple[str, str, str] | None, str | None]:
+    """저장된 연결 확인 → (유지할 연결|None, 유효하지 않다고 확인된 저장 ID|None).
+    같은 ID가 접수 폴더 아래에 허용된 이름으로 있으면 유지(이름이 바뀌었으면 지금 이름으로).
+    목록에 없으면 그 폴더만 다시 물어 본다: 404·휴지통·접수 폴더 밖·허용되지 않는 이름 → 유효하지 않음.
+    403(권한)·통신 오류는 확인하지 못한 것이므로 저장값을 건드리지 않고 오류로 끝낸다."""
+    entry = store.load()["folders"].get(shipper_id)
+    if not entry or not entry.get("folder_id"):
+        return None, None
+    fid = str(entry["folder_id"])
+    inbox_id = get_settings().drive_inbox_folder_id
+    if fid == inbox_id:  # 상위 공용 폴더가 저장돼 있으면 유효하지 않음
+        return None, fid
+    listed = next((c for c in inbox if str(c["id"]) == fid), None)
+    if listed is not None:
+        name = listed.get("name")
+        return ((CONNECTED, str(name), fid), None) if name in labels else (None, fid)
+    status, meta = _meta_raw(fid, h)
+    if status == 403:
+        raise AppError(
+            "folder_check_denied",
+            "연결된 드라이브 폴더를 확인할 권한이 없습니다. 기존 연결은 그대로 두었습니다.",
+            409,
+        )
+    if _usable(meta, labels, inbox_id):  # 목록 상한 등으로 빠졌을 뿐 그대로 있음
+        return (CONNECTED, str(meta["name"]), fid), None  # type: ignore[index]
+    return None, fid
+
+
+def _drop(shipper_id: str, stale_id: str) -> None:
+    """유효하지 않다고 확인된 연결만 지운다(그사이 다른 폴더로 바뀌었으면 두기)."""
+    try:
+        with registry.locked():
+            data = store.load()
+            entry = data["folders"].get(shipper_id)
+            if entry and str(entry.get("folder_id")) == stale_id:
+                del data["folders"][shipper_id]
+                store.save(data)
+    except registry.LockTimeout:
+        raise AppError(
+            "busy", "다른 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.", 503
+        ) from None
+
+
+def _search(labels: list[str], inbox: list[dict]) -> tuple[str, str] | tuple[str, str, str]:
+    """새로 찾기: 후보 순서대로 첫 이름에서 하나면 연결, 여러 개면 ambiguous(뒤 순위로 넘어가지 않음)."""
+    for label in labels:
+        matches = [c for c in inbox if c.get("name") == label]
+        if len(matches) == 1:
+            return (CONNECTED, label, str(matches[0]["id"]))
+        if matches:
+            return (AMBIGUOUS, label)
+    return (NOT_FOUND, "·".join(labels))  # 화면: "접수 폴더 아래에 'A사·A기업·A' 폴더가 없습니다"
+
+
 def folder_id_for(shipper_id: str, rules_dir: Path = RULES_DIR) -> str | None:
     """서버 안에서만 쓰는 공개 함수: 연결된 폴더 ID. API 응답으로 내보내지 않는다.
-    화주가 없거나(삭제됨) 저장된 가명이 지금 자기 가명과 다르면 None."""
+    화주가 없거나(삭제됨) 저장된 이름이 지금 이 화주의 후보(A사·A기업·A)가 아니면 None."""
     try:
-        own = own_label(shipper_id, rules_dir)
+        labels = folder_labels(shipper_id, rules_dir)
     except AppError:
         return None
     entry = store.load()["folders"].get(shipper_id)
-    if not entry or entry.get("label") != own or not entry.get("folder_id"):
+    if not entry or entry.get("label") not in labels or not entry.get("folder_id"):
         return None
     return str(entry["folder_id"])
 

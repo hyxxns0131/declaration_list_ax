@@ -218,12 +218,53 @@ export const SETTINGS = {
       `'${label}' 이름의 폴더가 여러 개라 자동으로 연결하지 않았습니다. 하나만 남겨 주세요.`,
     itemsTitle: "폴더 안 항목",
     empty: "폴더가 비어 있습니다.",
+    // 목록 분류(12/08): 화주 폴더 바로 아래 폴더 이름 기준, 하위 항목도 같은 분류
+    // [폴더 열기](12/09): 연결된 화주 폴더를 새 탭으로. 자료 올리기는 열린 드라이브에서 사용자가 직접
+    open: "폴더 열기 ↗",
+    openTitle: (label: string) => `${label} 폴더를 드라이브 새 탭으로 엽니다(자료는 열린 드라이브에서 직접 올리세요).`,
+    openChecking: "폴더 열기 주소를 확인하는 중…",
+    openDisabled: "폴더가 연결되어야 열 수 있습니다.",
+    openErrors: {
+      folder_not_linked: "이 화주의 폴더가 아직 연결되지 않아 열 수 없습니다. [다시 불러오기]를 눌러 주세요.",
+      folder_unavailable:
+        "연결된 폴더를 열 수 없습니다(지워졌거나 이름이 바뀌었거나 권한이 없음). [다시 불러오기]를 눌러 주세요.",
+      google_login_required: "구글 로그인이 필요해 폴더를 열 수 없습니다. 연결 설정에서 구글 로그인을 확인하세요.",
+      google_error: "드라이브에서 폴더를 확인하지 못해 열 수 없습니다. 잠시 후 [다시 불러오기]를 눌러 주세요.",
+      network: "서버에 연결하지 못해 폴더를 열 수 없습니다.",
+    } as Record<string, string>,
+    openErrorDefault: "폴더 열기 주소를 받지 못했습니다. [다시 불러오기]를 눌러 주세요.",
+    intakeTitle: "접수 건",
+    intakeCount: (fresh: number, done: number) => (done > 0 ? `새 ${fresh} · 처리완료 ${done}` : `${fresh}`),
+    intakeEmpty: "접수 건이 없습니다.",
+    // 처리완료만 있을 때(12/09): '없습니다'만 보이면 헷갈리므로 처리완료 목록이 있음을 함께 알린다
+    intakeOnlyDone: "새 접수 건이 없습니다. 아래는 이미 처리완료된 건입니다.",
+    doneBadge: "처리완료",
+    doneNote: "처리완료 건은 조회용으로만 보여 주며 다시 처리 대상에 넣지 않습니다.",
+    productTitle: "제품 자료",
+    productEmpty: "제품 자료가 없습니다.",
+    productTopBadge: "상위 폴더",
+    excluded: (names: string[]) => `${names.join("·")} 폴더(결과물 저장용)는 접수 목록에 넣지 않습니다.`,
+    expand: (name: string) => `${name} 펼치기`,
+    collapse: (name: string) => `${name} 접기`,
+    childCount: (n: number) => `${n}개`,
     hiddenName: "(이름 숨김)",
     namesHidden:
       "화주명 목록이 없어 실제 화주명을 가릴 수 없으므로 이름은 숨기고 종류만 보입니다. 목록은 서버가 DB에서 자동으로 만들며, 상태는 연결 설정에서 볼 수 있습니다.",
     truncated: (n: number) =>
-      `항목이 많아 일부(${n}개)만 보입니다. 화주 폴더 안 3단계까지·하위 폴더 80개까지 조회합니다.`,
+      `항목이 많아 일부(${n}개)만 보입니다. 화주 폴더 안 3단계까지·하위 폴더 80개까지 조회합니다. 아래 '없습니다' 안내는 조회한 범위 기준입니다.`,
     retry: "다시 불러오기",
+    // 목록 캐시(12/09): 처음 한 번 조회한 목록을 이 창에서 기억한다(새로고침하면 다시 조회)
+    refreshing: "갱신 중…",
+    refreshingNote: "최신 목록을 불러오는 중입니다. 아래는 마지막으로 불러온 목록입니다.",
+    fetchedAt: (ms: number) => {
+      const d = new Date(ms);
+      const p = (n: number) => String(n).padStart(2, "0");
+      return `마지막 조회: ${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.`;
+    },
+    cacheHint: "새 자료를 추가했다면 [다시 불러오기]를 눌러 주세요.",
+    refreshFailed: (reason: string) =>
+      `최신 목록을 불러오지 못했습니다(${reason}). 아래는 마지막으로 불러온 목록입니다. [다시 불러오기]로 다시 시도해 주세요.`,
+    retryHint: "[다시 불러오기]로 다시 시도해 주세요.",
     note: "자동 연결이며 목록 조회만 합니다(드라이브 폴더·파일을 만들거나 옮기거나 내려받지 않음). 화주 폴더 안 3단계(건별 폴더 안 서류)까지 보입니다. 폴더명(B/L 번호 등)은 그대로 표시하고, 이름 속 실제 화주명만 가립니다. 폴더 ID는 서버 안에만 저장됩니다.",
     kinds: {
       folder: "폴더",
@@ -239,6 +280,8 @@ export const SETTINGS = {
         "구글 로그인이 필요합니다. 연결 설정에서 구글 로그인을 확인하세요.",
       folder_not_configured: "드라이브 접수 폴더가 설정되지 않았습니다.",
       google_error: "드라이브 폴더 목록을 읽지 못했습니다.",
+      // 12/09: 저장된 폴더를 확인할 권한이 없음(403). 연결은 지우거나 바꾸지 않는다
+      folder_check_denied: "연결된 드라이브 폴더를 확인할 권한이 없습니다. 기존 연결은 그대로 두었습니다.",
       no_alias: "이 화주의 별칭이 없어 폴더를 찾을 수 없습니다.",
       not_found: "화주 설정이 없습니다.",
       busy: "다른 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.",
