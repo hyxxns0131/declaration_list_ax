@@ -236,7 +236,9 @@ def attach_test_units(samples: list, tests: list) -> None:
             if (n := re.search(r"[\d.]+", t.limit or "")) and t.item.strip():
                 # 측정값도 '→ 0'으로 남긴다 → 판정 그림 3-2(기준 안인가) (12/08 LSY)
                 res = f" → {t.result.strip()}" if (t.result or "").strip() else ""
-                lims.append(f"{t.item.strip()} {n.group(0)}{res}")
+                # 성적서 판정 글자(적합·부적합)도 '= 적합'으로 남긴다 → 공전 대조(12/09 LSY)
+                ver = f" = {t.verdict.strip()}" if res and (t.verdict or "").strip() else ""
+                lims.append(f"{t.item.strip()} {n.group(0)}{res}{ver}")
         if lims:
             s.unit = " | ".join([s.unit, *lims])
 

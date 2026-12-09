@@ -23,6 +23,10 @@ def test_past_code_preferred_when_rule_on():
         "V", "NO.1 TEST ROAD SAMPLE DISTRICT VIRTUAL CITY", F, {"CN2"}, prefer_past=True
     )
     assert got.code == "CN2" and got.need_check
+    # 두 코드를 같이 보인다(기능 3 가이드 3-3: 과거 F01 ↔ 서류 주소 F02)
+    assert "과거 신고 공장 CN2" in got.notes[-1] and "서류 주소로는 CN1" in got.notes[-1]
+    marks = {c["code"]: (c["past"], c["doc_best"]) for c in got.candidates}
+    assert marks == {"CN1": (False, True), "CN2": (True, False)}
 
 
 def test_manual_when_nothing_fits():

@@ -294,7 +294,7 @@ export default function JudgePage() {
         </table>
         </div>
         <div style={{ fontSize: font.sm, color: colors.muted, marginTop: space.xs }}>
-          {sumGrid.copied ? P.gridCopied : <InfoTip lines={JUDGE.info.summary} />}
+          {sumGrid.copied ? P.gridCopied : <InfoTip lines={JUDGE.info.summary} up />}
         </div>
         </Card>
       )}

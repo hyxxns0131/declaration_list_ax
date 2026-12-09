@@ -1064,7 +1064,7 @@ export function FinalEditTable({
         </table>
       </div>
       <div style={{ fontSize: font.sm, color: colors.muted, display: "flex", gap: space.sm, alignItems: "center" }}>
-        <InfoTip lines={JUDGE.info.history} />
+        <InfoTip lines={JUDGE.info.history} up />
         <span style={{ display: "inline-flex", gap: space.sm, alignItems: "center" }}>
           {F.edit.legend}
           {(["ok", "note", "error"] as const).map((lv) => (

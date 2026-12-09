@@ -67,3 +67,21 @@ def test_detail_tried_even_when_whole_has_many_candidates():
     known = {"스테인레스", "스테인레스합금제", "철합금제", "금속제(불소수지도장)"}
     t = map_label_materials("금속제(스테인레스 스틸)", known).terms[0]
     assert t.code_name == "스테인레스", t
+
+
+def test_bare_base_covered_by_detail_code():
+    """12/09: 공식 코드명에 맨 '금속제'는 없다 → '금속제(불소수지도장)'이 같이 있으면 못 맞춤으로 안 보임."""
+    from app.a3_judge.label_read.material_map import map_label_materials
+
+    known = {"금속제(불소수지도장)", "불소수지", "고무제"}
+    got = map_label_materials("금속제, 불소수지 코팅", known, {})
+    assert got.code_names == ["금속제(불소수지도장)"]
+    assert got.unknown == []
+    assert got.terms[0].covered and "세부 재질에 포함" in got.terms[0].how
+
+
+def test_bare_base_alone_stays_unknown():
+    from app.a3_judge.label_read.material_map import map_label_materials
+
+    got = map_label_materials("금속제, 고무제", {"금속제(불소수지도장)", "고무제"}, {})
+    assert got.unknown == ["금속제"]

@@ -264,7 +264,9 @@ def _with_memory(shipper_id: str, stored: dict) -> dict:
     terms = apply_memory(shipper_id, stored.get("terms") or [])
     stored = {**stored, "terms": terms}
     stored["code_names"] = sorted({t["code_name"] for t in terms if t.get("code_name")})
-    stored["unknown"] = [t.get("raw", "") for t in terms if not t.get("code_name")]
+    stored["unknown"] = [
+        t.get("raw", "") for t in terms if not t.get("code_name") and not t.get("covered")
+    ]
     return stored
 
 
@@ -467,6 +469,18 @@ def row_source(row_id: str, source: str, ref: str = "") -> dict:
     if not row:
         raise AppError("not_found", "행이 없습니다.", 404)
     return source_detail(row, source, ref)
+
+
+@router.post("/{row_id}/factory-ai")
+def judge_factory_ai(row_id: str) -> dict:
+    """[AI로 주소 비교] 서류 제조사 주소 ↔ 등록 공장 주소(12/09). 참고 의견만, 칸은 안 바꿈."""
+    from app.a3_judge.factory.ai_match import compare
+
+    row = work_db.get_row(row_id)
+    if not row:
+        raise AppError("not_found", "행이 없습니다.", 404)
+    maker = judge_detail(row, work_db.list_rows(row.shipper_id)).get("maker") or {}
+    return compare(str(maker.get("address") or ""), list(maker.get("candidates") or []))
 
 
 @router.get("/{row_id}")
