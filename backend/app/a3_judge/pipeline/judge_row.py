@@ -850,7 +850,9 @@ def _spec_from_law(row: HistoryRow, ctx: JudgeContext, law: dict | None) -> bool
         memos.append("부위마다 재질 구분이 다름 — 부위별로 확인")
     if isinstance(ctx.rule(RULE_KEY_SPEC), dict) and ctx.rule(RULE_KEY_SPEC):
         memos.append("화주 설정 구분표는 재질 구분에 쓰지 않음(법령 우선, 12/08)")
-    if all(r.outcome == OK for r in results) and not by_part:
+    if all(
+        r.outcome == OK for r in results
+    ):  # 부위 이름 붙이기만으로는 노랑 안 함(12/09 노랑 과다)
         flag = "ok"
     elif value is None or any(r.outcome == HUMAN and not r.value for r in results):
         flag = "need_input"
