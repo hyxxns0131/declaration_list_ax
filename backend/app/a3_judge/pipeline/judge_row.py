@@ -767,6 +767,7 @@ def _spec_from_file_names(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str]
 
 
 REPORT_COLOR_NOTE = "실적 시험성적서 검체 색(색상 칸이 비어 있을 때만) — 확인 필요"
+COLOR_CAND = "색 후보: "  # 화면 근거 창이 후보로 묶음(JudgeEvidence, 12/09 LSY)
 
 
 def _color_from_report(row: HistoryRow, ctx: JudgeContext) -> None:
@@ -775,9 +776,16 @@ def _color_from_report(row: HistoryRow, ctx: JudgeContext) -> None:
     if COLOR_COLUMN not in row.cells and not ctx.rule("group_by_color", False):
         return
     cell = row.cells.get(COLOR_COLUMN)
-    if cell and cell.value:
+    # 서류 색·담당자 값은 덮지 않음. 예전에 성적서에서 채운 값은 다시 계산(후보 근거를 채우려고, 12/09 LSY)
+    from_report = bool(
+        cell
+        and cell.final_value is None
+        and any(e.note.startswith(REPORT_COLOR_NOTE) for e in cell.evidence)
+    )
+    if cell and cell.value and not from_report:
         return
     colors: dict[str, str] = {}  # 색 기본 이름 → 표기(긴 것)
+    parts: dict[str, list[str]] = {}  # 색 표기 → 검체 부위(근거 창 후보에 보임, 12/09 LSY)
     no_hit = ""
     for no in _row_record_nos(row, ctx):
         rec = next((r for r in ctx.records if r.record_no == no), None)
@@ -787,17 +795,40 @@ def _color_from_report(row: HistoryRow, ctx: JudgeContext) -> None:
                 base = re.sub(r"\(.*?\)|\s", "", c)
                 if len(c) > len(colors.get(base, "")):
                     colors[base] = c
+                part = _UNIT_TAG.sub("", sp.part or "").strip()
+                if part and part not in parts.setdefault(base, []):
+                    parts[base].append(part)
                 no_hit = no
     if not colors:
         return
+    # 근거 창 후보: 실적 성적서 검체 색 전부(어느 검체인지 함께) — 고를 게 없어 애매하던 것(12/09 LSY)
+    cand_evs = [
+        ev(
+            "TEST_REPORT",
+            no_hit,
+            f"{COLOR_CAND}{c}" + (f" (검체 {', '.join(parts[b])})" if parts.get(b) else ""),
+        )
+        for b, c in colors.items()
+    ]
+    picked = colors
     if len(colors) > 1:
         up = re.sub(r"\s", "", (row.text(C_NAME_KO) + row.text(C_NAME_EN)).upper())
-        colors = {b: c for b, c in colors.items() if color_words_in(c, up) or b in up}
-        if len(colors) != 1:
-            return
-    ((_, color),) = colors.items()
-    note = f"{REPORT_COLOR_NOTE}: 실적 {no_hit}"
-    row.set_ai(COLOR_COLUMN, color, [ev("TEST_REPORT", no_hit, note)], flag="need_check", memo=note)
+        picked = {b: c for b, c in colors.items() if color_words_in(c, up) or b in up}
+    if len(picked) != 1:
+        note = f"실적 {no_hit} 성적서 검체 색이 여러 개 — 제품에 맞는 색 고르기"
+        row.set_ai(COLOR_COLUMN, None, cand_evs, flag="need_check", memo=note)
+        return
+    ((base, color),) = picked.items()
+    why = f" · 검체 {', '.join(parts[base])}" if parts.get(base) else ""
+    why += " · 제품명에 든 색" if len(colors) > 1 else " · 성적서 검체 색이 하나"
+    note = f"{REPORT_COLOR_NOTE}: 실적 {no_hit}{why}"
+    row.set_ai(
+        COLOR_COLUMN,
+        color,
+        [ev("TEST_REPORT", no_hit, note), *cand_evs],
+        flag="need_check",
+        memo=note,
+    )
 
 
 LAW_REF = "law_report"

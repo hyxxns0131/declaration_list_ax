@@ -75,8 +75,23 @@ function specOptions(row: HistoryRow): Option[] {
   }));
 }
 
+/** 색상 후보: 칸 근거의 '색 후보: <색> (검체 …)' — 실적 성적서 검체 색 전부(12/09 LSY) */
+const COLOR_CAND = "색 후보: ";
+function colorOptions(row: HistoryRow): Option[] {
+  const out: Option[] = [];
+  for (const e of row.cells[COLOR_EVIDENCE_COLUMN]?.evidence ?? []) {
+    if (!e.note.startsWith(COLOR_CAND)) continue;
+    const rest = e.note.slice(COLOR_CAND.length);
+    const m = rest.match(/^(.*?)\s\((검체 .*)\)$/);
+    const value = (m ? m[1] : rest).trim();
+    if (value && !out.some((o) => o.value === value))
+      out.push({ value, label: value, note: [m?.[2], e.ref && `실적 ${e.ref}`].filter(Boolean).join(" · ") });
+  }
+  return out;
+}
+
 function options(kind: ViewKind, d: JudgeDetail, row: HistoryRow): Option[] {
-  if (kind === "color") return [];
+  if (kind === "color") return colorOptions(row);
   if (kind === "spec") return specOptions(row);
   if (kind === "material")
     return (d.material?.candidates ?? []).map((v) => ({ value: v, label: v }));
@@ -173,7 +188,9 @@ export function JudgeEvidence({
   const opts = detail ? options(kind, detail, row) : [];
   // 재질 구분: 성적서 후보 줄은 아래 '후보'에 구분별로 묶여 보이므로 근거 목록에서는 뺀다(12/08 LSY: 너무 길다)
   const evidence = (cell?.evidence ?? []).filter(
-    (e) => kind !== "spec" || !e.note.startsWith(SPEC_CAND),
+    (e) =>
+      (kind !== "spec" || !e.note.startsWith(SPEC_CAND)) &&
+      (kind !== "color" || !e.note.startsWith(COLOR_CAND)),
   );
 
   return (
