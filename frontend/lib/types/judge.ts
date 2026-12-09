@@ -59,6 +59,7 @@ export interface ItemSheetPreview {
   record_nos: string[];
   bl_nos?: string[]; // 품목사항 공통정보 B/L번호(12/03)
   missing_record_rows: string[];
+  record_map?: { record_no: string; items: string[] }[]; // 실적 2개 이상일 때 실적별 품목(12/09)
 }
 
 export interface ItemSheetOut {
