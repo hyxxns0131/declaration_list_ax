@@ -57,6 +57,7 @@ TAG_RECORD = "실적"
 TAG_MAKER = "제조사"
 TAG_SPEC = "재질 구분"
 TAG_MATERIAL_RULE = "재질 규칙"
+TAG_MATERIAL_TYPO = "재질 오타"  # 자료의 재질 오타를 공식 코드명으로 맞췄을 때 비고 끝에(12/09 LSY, 확인 필요 아님)
 TAG_RECORD_RULE = "실적 규칙"
 TAG_PHOTO = "현품 사진"
 TAG_COLOR_PHOTO = "색상 사진"
@@ -1869,6 +1870,8 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
     if not row.model and past and m.flag == "ok":
         m.flag, m.memo = "need_check", "모델 코드 없음: 영문명으로 찾은 이력 — 확인 필요"
     row.set_ai(C_MATERIAL, m.value, m.evidence, flag=m.flag, memo=m.memo)
+    typo = ", ".join(f"{a} → {b}" for a, b in m.typo_fixes.items())
+    row.set_note(TAG_MATERIAL_TYPO, f"자료 재질 오타 맞춤: {typo}" if typo else None)
 
     _spec_report_first(row, ctx, past)  # 재질 구분만 성적서 → 같은 모델 이력 순서(HS 요청 12/08)
     maker_detail = _maker(row, past, ctx, product)

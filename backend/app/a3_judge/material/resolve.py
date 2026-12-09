@@ -28,6 +28,7 @@ class MaterialResult(BaseModel):
     flag: Flag = "ok"
     memo: str = ""
     candidates: list[str] = PField(default_factory=list)  # 다른 근거가 말한 재질(담당자가 고른다)
+    typo_fixes: dict[str, str] = PField(default_factory=dict)  # 오타로 보고 맞춘 것 {원래: 공식 이름} (비고 끝에)
 
 
 def resolve_material(
@@ -74,7 +75,10 @@ def resolve_material(
             value=MISSING_TEXT.format(model=model or "모델 미상"), evidence=evs, flag="need_input"
         )
 
-    norm = [(normalize(raw, aliases, set(known) if known else None), ev) for raw, ev in found]
+    fixes: dict[str, str] = {}
+    norm = [
+        (normalize(raw, aliases, set(known) if known else None, fixes), ev) for raw, ev in found
+    ]
     (value, uncertain), _ = norm[0]
     evidence = [ev for _, ev in norm]
     others = []
@@ -101,7 +105,12 @@ def resolve_material(
     if photo:
         evidence.append(photo)
     return MaterialResult(
-        value=value, evidence=evidence, flag=flag, memo=memo, candidates=[value, *others]
+        value=value,
+        evidence=evidence,
+        flag=flag,
+        memo=memo,
+        candidates=[value, *others],
+        typo_fixes=fixes,
     )
 
 

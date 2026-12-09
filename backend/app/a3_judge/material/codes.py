@@ -33,21 +33,31 @@ def split_materials(text: str) -> list[str]:
 
 
 def normalize(
-    text: str, aliases: dict[str, str], known: set[str] | None = None
+    text: str,
+    aliases: dict[str, str],
+    known: set[str] | None = None,
+    fixes: dict[str, str] | None = None,
 ) -> tuple[str, bool]:
-    """(정리한 재질, 확인 필요 여부). 순수 함수."""
+    """(정리한 재질, 확인 필요 여부). 순수 함수.
+    공식 코드명의 뚜렷한 오타는 그 이름으로 맞추고 확인 필요로 보지 않는다 — 맞춘 것은 fixes에 {원래: 맞춘 이름}
+    (12/09 LSY: '가열조용' 같은 오타는 확인 필요 대신 비고 끝에 적어 둔다)."""
     out: list[str] = []
     uncertain = False
     lower = {k.lower(): v for k, v in aliases.items()}
     for t in split_materials(text):
         name = lower.get(t.lower(), t)
         if known is not None and name not in known:
-            uncertain = True
             # 공식 코드명의 뚜렷한 오타('무착색유리제(가열조용)')면 그 코드명으로 맞춘다(12/08 LSY: 같은 재질이
-            # 오타 때문에 후보 두 개로 갈리던 것). 확인 필요 표시는 남긴다
+            # 오타 때문에 후보 두 개로 갈리던 것). 안전 규칙은 material/equiv.typo_of
             from app.a3_judge.material.equiv import typo_of
 
-            name = typo_of(name, known) or name
+            fixed = typo_of(name, known)
+            if fixed:
+                if fixes is not None:
+                    fixes[name] = fixed
+                name = fixed
+            else:
+                uncertain = True
         if name not in out:
             out.append(name)
     return ", ".join(sorted(out)), uncertain

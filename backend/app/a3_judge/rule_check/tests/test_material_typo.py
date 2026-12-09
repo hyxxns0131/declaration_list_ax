@@ -13,7 +13,7 @@ def test_typo_one_letter_missing_with_close_sibling():
 def test_normalize_fixes_typo_but_keeps_check():
     value, uncertain = normalize("무착색유리제(가열조용), 고무제", {}, set(KNOWN))
     assert value == "고무제, 무착색유리제(가열조리용)"
-    assert uncertain
+    assert not uncertain  # 오타 맞춤은 확인 필요 아님(비고 끝에 적음, 12/09)
 
 
 def test_no_guess_when_far():
