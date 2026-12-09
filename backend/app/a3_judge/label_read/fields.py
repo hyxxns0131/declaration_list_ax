@@ -71,6 +71,7 @@ IGNORE: tuple[str, ...] = (  # 아는 항목이지만 쓰지 않음(모르는 �
     "사용상주의사항",
     "주의사항",
 )
+TITLE_WIN = 1000  # 제목이 보이면 더하는 점수(항목 수보다 늘 크게)
 TITLE_WORDS = (  # 라벨 사진인지 알아보는 글자(띄어쓰기 없앤 글자로 비교) — 11/30 A사 라벨 제목 확인
     "한글표시사항",
     "한글표시",
@@ -205,7 +206,9 @@ class LabelFields(BaseModel):
 def label_score(lines: list[str]) -> int:
     """라벨 사진일수록 큰 수: 제목 글자 + 아는 항목 이름 수."""
     joined = _key("".join(lines))
-    score = sum(3 for w in TITLE_WORDS if w in joined)
+    # 제목('식품표시광고법에 의한 한글표시사항' 등)이 보이는 사진이 무조건 이긴다 — 글자가 아주 많은 다른 사진이
+    # 항목 이름 점수로 라벨을 이기던 문제(12/08 LSY, B사 주방용품 엑셀)
+    score = TITLE_WIN if any(w in joined for w in TITLE_WORDS) else 0
     for line in lines:
         score += sum(1 for name, _ in split_items(line) if _match(name) not in (None, "IGNORE"))
     return score
@@ -243,3 +246,11 @@ def parse_fields(
             out.model = expect_model
             out.model_confirmed = True
     return out
+
+
+def from_title(lines: list[str]) -> list[str]:
+    """제목 줄이 있으면 그 줄부터만(라벨을 필두로 관련 내용, 12/08 LSY). 없으면 그대로."""
+    for i, line in enumerate(lines):
+        if any(w in _key(line) for w in TITLE_WORDS):
+            return lines[i:]
+    return lines

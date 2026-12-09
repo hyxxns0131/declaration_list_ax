@@ -37,11 +37,26 @@ function matches(src: string, e: Evidence): boolean {
   return src === "PHOTO" ? e.source === "PHOTO" || e.source === "LABEL" : e.source === src;
 }
 
+type DocFile = ModelDocs["files"][number];
+// 사진·라벨 중 이 모델과 이름이 안 맞고 고르지도 않은 것은 접음(서류·폴더는 늘 보임). 맞는 사진이 하나도 없으면 다 보임
+const isPhoto = (f: DocFile) => f.kind === "image" || f.kind === "excel";
+const folded = (fs: DocFile[]) => {
+  const photos = fs.filter(isPhoto);
+  if (!photos.some((f) => f.chosen || (f.score ?? 0) > 0)) return new Set<string>();
+  return new Set(photos.filter((f) => !f.chosen && !((f.score ?? 0) > 0)).map((f) => f.id));
+};
+const hiddenCount = (fs: DocFile[]) => folded(fs).size;
+const shownFiles = (fs: DocFile[], more: boolean) => {
+  const hide = folded(fs);
+  const rank = (f: DocFile) => (f.chosen ? 0 : !isPhoto(f) ? 1 : (f.score ?? 0) > 0 ? 2 : 3);
+  return fs.filter((f) => more || !hide.has(f.id)).sort((a, b) => rank(a) - rank(b) || (b.score ?? 0) - (a.score ?? 0));
+};
 // 재질 카드 ④ 안: 드라이브 모델 자료 목록(가린 이름·종류만). 원본은 화주 정보가 있어 화면으로 받지 않는다(담당자 요청 11/30)
 function ModelDocsList({ rowId }: { rowId: string }) {
   const [docs, setDocs] = useState<ModelDocs | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [open, setOpen] = useState(false);
+  const [more, setMore] = useState(false);
   useEffect(() => {
     setDocs(null);
     setError(null);
@@ -62,12 +77,19 @@ function ModelDocsList({ rowId }: { rowId: string }) {
       )}
       {open && docs?.ok && (
         <Modal title={D.docsTitle} onClose={() => setOpen(false)} width={560}>
-          <div style={{ color: colors.muted, wordBreak: "break-all" }}>{docs.path}</div>
+          <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
+            <span style={{ color: colors.muted, wordBreak: "break-all" }}>{docs.path}</span>
+            {/* 드라이브에서 이 폴더 바로 열기(12/08 LSY) */}
+            {docs.folder_url && (
+              <a href={docs.folder_url} target="_blank" rel="noreferrer" style={{ textDecoration: "none" }}>
+                <Button small>{D.docsDrive}</Button>
+              </a>
+            )}
+          </div>
           <div style={{ color: colors.muted }}>{D.docsPrivate}</div>
-          {docs.photo_mode === "per_declaration" && <div style={{ color: colors.needCheck, fontSize: font.sm }}>{D.docsPerDecl}</div>}
-          {docs.basis === "record" && <div style={{ color: colors.needCheck, fontSize: font.sm }}>{D.docsRecord}</div>}
+          {/* 12/08 LSY: 보라색 안내 문구 뺌. 사진이 많으면 이 모델과 이름이 맞는 것·고른 것만 먼저, 나머지는 접음 */}
           <ul style={list}>
-            {docs.files.map((f) => (
+            {shownFiles(docs.files, more).map((f) => (
               <li key={f.id} style={item}>
                 <Badge tone={f.kind === "precise" ? "needCheck" : "info"}>{D.docsKind[f.kind] ?? f.kind}</Badge>{" "}
                 <span style={{ wordBreak: "break-all" }}>{f.name}</span>
@@ -90,6 +112,11 @@ function ModelDocsList({ rowId }: { rowId: string }) {
               </li>
             ))}
           </ul>
+          {hiddenCount(docs.files) > 0 && (
+            <button type="button" style={linkText} onClick={() => setMore((m) => !m)}>
+              {more ? D.docsLess : D.docsMore(hiddenCount(docs.files))}
+            </button>
+          )}
         </Modal>
       )}
     </div>

@@ -65,7 +65,7 @@ def _find(parent: str, names: list[str], h: dict[str, str]) -> dict | None:
     kids = [k for k in drive.list_children(parent, h) if k.get("mimeType") == drive.FOLDER_MIME]
     for want in names:
         for k in kids:
-            if k.get("name") == want:
+            if drive.same_name(k.get("name"), want):
                 return k
     return None
 

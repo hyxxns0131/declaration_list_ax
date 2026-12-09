@@ -14,6 +14,7 @@ import { DeclarationRowsTable, MODEL_COLUMN } from "@/components/judge/Declarati
 import { primaryColumn } from "@/components/judge/groupDiff";
 import { RowFilter, emptyFilter, needsCheck, passes } from "@/components/judge/RowFilter";
 import type { RowFilterState } from "@/components/judge/RowFilter";
+import { InfoTip } from "@/components/judge/InfoTip";
 import { scheduleHistorySync } from "@/components/judge/historySync";
 import { useSheetGrid } from "@/components/judge/useSheetGrid";
 import { hasRed, useRequiredColumns } from "@/components/judge/cellLevel";
@@ -293,7 +294,7 @@ export default function JudgePage() {
         </table>
         </div>
         <div style={{ fontSize: font.sm, color: colors.muted, marginTop: space.xs }}>
-          {sumGrid.copied ? P.gridCopied : P.tab4Hint}
+          {sumGrid.copied ? P.gridCopied : <InfoTip lines={JUDGE.info.summary} />}
         </div>
         </Card>
       )}

@@ -86,3 +86,32 @@ def test_report_superset_whole_flow():
     r = resolve_material("DEMO-M01", None, ALIASES, product=prod, records=[REC])
     assert r.value == "금속제" and r.flag == "ok"
     assert "고무제, 금속제" in r.candidates
+
+
+def test_report_coarse_names_not_conflict():
+    from app.a3_judge.material.resolve import _report_overlaps
+
+    mine = {"고무제", "금속제(불소수지도장)", "스테인레스", "폴리프로필렌"}
+    rep = {"고무제", "금속제", "불소수지", "폴리프로필렌"}
+    assert _report_overlaps(mine, rep, {}, None)
+    assert not _report_overlaps({"유리제"}, {"폴리프로필렌"}, {}, None)
+
+
+def test_report_to_code_names():
+    from app.a3_judge.material.resolve import to_code_names
+
+    known = {
+        "고무제",
+        "금속제(불소수지도장)",
+        "금속제(크롬도금)",
+        "불소수지",
+        "폴리프로필렌",
+        "스테인레스",
+    }
+    assert to_code_names("고무제, 금속제, 불소수지, 폴리프로필렌", {}, known) == (
+        "고무제, 금속제(불소수지도장), 폴리프로필렌"
+    )
+    assert to_code_names("불소수지", {}, None) == "불소수지"
+    # 불소수지만 있으면 불소수지 코드명 그대로, 금속제만 있으면 그대로(코드명 확인 필요로 남음)
+    assert to_code_names("불소수지, 고무제", {}, known) == "고무제, 불소수지"
+    assert to_code_names("금속제", {}, known) == "금속제"

@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ClipboardEvent, CSSProperties, KeyboardEvent, MouseEvent } from "react";
 
+import { InfoTip } from "@/components/judge/InfoTip";
 import { onHistorySync, scheduleHistorySync, watchSheetChecks } from "@/components/judge/historySync";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import { diffValue, fixedDiffColumn, shipperDiffColumn } from "@/components/judge/groupDiff";
@@ -21,9 +22,11 @@ import { toTsv } from "@/components/judge/useSheetGrid";
 import { Button } from "@/components/ui/Button";
 import { ErrorLine } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
-import { patchCell } from "@/lib/api/history";
+import { moveToGroup, patchCell, undoGroups } from "@/lib/api/history";
 import type { HistorySheetOut } from "@/lib/api/judge";
 import { fmtCell, shown } from "@/lib/format";
+import { keepInView } from "@/components/judge/keepInView";
+import { COL_LINE, GROUP_LINE, HEAD_LINE, ROW_LINE } from "@/components/judge/rowLine";
 import { YELLOW_BG, YELLOW_INK, YELLOW_MARK, cellLevel, useRequiredColumns } from "@/components/judge/cellLevel";
 import type { RequiredColumns } from "@/lib/api/judge";
 import { JUDGE } from "@/lib/text/judge";
@@ -37,38 +40,44 @@ const MATERIAL_COL = "재질 (재질 코드명으로 작성, 가나다 순으로
 const th = {
   textAlign: "left",
   padding: "6px 8px",
-  borderBottom: `1px solid ${colors.border}`,
-  borderRight: `1px solid ${colors.border}`,
+  borderBottom: `1px solid ${HEAD_LINE}`, // 머리글 아래 진하게(12/08 기업 피드백)
+  borderRight: `1px solid ${COL_LINE}`,
   fontSize: font.sm,
   whiteSpace: "nowrap",
   position: "sticky",
   top: 0,
-  background: colors.bg,
+  background: "#d9d9d9", // 검역이력 머리글 회색(엑셀·구글 시트와 같게, 12/08 기업 피드백)
   zIndex: 2,
 } as const;
 // 왼쪽 고정 칸: 신고건·B/L (가로로 넘겨도 어느 행인지 보이게)
-const STICKY_LEFT = [0]; // 신고건 칸만 고정(B/L은 고정 안 함), 너비는 내용에 딱 맞게(12/03)
+// 맨 왼쪽 = 구분 칸(엑셀 복사·선택 대상 아님, 12/08 LSY), 그 오른쪽 = 신고건 칸. 둘 다 고정
+const STICKY_LEFT: (number | string)[] = ["var(--dw, 110px)"];
 const stickyCol = (c: number, bg: string) =>
   c < STICKY_LEFT.length ? ({ position: "sticky", left: STICKY_LEFT[c], background: bg, zIndex: 3, boxSizing: "border-box" } as const) : {};
 // 신고건 칸 고정 너비 + 그 옆 구분 칸(따로 한 칸, 12/04 LSY): 둘 다 왼쪽 고정, 구분 오른쪽에 진한 선으로 B/L과 나눔
-const GROUP_W = 150;
-const DIFF_W = 170;
+// 머리글 오른쪽 끝을 끌어 바꿀 수 있음(표의 CSS 변수 --gw·--dw, 12/08 LSY). 구분 칸 기본은 좁게(170 → 110)
+// 고른 범위 칠(엑셀 선택 색처럼 연한 파랑)
+const SEL_BG = "#e6effc"; // 고른 범위 채움(연하게, 12/09)
+const SEL_EDGE = "#1a73e8"; // 고른 범위 바깥 선
+const GROUP_KEY = "__group";
+const DIFF_KEY = "__diff";
+const GROUP_W = "var(--gw, 150px)";
+const DIFF_W = "var(--dw, 110px)";
 const diffCell = (bg: string) =>
   ({
     position: "sticky",
-    left: GROUP_W,
+    left: 0,
     zIndex: 3, // 뒤 칸이 비쳐 지나가지 않게 + 너비를 선 포함으로 맞춤(separate 표, 12/05 LSY)
     boxSizing: "border-box",
     background: bg,
     width: DIFF_W,
     minWidth: DIFF_W,
     maxWidth: DIFF_W,
-    borderRight: `2px solid ${colors.border}`, // 얇고 연하게(12/05 LSY)
-  }) as const;
+    }) as const;
 const tdBase = {
   padding: "4px 8px",
-  borderBottom: `1px solid ${colors.border}`,
-  borderRight: `1px solid ${colors.border}`, // 연한 세로 구분선(엑셀 격자)
+  borderBottom: `1px solid ${ROW_LINE}`, // 가로줄 진하게(12/08 기업 피드백)
+  borderRight: `1px solid ${COL_LINE}`, // 세로 구분선(엑셀 격자, 12/08 진하게)
   userSelect: "none" as const, // 끌어서 칸 고를 때 브라우저 글자 선택(회색 칠) 막음 — 복사는 Ctrl+C(칸 단위), 12/08 LSY
   fontSize: font.sm,
   whiteSpace: "nowrap",
@@ -82,7 +91,7 @@ type Pos = { r: number; c: number };
 
 const NOTE_COL = "비고"; // 마우스 올림 글자만 ⚠️마다 줄바꿈(칸은 한 줄)
 const WIDTH_KEY = "lsy.finalEdit.colWidths";
-type Line = { row: HistoryRow; group: string; newGroup: boolean; vals: string[]; declId: string; declRows: string[]; matColor?: string; diff?: string };
+type Line = { row: HistoryRow; group: string; newGroup: boolean; vals: string[]; declId: string; declRows: string[]; matColor?: string; diff?: string; diffShort?: string };
 
 function toValue(column: string, text: string): CellValue {
   const t = text.trim();
@@ -104,6 +113,8 @@ type RowProps = {
   columns: string[];
   selFrom: number; // 이 줄에서 고른 칸 범위(없으면 -1)
   selTo: number;
+  selTop: boolean; // 고른 범위의 맨 위·맨 아래 줄(바깥 테두리, 12/09)
+  selBottom: boolean;
   curC: number; // 이 줄의 지금 칸(없으면 -1) — Tab으로 들어올 칸
   firstRow: boolean;
   editC: number;
@@ -122,21 +133,21 @@ type RowProps = {
 function diffTdOf(line: Line, lock: boolean) {
   return (
     <td key="diff" title={line.diff || undefined} style={{ ...tdBase, ...diffCell(lock ? colors.bgSubtle : colors.bg), color: colors.text }}>
-      {line.diff ?? ""}
+      {line.diffShort ?? line.diff ?? ""}
     </td>
   );
 }
 
-const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, picked, pickable, onPick, req }: RowProps) {
+const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, selTop, selBottom, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, picked, pickable, onPick, req }: RowProps) {
   const lock = locked(line.row);
   // 확인할 칸 이름 — 가로로 넘기기 전에도 보이게 맨 앞(신고건 칸)에 ⚠ 표시(피드백 11월 '첫 열에 느낌표', 12/03)
   // 12/08 LSY: ⚠는 빨강(꼭 필요한 칸이 비었거나 서류끼리 다름) 칸만
   // 빨강 칸이 있으면 빨간 ⚠, 확인할(노랑) 칸만 있으면 노란 ⚠
   const reds = columns.filter((col) => cellLevel(line.row, col, req) === "red");
-  const yellows = reds.length ? [] : columns.filter((col) => cellLevel(line.row, col, req) === "yellow");
-  const issues = reds.length ? reds : yellows;
-  const warn = issues.length > 0 && (
-    <span title={F.rowIssues(issues)} aria-label={F.rowIssues(issues)} style={{ color: reds.length ? colors.mismatch : YELLOW_MARK, fontWeight: 700 }}>
+  const yellows = columns.filter((col) => cellLevel(line.row, col, req) === "yellow");
+  const tip = F.rowIssues(reds, yellows);
+  const warn = (reds.length > 0 || yellows.length > 0) && (
+    <span title={tip} aria-label={tip} style={{ color: reds.length ? colors.mismatch : YELLOW_MARK, fontWeight: 700 }}>
       ⚠
     </span>
   );
@@ -181,17 +192,20 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
             style={{
               ...tdBase,
               // 신고건 경계 굵은 선: tr 대신 칸에 그림(선이 칸과 같이 움직이게, 12/05 LSY)
-              borderTop: line.newGroup && r > 0 ? `3px solid ${colors.border}` : undefined,
+              borderTop: line.newGroup && r > 0 ? `2px solid ${GROUP_LINE}` : undefined,
               // 칸 너비: 머리글에서 끌어 바꾼 값(표의 CSS 변수 --w{c}, 12/04 LSY). 없으면 기본(최대 260)
               ...(c === 0
-                ? { width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W }
+                ? { width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W, borderRight: `1px solid ${HEAD_LINE}` }
                 : { width: `var(--w${c}, auto)`, maxWidth: `var(--w${c}, 260px)` }),
               ...stickyCol(c, check ? softBg : lock ? colors.bgSubtle : colors.bg),
               cursor: canEdit ? "cell" : "default",
               // 문제 칸(12/04): 빨간 굵은 글자로만 표시(LSY: 색·표시 중 하나만). 빈 칸은 '확인 필요'
               color: check ? ink : c === 0 ? colors.muted : colors.text, // 고칠 수 없는 칸도 진하게(12/04)
               fontWeight: check || (c === 0 && line.newGroup) ? 700 : 400,
-              background: check
+              // 끌어서 고른 범위는 엑셀처럼 연한 파랑으로 칠하고, 지금 칸만 테두리(12/08 LSY — 칸마다 테두리면 따로따로 골라진 것처럼 보였음)
+              background: sel && curC !== c
+                ? SEL_BG
+                : check
                 ? softBg
                 : c < STICKY_LEFT.length
                   ? lock
@@ -200,12 +214,16 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
                   : columns[c - 1] === MATERIAL_COL
                     ? line.matColor // 원본 시트처럼 같은 재질 = 같은 색(12/01)
                     : undefined,
-              boxShadow: sel
-                ? `inset 0 0 0 2px ${colors.primary}`
-                : manual
-                    ? `inset 3px 0 0 ${colors.edited}`
-                    : "none",
-            }}
+              // 고른 범위: 연한 파랑 + 바깥에만 진한 파란 선, 지금 칸은 굵은 테두리(구글 시트처럼, 12/09 LSY)
+              boxShadow: [
+                curC === c ? `inset 0 0 0 2px ${colors.primary}` : "",
+                sel && selTop ? `inset 0 1px 0 ${SEL_EDGE}` : "",
+                sel && selBottom ? `inset 0 -1px 0 ${SEL_EDGE}` : "",
+                sel && c === selFrom ? `inset 1px 0 0 ${SEL_EDGE}` : "",
+                sel && c === selTo ? `inset -1px 0 0 ${SEL_EDGE}` : "",
+                curC !== c && manual ? `inset 3px 0 0 ${colors.edited}` : "",
+              ].filter(Boolean).join(", ") || "none",
+              }}
           >
             {editC === c ? (
               <input
@@ -233,7 +251,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
               <span style={{ display: "grid", gridTemplateColumns: "16px 62px 16px 26px", alignItems: "center", gap: 4 }}>
                 {box}
                 <span style={{ whiteSpace: "nowrap" }}>{line.newGroup ? v : ""}</span>
-                <span style={{ textAlign: "center" }}>{warn}</span>
+                <span title={warn ? tip : undefined} style={{ textAlign: "center", display: "block", padding: "6px 0", margin: "-6px 0" }}>{warn}</span>
                 <span>
                   {line.newGroup && line.declId ? (
                     <ItemSheetButton shipperId={shipperId} selectedRowIds={line.declRows} declarationId={line.declId} onCreated={noop} lazy compact />
@@ -247,7 +265,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
             )}
           </td>
         );
-      }).flatMap((td, c) => (c === 0 ? [td, diffTdOf(line, lock)] : [td]))}
+      }).flatMap((td, c) => (c === 0 ? [diffTdOf(line, lock), td] : [td]))}
     </tr>
   );
 });
@@ -257,11 +275,13 @@ export function FinalEditTable({
   rows,
   decls,
   columns,
+  onGroupsChanged,
 }: {
   shipperId: string;
   rows: HistoryRow[];
   decls: Declaration[];
   columns: string[];
+  onGroupsChanged?: () => void; // 신고건 합치기·나누기 뒤 행·신고건 다시 읽기(12/08)
 }) {
   const [data, setData] = useState<HistoryRow[]>(rows);
   const req = useRequiredColumns();
@@ -312,11 +332,26 @@ export function FinalEditTable({
     window.addEventListener("mousemove", move);
     window.addEventListener("mouseup", up);
   };
+  const resizer = (key: string) => (
+    <span
+      role="separator"
+      aria-orientation="vertical"
+      title={F.resizeCol}
+      onMouseDown={(e) => startResize(e, key)}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        setWidth(key, undefined);
+      }}
+      style={{ position: "absolute", top: 0, right: 0, width: 7, height: "100%", cursor: "col-resize", zIndex: 6 }}
+    />
+  );
   const colVars = useMemo(() => {
     const out: Record<string, string> = {};
     columns.forEach((c, j) => {
       if (widths[c]) out[`--w${j + 1}`] = `${widths[c]}px`;
     });
+    if (widths[GROUP_KEY]) out["--gw"] = `${widths[GROUP_KEY]}px`;
+    if (widths[DIFF_KEY]) out["--dw"] = `${widths[DIFF_KEY]}px`;
     return out;
   }, [columns, widths]);
 
@@ -348,7 +383,7 @@ export function FinalEditTable({
   // 신고건 순서대로, 신고건 밖 행은 맨 뒤. 칸 글자는 행이 바뀔 때만 다시 만든다
   const all = useMemo(() => {
     const byId = new Map(data.map((r) => [r.row_id, r]));
-    const out: { row: HistoryRow; group: string; declId: string; declRows: string[]; diff?: string }[] = [];
+    const out: { row: HistoryRow; group: string; declId: string; declRows: string[]; diff?: string; diffShort?: string }[] = [];
     const used = new Set<string>();
     decls.forEach((d, i) => {
       d.row_ids.forEach((id) => {
@@ -360,6 +395,27 @@ export function FinalEditTable({
       });
     });
     data.filter((r) => !used.has(r.row_id)).forEach((r) => out.push({ row: r, group: F.noGroup, declId: "", declRows: [], diff: diffValue(r, diffCol) }));
+    // 구분 칸은 좁아서 앞부분이 같으면(예: 'STONEWARE (…') 다 똑같아 보임 → 같은 신고건 안에서 공통 앞부분을 빼고 다른 부분만 보임(12/08 LSY). 전체는 마우스를 올리면
+    const byDecl = new Map<string, typeof out>();
+    out.forEach((l) => byDecl.set(l.declId || l.row.row_id, [...(byDecl.get(l.declId || l.row.row_id) ?? []), l]));
+    for (const ls of byDecl.values()) {
+      const vals = ls.map((l) => l.diff ?? "").filter(Boolean);
+      if (vals.length < 2 || new Set(vals).size < 2) continue;
+      // 행마다: 다른 행과 가장 길게 같은 앞부분을 뺀다(12/09 LSY: SET 행 하나만 달라도 전부 'STONEWARE (…'로 보이던 것)
+      const common = (x: string, y: string) => {
+        let n = 0;
+        while (n < x.length && n < y.length && x[n] === y[n]) n += 1;
+        return n;
+      };
+      ls.forEach((l) => {
+        const v = l.diff ?? "";
+        if (!v) return;
+        const n = Math.max(0, ...vals.filter((o) => o !== v).map((o) => common(v, o)));
+        const cut = v.slice(0, n).search(/[\s(,/-][^\s(,/-]*$/); // 단어 경계까지만 자름
+        const k = cut > 0 ? cut + 1 : 0;
+        if (k >= 4) l.diffShort = `…${v.slice(k)}`;
+      });
+    }
     return out;
   }, [data, decls, diffCol]);
 
@@ -393,7 +449,9 @@ export function FinalEditTable({
   useEffect(() => {
     if (!cur || !keyMove.current) return;
     keyMove.current = false;
-    tableRef.current?.querySelector<HTMLElement>(`:scope > tbody > tr > td[data-r="${cur.r}"][data-c="${cur.c}"]`)?.focus();
+    const el = tableRef.current?.querySelector<HTMLElement>(`:scope > tbody > tr > td[data-r="${cur.r}"][data-c="${cur.c}"]`);
+    el?.focus({ preventScroll: true });
+    keepInView(el);
   }, [cur]);
 
   const a = anchor ?? cur;
@@ -404,7 +462,8 @@ export function FinalEditTable({
     linesRef.current = lines;
   }, [lines]);
   // 되돌리기(Ctrl+Z): 고치기 한 번(입력·붙여넣기·지우기)마다 고치기 전 확정 값을 쌓아 둔다
-  const undoRef = useRef<{ rowId: string; column: string; prev: CellValue | null }[][]>([]);
+  // 신고건 합치기·빼기·초기화는 하기 전 묶음(행마다 손 묶음 id)을 쌓는다(12/08 LSY, 묶음 되돌리기)
+  const undoRef = useRef<({ rowId: string; column: string; prev: CellValue | null }[] | { group: Record<string, string | null> })[]>([]);
   const remember = (batch: { row: HistoryRow; column: string }[]) => {
     if (!batch.length) return;
     undoRef.current.push(batch.map((b) => ({ rowId: b.row.row_id, column: b.column, prev: (b.row.cells[b.column]?.final_value ?? null) as CellValue | null })));
@@ -414,12 +473,27 @@ export function FinalEditTable({
   useEffect(() => {
     const up = () => {
       dragRef.current = false;
+      headDragRef.current = false;
     };
     window.addEventListener("mouseup", up);
     return () => window.removeEventListener("mouseup", up);
   }, []);
+  // 머리글 누르면 그 열 전체 선택 + 복사 때 머리글도 같이(엑셀처럼, 12/08 LSY). Shift+누르기 = 열 범위 넓히기
+  const [withHead, setWithHead] = useState(false);
+  const headDragRef = useRef(false);
+  const dragCol = (c: number) => {
+    if (headDragRef.current && nRows) setCur({ r: nRows - 1, c });
+  };
+  const pickCol = (c: number, shift: boolean) => {
+    if (!nRows) return;
+    headDragRef.current = true; // 머리글 끌어 여러 열 고르기(12/09)
+    if (!shift || !withHead) setAnchor({ r: 0, c });
+    setCur({ r: nRows - 1, c });
+    setWithHead(true);
+  };
   const onDown = useCallback((r: number, c: number, shift: boolean) => {
     dragRef.current = true;
+    setWithHead(false);
     setCur({ r, c });
     if (!shift) setAnchor({ r, c });
   }, []);
@@ -479,9 +553,10 @@ export function FinalEditTable({
     if (!line) return;
     const column = columns[ed.c - 1];
     const before = String(shown(line.row.cells[column]) ?? "");
-    // 12/08 LSY: 값을 안 바꾸고 Enter = 이 값이 맞다고 '확인' → 문제 칸(빨강·노랑)이면 확정 값으로 저장해 경고를 끈다
+    // 12/08 LSY: 노란 칸(확인 필요)에서 값을 안 바꾸고 Enter = 이 값이 맞다고 '확인' → 확정 값으로 저장해 노랑을 끈다.
+    // 빨강(꼭 필요한데 없음·서류끼리 다름)은 확인으로 끄지 않는다 — 자료를 채우거나 값을 고르면 꺼진다
     const confirm =
-      ed.text.trim() === before.trim() && !!before.trim() && line.row.cells[column]?.final_value == null && cellLevel(line.row, column, reqRef.current) != null;
+      ed.text.trim() === before.trim() && !!before.trim() && line.row.cells[column]?.final_value == null && cellLevel(line.row, column, reqRef.current) === "yellow";
     if (ed.text.trim() === before.trim() && !confirm) return;
     setError(null);
     try {
@@ -510,21 +585,97 @@ export function FinalEditTable({
 
   // 엑셀에서 복사한 칸(탭·줄바꿈)을 고른 칸부터 붙여 넣기(12/01). 고칠 수 없는 칸(승인 행·계산 칸)은 건너뜀
   const [pasteNote, setPasteNote] = useState("");
-  // 품목사항으로 넘길 행 고르기(12/03 회의): 처음 고른 행의 신고건 안에서만 자유롭게. 다 빼면 다른 신고건도 고를 수 있음
+  // 행 고르기: 품목사항으로 넘기기(한 신고건 안에서만, 12/03 회의) + 신고건 합치기·나누기(여러 신고건, 12/08 기업 피드백).
+  // declId = 처음 고른 행의 신고건(합치기는 여기로 모은다), decls = 고른 행들의 신고건
   const router = useRouter();
-  const [picked, setPicked] = useState<{ declId: string; ids: string[] }>({ declId: "", ids: [] });
+  const [picked, setPicked] = useState<{ declId: string; ids: string[]; decls: Record<string, string> }>({ declId: "", ids: [], decls: {} });
+  const clearPick = () => setPicked({ declId: "", ids: [], decls: {} });
   const onPick = useCallback((line: Line) => {
     setPicked((p) => {
-      if (!line.declId || (p.declId && p.declId !== line.declId)) return p;
-      const ids = p.ids.includes(line.row.row_id) ? p.ids.filter((x) => x !== line.row.row_id) : [...p.ids, line.row.row_id];
-      return { declId: ids.length ? line.declId : "", ids };
+      if (!line.declId) return p;
+      const id = line.row.row_id;
+      const decls = { ...p.decls };
+      const ids = p.ids.includes(id) ? p.ids.filter((x) => x !== id) : [...p.ids, id];
+      if (ids.includes(id)) decls[id] = line.declId;
+      else delete decls[id];
+      return { declId: ids.length ? decls[ids[0]] : "", ids, decls };
     });
   }, []);
+  const pickedDecls = [...new Set(Object.values(picked.decls))];
+  const oneDecl = pickedDecls.length === 1;
+  const [groupBusy, setGroupBusy] = useState(false);
+  const [groupNote, setGroupNote] = useState("");
+  const [canUndoGroup, setCanUndoGroup] = useState(false);
+  const snapGroups = () => Object.fromEntries(data.map((r) => [r.row_id, r.group_override ?? null]));
+  // 묶음 되돌리기: 하기 전 손 묶음 그대로 다시 옮기고, 그때 자동이던 행은 자동으로. 옮길 신고건이 없어졌으면 새 신고건으로(같은 행끼리는 그대로 묶임)
+  const restoreGroups = async (prev: Record<string, string | null>) => {
+    const byTarget = new Map<string, string[]>();
+    const toAuto: string[] = [];
+    for (const [id, g] of Object.entries(prev)) {
+      if (g == null) toAuto.push(id);
+      else byTarget.set(g, [...(byTarget.get(g) ?? []), id]);
+    }
+    await groupAct(async () => {
+      for (const [g, ids] of byTarget) {
+        const now = ids.filter((id) => data.find((r) => r.row_id === id)?.group_override !== g);
+        if (!now.length) continue;
+        await moveToGroup(shipperId, now, g).catch(() => moveToGroup(shipperId, now, "new"));
+      }
+      if (toAuto.length) await undoGroups(shipperId, { rowIds: toAuto });
+      return F.groupUndone;
+    }, false);
+  };
+  const groupAct = async (fn: () => Promise<string>, record = true) => {
+    const before = snapGroups();
+    setGroupBusy(true);
+    setError(null);
+    try {
+      setGroupNote(await fn());
+      if (record) {
+        undoRef.current.push({ group: before });
+        if (undoRef.current.length > 50) undoRef.current.shift();
+      }
+      setCanUndoGroup(undoRef.current.some((u) => !Array.isArray(u)));
+      clearPick();
+      onGroupsChanged?.();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setGroupBusy(false);
+    }
+  };
+  const groupName = (did: string) => all.find((x) => x.declId === did)?.group ?? did;
+  const mergePicked = () =>
+    groupAct(async () => {
+      const into = picked.declId;
+      await moveToGroup(shipperId, picked.ids, into);
+      return F.merged(picked.ids.length, groupName(into));
+    });
+  const splitPicked = () =>
+    groupAct(async () => {
+      await moveToGroup(shipperId, picked.ids, "new");
+      return F.split(picked.ids.length);
+    });
+  const manualAll = data.filter((r) => r.group_override).map((r) => r.row_id);
+  const resetAll = () => {
+    if (!window.confirm(F.resetConfirm(manualAll.length))) return;
+    void groupAct(async () => F.undone((await undoGroups(shipperId, { rowIds: manualAll })).rows));
+  };
+  // 버튼 옆 [되돌리기]: 표를 안 눌러도 바로 전 묶음 작업 1번 되돌림(Ctrl+Z와 같은 기록)
+  const undoLastGroup = () => {
+    const i = undoRef.current.map((u) => !Array.isArray(u)).lastIndexOf(true);
+    if (i < 0) return;
+    const [step] = undoRef.current.splice(i, 1);
+    if (!Array.isArray(step)) void restoreGroups(step.group);
+  };
   const goItems = () => {
     if (!picked.ids.length) return;
+    // decls: 행마다 신고건(같은 순서). 여러 신고건이면 품목사항 화면이 신고건마다 표로 나눈다(12/08).
+    // 열리면 신고건마다 구글 시트를 자동으로 만든다(12/04)
+    const order = [...all].map((l) => l.row.row_id).filter((id) => picked.ids.includes(id));
     router.push(
-      `/judge/items/?rows=${encodeURIComponent(picked.ids.join(","))}&decl=${encodeURIComponent(picked.declId)}`,
-    ); // decl: 품목사항 화면이 열리면 그 신고건 구글 시트를 자동으로 만든다(12/04)
+      `/judge/items/?rows=${encodeURIComponent(order.join(","))}&decls=${encodeURIComponent(order.map((id) => picked.decls[id]).join(","))}`,
+    );
   };
   const onPaste = async (e: ClipboardEvent<HTMLTableElement>) => {
     if (!cur || editing) return;
@@ -573,7 +724,8 @@ export function FinalEditTable({
     if (!range) return;
     // 신고 사이트 숫자 칸에 바로 붙도록 숫자의 천 단위 쉼표는 빼고 복사(화면 표시는 그대로, 12/02 기업 피드백)
     const plain = (v: string) => (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(v) ? v.replace(/,/g, "") : v);
-    const text = toTsv(lines.slice(range.r1, range.r2 + 1).map((l) => l.vals.slice(range.c1, range.c2 + 1).map(plain)));
+    const head = withHead ? [[F.groupCol, ...columns].slice(range.c1, range.c2 + 1)] : [];
+    const text = toTsv([...head, ...lines.slice(range.r1, range.r2 + 1).map((l) => l.vals.slice(range.c1, range.c2 + 1).map(plain))]);
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -626,6 +778,10 @@ export function FinalEditTable({
   const undo = () => {
     const last = undoRef.current.pop();
     if (!last) return;
+    if (!Array.isArray(last)) {
+      void restoreGroups(last.group);
+      return;
+    }
     void runBatch(
       [...last].reverse().map((u) => ({ rowId: u.rowId, column: u.column, body: u.prev == null ? { column: u.column, clear: true } : { column: u.column, value: u.prev } })),
     );
@@ -723,16 +879,36 @@ export function FinalEditTable({
       )}
       {error !== null && <ErrorLine error={error} />}
       <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
-        <Button small variant="primary" disabled={!picked.ids.length} onClick={goItems}>
+        <Button small variant="primary" disabled={!picked.ids.length || groupBusy} onClick={goItems} title={oneDecl ? undefined : F.itemsOneDecl}>
           {F.toItems(picked.ids.length)}
         </Button>
+        <span style={{ color: colors.border }}>|</span>
+        <Button small disabled={pickedDecls.length < 2 || groupBusy} onClick={mergePicked} title={F.mergeHint}>
+          {F.merge}
+        </Button>
+        <Button small disabled={!picked.ids.length || groupBusy} onClick={splitPicked} title={F.splitHint}>
+          {F.splitBtn}
+        </Button>
+        <Button small disabled={!canUndoGroup || groupBusy} onClick={undoLastGroup} title={F.undoHint}>
+          {F.undo}
+        </Button>
+        <Button small disabled={!manualAll.length || groupBusy} onClick={resetAll} title={F.resetHint}>
+          {F.reset}
+        </Button>
         {picked.ids.length > 0 && (
-          <Button small onClick={() => setPicked({ declId: "", ids: [] })}>
+          <Button small onClick={clearPick}>
             {F.pickClear}
           </Button>
         )}
-        <span style={{ fontSize: font.sm, color: colors.muted }}>{picked.ids.length ? F.pickedIn(all.find((x) => x.declId === picked.declId)?.group ?? "") : F.pickHint}</span>
+        <span style={{ fontSize: font.sm, color: colors.muted }}>
+          {picked.ids.length ? (oneDecl ? F.pickedIn(groupName(picked.declId)) : F.pickedMany(pickedDecls.length, picked.ids.length)) : F.pickHint}
+        </span>
       </div>
+      {groupNote && (
+        <div style={{ fontSize: font.sm, color: colors.muted }} aria-live="polite">
+          {groupNote}
+        </div>
+      )}
       <RowFilter value={filter} onChange={setFilter} columns={columns} shown={nRows} total={all.length} unit="행" />
       {nRows === 0 && <div style={{ fontSize: font.sm, color: colors.muted }}>{JUDGE.rowFilter.none}</div>}
       <div style={{ overflow: "auto", maxHeight: "70vh" }}>
@@ -747,17 +923,26 @@ export function FinalEditTable({
         >
           <thead>
             <tr>
-              <th style={{ ...th, ...stickyCol(0, colors.bg), width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W, zIndex: 5 /* 옆으로 넘길 때 다른 머리글이 위로 지나가지 않게(12/04) */ }}>{F.groupCol}</th>
-              <th title={diffCol ? F.diffHead(diffCol) : F.diffTitle} style={{ ...th, ...diffCell(colors.bg), zIndex: 5, overflow: "hidden", textOverflow: "ellipsis" }}>
+              <th title={diffCol ? F.diffHead(diffCol) : F.diffTitle} style={{ ...th, ...diffCell(th.background), zIndex: 5, overflow: "hidden", textOverflow: "ellipsis" }}>
                 {F.diffCol}
                 {diffCol && <span style={{ color: colors.muted, fontWeight: 400 }}> {diffCol.split(" (")[0].split("(")[0]}</span>}
+                {resizer(DIFF_KEY)}
+              </th>
+              <th onMouseDown={(e) => pickCol(0, e.shiftKey)} onMouseEnter={() => dragCol(0)} style={{ ...th, cursor: "pointer", ...stickyCol(0, th.background), borderRight: `1px solid ${HEAD_LINE}`, width: GROUP_W, minWidth: GROUP_W, maxWidth: GROUP_W, zIndex: 5 /* 옆으로 넘길 때 다른 머리글이 위로 지나가지 않게(12/04) */ }}>
+                {F.groupCol}
+                {resizer(GROUP_KEY)}
               </th>
               {columns.map((c, j) => (
                 <th
                   key={c}
+                  onMouseDown={(e) => {
+                    if ((e.target as HTMLElement).getAttribute("role") !== "separator") pickCol(j + 1, e.shiftKey);
+                  }}
+                  onMouseEnter={() => dragCol(j + 1)}
                   style={{
                     ...th,
-                    ...(j === 0 ? stickyCol(1, colors.bg) : {}),
+                    cursor: "pointer",
+                    ...(j === 0 ? stickyCol(1, th.background) : {}),
                     color: COMPUTED.has(c) ? colors.muted : colors.text,
                     width: widths[c],
                     maxWidth: widths[c],
@@ -792,6 +977,8 @@ export function FinalEditTable({
                   req={req}
                   selFrom={inSel && range ? range.c1 : -1}
                   selTo={inSel && range ? range.c2 : -2}
+                  selTop={!!range && r === range.r1}
+                  selBottom={!!range && r === range.r2}
                   curC={cur?.r === r ? cur.c : -1}
                   firstRow={r === 0 && !cur}
                   editC={editing?.r === r ? editing.c : -1}
@@ -802,7 +989,7 @@ export function FinalEditTable({
                   onDown={onDown}
                   onStart={onStart}
                   picked={picked.ids.includes(l.row.row_id)}
-                  pickable={!!l.declId && (!picked.declId || picked.declId === l.declId)}
+                  pickable={!!l.declId}
                   onPick={onPick}
                 />
               );
@@ -810,7 +997,10 @@ export function FinalEditTable({
           </tbody>
         </table>
       </div>
-      <div style={{ fontSize: font.sm, color: colors.muted }}>{copied ? JUDGE.page.gridCopied : pasteNote || F.hint}</div>
+      <div style={{ fontSize: font.sm, color: colors.muted, display: "flex", gap: space.sm, alignItems: "center" }}>
+        <InfoTip lines={JUDGE.info.history} />
+        {copied ? JUDGE.page.gridCopied : pasteNote}
+      </div>
     </div>
   );
 }

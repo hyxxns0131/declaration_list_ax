@@ -48,3 +48,23 @@ def toggle(shipper_id: str, model: str, file_id: str, keep: bool) -> list[str]:
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return ids
+
+
+# 찾은 모델 자료 폴더 위치(12/08 LSY): 화주·(모델|실적번호)별 드라이브 폴더 id·이름·경로만. 다음엔 찾지 않고 바로 연다
+FOLDERS = "@folders"
+
+
+def recall_folder(shipper_id: str, key: str) -> dict | None:
+    got = _load(shipper_id).get(FOLDERS)
+    hit = got.get(_key(key)) if isinstance(got, dict) else None
+    return hit if isinstance(hit, dict) and hit.get("id") else None
+
+
+def remember_folder(shipper_id: str, key: str, where: dict) -> None:
+    data: dict = _load(shipper_id)
+    folders = data.get(FOLDERS) if isinstance(data.get(FOLDERS), dict) else {}
+    folders[_key(key)] = where
+    data[FOLDERS] = folders
+    p = _path(shipper_id)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -9,13 +9,14 @@
 from pydantic import BaseModel
 from pydantic import Field as PField
 
-from app.a3_judge.label_read.fields import LabelFields, label_score, parse_fields
+from app.a3_judge.label_read.fields import LabelFields, from_title, label_score, parse_fields
 from app.a3_judge.label_read.material_map import MaterialMap, map_label_materials
 from app.a3_judge.label_read.media import extract_media
 from app.a3_judge.label_read.ocr import read_lines
 from app.a3_judge.material.codes import load_aliases, load_known_names
 from app.a3_judge.model_docs import service as model_docs
 
+MAX_SCAN = 15  # 이름이 안 맞을 때 실적번호 폴더에서 읽어 볼 파일 수(드라이브 받기 시간 제한)
 LABEL_KINDS = (
     "excel",
     "image",
@@ -37,15 +38,19 @@ def read_label_lines(files: list[tuple[str, bytes]]) -> tuple[list[str], str, li
     best: tuple[int, list[str], str] = (0, [], "")
     notes: list[str] = []
     ocr_failed = False
+    seen: list[str] = []  # 못 찾았을 때 원인 보기용(파일마다 사진 수·읽은 글자 줄 수, 12/08 LSY)
     for name, data in files:
         m = extract_media(name, data)
         candidates = [m.texts] if m.texts else []
+        ocr_lines = 0
         for img in m.images:
             lines = read_lines(img)
             if lines is None:
                 ocr_failed = True
                 continue
             candidates.append(lines)
+            ocr_lines += len(lines)
+        seen.append(f"사진 {len(m.images)}장·사진 글자 {ocr_lines}줄·칸 글자 {len(m.texts)}줄")
         for lines in candidates:
             s = label_score(lines)
             if s > best[0]:
@@ -54,6 +59,8 @@ def read_label_lines(files: list[tuple[str, bytes]]) -> tuple[list[str], str, li
         notes.append(
             "이 PC에서 사진 글자를 읽지 못함(Windows OCR 필요) — 사진은 외부로 보내지 않음"
         )
+    if not best[1]:
+        notes.append("읽은 것: " + " / ".join(seen) + " — 라벨 항목(재질·품명 등)을 못 찾음")
     return best[1], best[2], notes
 
 
@@ -68,13 +75,12 @@ def read_model_label(
     ]
     if docs.get("basis") == "record":
         # B사 실적번호 폴더: 다른 모델 자료가 섞여 있다 → 담당자가 고른 것, 없으면 제품명이 겹치는 것만 읽는다
+        # 이름이 안 맞으면(예: '주방용품.xlsx') 폴더의 라벨 파일을 다 읽고 이 모델 번호가 나오는 것을 쓴다(12/08 LSY)
         chosen = [f for f in targets if f.get("chosen")]
         named = [f for f in targets if f.get("score", 0) > 0]
-        targets = chosen or named
+        targets = chosen or named or targets[:MAX_SCAN]
         if not targets:
-            return LabelResult(
-                reason="실적번호 폴더에서 이 모델 자료를 정하지 못함 — 자료 목록에서 '이 모델 자료'를 골라 주세요"
-            )
+            return LabelResult(reason="실적번호 폴더에 라벨·현품사진 파일 없음")
     files: list[tuple[str, bytes]] = []
     shown: dict[str, str] = {}
     for f in targets:
@@ -87,7 +93,9 @@ def read_model_label(
     lines, src, notes = read_label_lines(files)
     if not lines:
         return LabelResult(reason="라벨로 보이는 글자를 찾지 못함", notes=notes)
-    fields = parse_fields(lines, expect_model=model)
+    fields = parse_fields(from_title(lines), expect_model=model)
+    if not fields.model_confirmed and parse_fields(lines, expect_model=model).model_confirmed:
+        fields.model_confirmed = True  # 모델명이 제목 위에 적힌 라벨
     if not fields.model_confirmed:
         notes.append(f"라벨 글자에서 모델 {model}을(를) 찾지 못함 — 다른 모델 라벨인지 확인")
     mats = map_label_materials(fields.material, load_known_names(), load_aliases())
@@ -95,6 +103,13 @@ def read_model_label(
         notes.append(
             f"재질 코드명으로 못 맞춘 표기: {', '.join(mats.unknown)} → 확인 필요(AI 후보 대상)"
         )
+    if docs.get("basis") == "record" and fields.model_confirmed:
+        # 이 모델 라벨이 나온 파일은 기억 → 다음엔 바로 그 파일(담당자가 고른 것과 같게, 12/08 LSY)
+        from app.a3_judge.model_docs import photo_memory
+
+        fid = next((f["id"] for f in targets if f["name"] == shown.get(src)), "")
+        if fid and fid not in photo_memory.recall(shipper_id, model):
+            photo_memory.toggle(shipper_id, model, fid, True)
     return LabelResult(
         ok=True, fields=fields, materials=mats, source=shown.get(src, ""), notes=notes
     )

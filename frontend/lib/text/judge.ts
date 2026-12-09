@@ -1,5 +1,30 @@
 // 판단 근거·신고건·품목사항 문구 (DESIGN 5장). 담당: LSY
+// 표 조작 방법(ⓘ 사용법, 12/09 LSY): 한 곳에만 쓰고 표마다 필요한 줄만 더한다
+const KEYS_BASIC = [
+  "Ctrl+C 복사 · Ctrl+V 붙여넣기(엑셀 여러 칸도)",
+  "방향키·Tab·Enter 이동 · 마우스로 끌어 여러 칸 고르기 · 머리글 누르면 열 고르기",
+  "더블클릭·F2·바로 입력으로 고치기, Esc 취소",
+  "Ctrl+Z 되돌리기",
+] as const;
+
 export const JUDGE = {
+  info: {
+    title: "사용법",
+    keys: KEYS_BASIC,
+    history: [
+      ...KEYS_BASIC,
+      "노란 칸에서 값을 안 바꾸고 Enter = 이 값이 맞다고 확인(노랑 꺼짐). 빨강은 자료를 채우면 꺼짐",
+      "Delete = 고친 값·확인 지우기(프로그램 값으로)",
+      "주황 줄 = 담당자가 고친 값 · 회색 = 승인 행·계산 칸(고칠 수 없음)",
+    ],
+    summary: [
+      "제품명을 누르면 아래에 재질·제조업소·실적 근거가 열림",
+      "[근거]로 근거를 보고 후보를 고름(결정 취소도 여기서)",
+      "⚠에 마우스를 올리면 문제 칸 이름",
+      "파란 테두리·보는 중 = 지금 상세를 연 제품",
+      "Ctrl+C 복사 · 방향키 이동",
+    ],
+  },
   // 탭 4 화면 (DESIGN 5장 맨 앞)
   page: {
     title: "판단·수정",
@@ -17,6 +42,9 @@ export const JUDGE = {
     levelRed: "필수 — 꼭 있어야 하는 칸이 비었거나 서류끼리 다름",
     levelYellow: "참고 — 확인하면 좋은 칸(꼭 필요하지는 않거나 값은 있음)",
     levelYellowEmpty: "확인 필요",
+    // ⚠ 마우스 올림: 문제 칸 이름만(12/09 LSY: 최대한 짧게)
+    issueCols: (reds: string[], yellows: string[]) =>
+      [reds.length ? `필수: ${reds.join(", ")}` : "", yellows.length ? `확인: ${yellows.join(", ")}` : ""].filter(Boolean).join(" / "),
     noModel: "(모델 없음)",
     deleteConfirm: (name: string) =>
       `이 행을 지울까요?\n${name}\n(승인된 행은 지울 수 없습니다. 같은 서류를 다시 가져오면 다시 생길 수 있습니다)`,
@@ -72,6 +100,9 @@ export const JUDGE = {
     noCandidates: "후보 없음",
     docsTitle: "모델 자료(드라이브)",
     docsCount: (n: number) => `파일 ${n}개`,
+    docsMore: (n: number) => `이 모델과 이름이 안 맞는 사진 ${n}개 더 보기`,
+    docsLess: "맞는 것만 보기",
+    docsDrive: "드라이브에서 열기 ↗",
     docsPerDecl: "이 화주는 신고건마다 현품 사진을 새로 받습니다(기업 설정). 아래 폴더 자료는 예전 사진이라 참고만 하고, 이번 사진은 전체 등록 사항의 서류 불러오기로 받으세요.",
     docsRecord: "실적번호 폴더입니다. 다른 모델 자료가 섞여 있을 수 있어요 — 이 모델 자료를 골라 두면 다음부터 맨 위에 보이고 라벨 읽기도 그 파일만 읽습니다.",
     docsPick: "이 모델 자료",
@@ -121,7 +152,6 @@ export const JUDGE = {
       makerDoc: "서류 제조사",
       makerNote: "제조자는 저장하지 않고 지금만 보입니다. 수출자와 제조자는 다를 수 있습니다.",
       source: (s: string) => `읽은 파일: ${s}`,
-      privacy: "원본·사진·전체 글자는 화면에 보이지 않습니다. 재질 관련 값만 저장합니다. 재질 칸은 바뀌지 않습니다 — [근거]에서 고르세요.",
     },
     docsPrivate: "원본에는 화주 정보가 있어 이 화면에서 열지 않습니다. 필요하면 드라이브에서 직접 확인하세요.",
     docsLoading: "모델 자료를 찾는 중…",
@@ -189,11 +219,29 @@ export const JUDGE = {
     title: "최종 확인",
     sub: "검역이력 행 전체입니다. 고친 값은 담당자 확정 값으로 저장되고, 몇 초 뒤 결과물 드라이브의 검역이력 시트에 자동 반영됩니다.",
     label: "검역이력 최종 수정 표",
-    rowIssues: (cols: string[]) => `확인할 칸: ${cols.join(", ")}`,
+    rowIssues: (reds: string[], yellows: string[]) =>
+      [reds.length ? `필수: ${reds.join(", ")}` : "", yellows.length ? `확인: ${yellows.join(", ")}` : ""].filter(Boolean).join(" / "),
     pickLabel: (group: string) => `${group} 행을 품목사항으로 고르기`,
-    pickHint: "같은 신고건 안에서 품목사항으로 넘길 행을 체크하세요",
-    pickOther: "다른 신고건 행입니다 — 고른 행을 모두 빼면 고를 수 있어요",
+    pickHint: "행을 체크하세요 — 같은 신고건이면 품목사항으로, 여러 신고건이면 합치기, 일부만 고르면 따로 신고",
+    pickOther: "체크해서 고르기",
     pickedIn: (group: string) => `${group} 안에서 고르는 중`,
+    // 신고건 합치기·나누기(12/08 기업 피드백): 실적번호가 달라도 한 건, 묶였던 부분품을 따로 신고
+    pickedMany: (decls: number, rows: number) => `신고건 ${decls}개에서 ${rows}행 고름 — 품목사항은 신고건마다 표로`,
+    itemsOneDecl: "여러 신고건이면 신고건마다 표로 나눠 보여 줍니다",
+    merge: "한 신고건으로 합치기",
+    mergeHint: "여러 신고건에서 고른 행을 처음 고른 행의 신고건으로 모읍니다(자동 묶기가 다시 나누지 않음)",
+    splitBtn: "따로 신고",
+    // 배경(12/08 기업 피드백): A사는 부분품이 많은데, 본품과 한 건으로 묶였어도 별도 검사 실적으로 따로 신고할 때가 있다
+    splitHint: "고른 행만 새 신고건으로 뺍니다 — 예: 본품과 묶였지만 별도 실적으로 따로 신고할 A사 부분품",
+    undo: "↶ 묶음 되돌리기",
+    undoHint: "바로 전 합치기·따로 신고·초기화를 하기 전 묶음으로 1번 되돌립니다 (표에서 Ctrl+Z도 같음). 화면을 새로 열면 기록이 사라집니다",
+    reset: "묶음 전부 초기화",
+    resetHint: "담당자가 손으로 정한 신고건을 모두 지우고 지금 값으로 자동 묶기를 다시 합니다(값이 바뀌었으면 처음 묶음과 다를 수 있음)",
+    resetConfirm: (n: number) => `손으로 정한 신고건 ${n}행을 모두 자동 묶음으로 돌릴까요? 바로 뒤라면 [묶음 되돌리기]로 다시 돌릴 수 있습니다.`,
+    groupUndone: "바로 전 묶음 작업을 되돌렸습니다.",
+    merged: (n: number, group: string) => `${n}행을 ${group}(으)로 합쳤습니다. 품목사항도 이 묶음으로 만들어집니다.`,
+    split: (n: number) => `${n}행을 따로 신고하도록 새 신고건으로 뺐습니다.`,
+    undone: (n: number) => `${n}행을 자동 묶음으로 되돌렸습니다.`,
     pickClear: "고르기 취소",
     toItems: (n: number) => (n ? `품목사항으로 ▶ (${n}개)` : "품목사항으로 ▶"),
     groupCol: "신고건",
@@ -201,7 +249,7 @@ export const JUDGE = {
     noGroup: "신고건 없음",
     manual: "담당자가 고친 값",
     editLabel: (col: string) => `${col} 고치기`,
-    hint: "두 번 클릭하거나 칸을 고르고 바로 입력해서 고치기(F2도 됨). Enter = 저장하고 아래 칸으로(값을 안 바꾸고 Enter = 이 값이 맞다고 확인, 빨강·노랑 표시가 꺼짐), Esc = 취소. 방향키·Tab으로 이동, Ctrl+C 복사, Ctrl+V 붙여넣기(엑셀에서 복사한 여러 칸도), 마우스로 끌어 여러 칸 고르기, Delete = 고른 칸의 고친 값 지우기(프로그램 값으로 돌아감), Ctrl+Z = 되돌리기. 보라 칸 = 확인 필요, 주황 줄 = 담당자가 고친 값, 회색 = 승인 행·계산 칸(고칠 수 없음).",
+    hint: "두 번 클릭하거나 칸을 고르고 바로 입력해서 고치기(F2도 됨). Enter = 저장하고 아래 칸으로(노란 칸에서 값을 안 바꾸고 Enter = 이 값이 맞다고 확인, 노랑이 꺼짐. 빨강은 자료를 채우면 꺼짐), Esc = 취소. 방향키·Tab으로 이동, Ctrl+C 복사, Ctrl+V 붙여넣기(엑셀에서 복사한 여러 칸도), 마우스로 끌어 여러 칸 고르기, Delete = 고른 칸의 고친 값 지우기(프로그램 값으로 돌아감), Ctrl+Z = 되돌리기. 보라 칸 = 확인 필요, 주황 줄 = 담당자가 고친 값, 회색 = 승인 행·계산 칸(고칠 수 없음).",
     notYet: "드라이브 시트: 값을 고치면 자동으로 반영합니다",
     waiting: "드라이브 시트: 잠시 뒤 반영합니다…",
     syncing: "드라이브 시트: 반영 중…",
@@ -229,6 +277,13 @@ export const JUDGE = {
     },
     empty: "고른 행이 없습니다. 검역이력에서 같은 신고건 행을 체크하고 [품목사항으로 ▶]를 누르세요.",
     picked: (n: number) => `고른 행 ${n}개`,
+    // 여러 신고건을 한 번에 넘김(12/08): 신고건마다 표, 엑셀 1개는 신고건 사이 빈 줄
+    pickedGroup: (group: string, n: number) => `${group} · 고른 행 ${n}개`,
+    manyDecls: (n: number) => `신고건 ${n}개를 함께 봅니다. 신고는 신고건마다 따로 합니다.`,
+    oneExcel: "한 엑셀로 내려받기 (신고건 사이 빈 줄)",
+    eachExcel: (n: number) => `신고용 엑셀 ${n}개 한 번에 받기`,
+    eachExcelFail: (name: string, reason: string) => `${name} 엑셀 못 받음: ${reason}`,
+    bookDone: (title: string, tab: string) => `드라이브 품목사항 시트 반영: ${title} › ${tab} 탭`,
   },
   itemSheetPage: {
     moved: "품목사항은 '4. 재질·실적 판단 › 품목사항 내려받기'로 옮겼습니다. 이동 중…",
@@ -304,7 +359,10 @@ export const JUDGE = {
     specParts: (parts: string[]) => (parts.length ? `성적서 검체: ${parts.join(", ")}` : "성적서"),
     direct: "직접 입력",
     apply: "이 값으로",
-    confirm: "이 값으로 확인", // 12/08: 프로그램 값이 맞을 때 — 확정 값이 되어 경고가 꺼진다
+    undo: "↶ 결정 취소",
+    undoHint: "담당자가 확인·결정한 값을 지우고 프로그램 값으로 돌아갑니다(확인 필요가 다시 켜질 수 있음)",
+    undoConfirm: "이 칸의 결정을 취소하고 프로그램 값으로 돌아갈까요?",
+    confirm: "이 값으로 확인", // 12/08: 노란 칸(확인 필요)에서 프로그램 값이 맞을 때 — 확정 값이 되어 노랑이 꺼진다. 빨강은 자료를 채우면 꺼짐
     noEvidence: "근거 없음 — 확인 필요",
     expired: "만료",
     notFit: "공장·재질·품명이 맞지 않음",

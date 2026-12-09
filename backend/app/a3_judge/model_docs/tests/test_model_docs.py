@@ -143,7 +143,6 @@ def test_new_shipper_folder_by_alias(monkeypatch):
     assert s.shipper_folder_name("A") == "A사"
 
 
-
 # --- 12/02 B사: 모델 폴더 대신 실적번호 폴더, 파일 이름 제각각 ---
 B_TREE = {
     "ROOT": [{"id": "b", "name": "B사", "mimeType": DIR}],
@@ -192,3 +191,11 @@ def test_record_folder_empty_or_missing(fake_b):
     got = service.find_model_docs("B", "", "202599999999", "")
     assert not got["ok"] and "실적번호 202599999999 폴더도 없음" in got["reason"]
     assert service.record_key("없음") == ""
+
+
+def test_folder_name_ignores_spaces():
+    """12/08: '현품사진 및 한글표시사항'(띄어쓰기 다름)도 같은 폴더로 본다."""
+    from app.core.storage.drive import same_name
+
+    assert same_name("현품사진 및 한글표시사항", "현품사진 및 한글표시 사항")
+    assert same_name(" A사 ", "A사") and not same_name("A사", "B사")

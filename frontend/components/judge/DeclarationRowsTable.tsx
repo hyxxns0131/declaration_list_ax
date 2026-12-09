@@ -14,6 +14,7 @@ import { shown } from "@/lib/format";
 import { T } from "@/lib/text/common";
 import { JUDGE } from "@/lib/text/judge";
 import type { HistoryRow } from "@/lib/types/history";
+// 전체 등록 사항 표는 검은 격자선 없이 연한 선만(12/08 LSY, 검은 선은 검역이력 표만)
 
 const P = JUDGE.page;
 // 문제 칸 색: components/judge/cellLevel.ts(12/08 LSY: 빨강 필수 · 노랑 참고)
@@ -118,6 +119,11 @@ export function DeclarationRowsTable({
         <tbody>
           {rows.map((row, r) => {
             const why = attention(row);
+            // 표에 안 보이는 칸(반입일 등) 때문에 ⚠가 뜰 수도 있어서 행의 모든 칸을 본다(12/09 LSY)
+            const allCols = [...new Set([...COLS, ...(req?.required ?? []), ...Object.keys(row.cells)])];
+            const redCols = allCols.filter((col) => cellLevel(row, col, req) === "red");
+            const yellowCols = allCols.filter((col) => cellLevel(row, col, req) === "yellow");
+            const tip = P.issueCols(redCols, yellowCols) || why;
             return (
               <tr
                 key={row.row_id}
@@ -129,14 +135,15 @@ export function DeclarationRowsTable({
                   boxShadow: activeId === row.row_id ? `inset 6px 0 0 ${colors.primary}, inset 0 0 0 2px ${colors.primary}` : undefined,
                 }}
               >
-                <td style={{ ...td, whiteSpace: "nowrap" }}>
+                {/* 마우스 올림 범위 = 칸 전체(12/09 LSY: ⚠ 글자만으로는 너무 작아 잘 안 잡힘) */}
+                <td title={why || hasYellow(row, COLS, req) ? tip : undefined} style={{ ...td, whiteSpace: "nowrap" }}>
                   {why ? (
-                    <span title={why} aria-label={why} style={{ color: colors.mismatch, fontWeight: 700, marginLeft: 4 }}>
+                    <span title={tip} aria-label={tip} style={{ color: colors.mismatch, fontWeight: 700, marginLeft: 4 }}>
                       ⚠
                     </span>
                   ) : (
                     hasYellow(row, COLS, req) && (
-                      <span title={P.levelYellow} aria-label={P.levelYellow} style={{ color: YELLOW_MARK, fontWeight: 700, marginLeft: 4 }}>
+                      <span title={tip} aria-label={tip} style={{ color: YELLOW_MARK, fontWeight: 700, marginLeft: 4 }}>
                         ⚠
                       </span>
                     )
@@ -169,7 +176,7 @@ export function DeclarationRowsTable({
                       {column === MODEL_COLUMN && !onOpen ? (
                         <>
                           <span style={{ fontWeight: 700, whiteSpace: "nowrap" }}>{value}</span>
-                          {row.is_part && <Badge>{P.part}</Badge>}
+                          {row.is_part && <Badge tone="info">{P.part}</Badge>}
                         </>
                       ) : column === MODEL_COLUMN && onOpen ? (
                         <>
@@ -189,7 +196,7 @@ export function DeclarationRowsTable({
                           >
                             {value}
                           </button>
-                          {row.is_part && <Badge>{P.part}</Badge>}
+                          {row.is_part && <Badge tone="info">{P.part}</Badge>}
                           {activeId === row.row_id && (
                             <Badge tone="info">
                               {P.viewing}

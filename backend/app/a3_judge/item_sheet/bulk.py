@@ -191,13 +191,21 @@ def review_workbook(
 
 
 def review_export(
-    shipper_id: str, declaration_ids: list[str] | None = None, user_token: str | None = None
+    shipper_id: str,
+    declaration_ids: list[str] | None = None,
+    user_token: str | None = None,
+    row_ids: list[str] | None = None,
 ) -> tuple[str, bytes]:
-    """(파일 이름, xlsx). 전체 또는 고른 신고건. 검사에 걸린 신고건도 이유와 함께 넣는다."""
+    """(파일 이름, xlsx). 전체 또는 고른 신고건. 검사에 걸린 신고건도 이유와 함께 넣는다.
+    row_ids가 있으면 각 신고건에서 고른 행만(검역이력에서 여러 신고건을 골라 품목사항으로 넘김, 12/08 LSY)."""
     items = _declarations(shipper_id)
     if declaration_ids:
         wanted = set(declaration_ids)
         items = [x for x in items if x[1].declaration_id in wanted]
+    if row_ids:
+        keep = set(row_ids)
+        items = [(n, d, [r for r in rows if r.row_id in keep]) for n, d, rows in items]
+        items = [x for x in items if x[2]]
     if not items:
         raise AppError("not_found", "신고건이 없습니다. 검역 리스트에서 서류를 먼저 올리세요.", 404)
     data = review_workbook(items, PeriodRules(shipper_id, user_token))

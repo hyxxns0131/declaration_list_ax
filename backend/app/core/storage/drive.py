@@ -321,6 +321,11 @@ MAX_FOLDERS = 150  # 한 번 훑을 때 여는 폴더 수 상한(드라이브 AP
 MAX_DEPTH = 4
 
 
+def same_name(a: object, b: object) -> bool:
+    """드라이브 폴더 이름 비교: 띄어쓰기는 무시('한글표시사항' = '한글표시 사항', 12/08 LSY)."""
+    return "".join(str(a or "").split()) == "".join(str(b or "").split())
+
+
 def shipping_folder_id(h: dict[str, str] | None = None) -> str:
     """선적서류 공유 폴더 id: .env DRIVE_SHIPPING_FOLDER_ID → 없으면 이름으로 찾기(읽기만, 한 번 찾으면 기억)."""
     s = get_settings()

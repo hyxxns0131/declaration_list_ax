@@ -44,6 +44,7 @@ class SampleTest(BaseModel):
     limits: dict[str, float] = {}  # 항목 → 기준값(예: 납 8)
     results: dict[str, str] = {}  # 항목 → 측정값 글자(예: '0', '불검출')
     record_no: str = ""
+    model: str = ""  # 검체 모델(실적DB 제품명, 12/09)
 
 
 class SpecResult(BaseModel):
@@ -57,6 +58,7 @@ class SpecResult(BaseModel):
     numbers: str = ""  # 근거: 성적서 숫자
     memo: str = ""
     record_no: str = ""
+    part: str = ""  # 검체 부위(부위 이름 붙이기, 12/09)
 
 
 def parse_tag(part: str) -> tuple[str, dict[str, float], dict[str, str]]:
@@ -101,7 +103,7 @@ def _depth_of(r: dict) -> str:
 
 def judge_sample(s: SampleTest, table: dict | None, history_spec: str = "") -> SpecResult:
     """검체 하나 → 그림의 단계대로 판정."""
-    out = SpecResult(material=s.material, record_no=s.record_no)
+    out = SpecResult(material=s.material, record_no=s.record_no, part=s.part)
     fams = families_in([s.material])
     # 1. 가려야 하는 재질인가?
     if not fams:

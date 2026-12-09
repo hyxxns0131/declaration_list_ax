@@ -49,6 +49,8 @@ def resolve_material(
             hit = from_import_decl(product)
         elif src == "TEST_REPORT":
             hit = from_test_report(model, records or [])
+            if hit:
+                hit = (to_code_names(hit[0], aliases, known), hit[1])
         else:
             photo = from_label_photo(docs or [])
             hit = None
@@ -83,7 +85,11 @@ def resolve_material(
             others.append(v)
             # 시험성적서는 실적 단위(여러 모델을 함께 검사)라 제품 재질보다 많을 수 있다 →
             # 성적서 재질이 이 값을 모두 포함하면 다름으로 보지 않는다(12/07 LSY). 후보에는 남김.
-            covered = ev.source == "TEST_REPORT" and mine and mine <= _mat_set(v)
+            covered = (
+                ev.source == "TEST_REPORT"
+                and mine
+                and _report_overlaps(mine, _mat_set(v), aliases, known)
+            )
             conflict = conflict or not covered
     flag: Flag = "ok"
     memo = ""
@@ -102,3 +108,58 @@ def resolve_material(
 def _mat_set(value: str | None) -> set[str]:
     """'고무제, 스테인레스' → {'고무제', '스테인레스'}(재질 비교용)."""
     return {m.strip() for m in str(value or "").split(",") if m.strip()}
+
+
+def _report_overlaps(mine: set[str], report: set[str], aliases, known) -> bool:
+    """시험성적서는 실적 단위·검체 표기라 이름이 거칠다('금속제'+'불소수지' ↔ '금속제(불소수지도장)').
+    같은 재질(equiv.compare='same')이 하나라도 있으면 다름으로 보지 않는다(12/09 A사 노랑 과다).
+    겹치는 재질이 전혀 없을 때만 '근거마다 다름'. 후보에는 그대로 남긴다."""
+    from app.a3_judge.material.equiv import compare
+
+    if mine <= report:
+        return True
+    names = set(known) if known else None
+    return any(compare(r, m, aliases, names) == "same" for r in report for m in mine)
+
+
+def to_code_names(text: str, aliases: dict[str, str], known) -> str:
+    """성적서 검체 재질 → 식약처 재질 코드명(12/09 담당자: 최종은 코드명 기준).
+    '금속제' + '불소수지' → '금속제(불소수지도장)'처럼, 공식 코드명과 같은 재질(equiv 'same')이면 그 이름으로 바꾸고,
+    더 자세한 코드명에 이미 들어간 바탕 이름('금속제')은 뺀다. 코드명 목록이 없으면 그대로."""
+    from app.a3_judge.material.codes import split_materials
+    from app.a3_judge.material.equiv import compare, split_code_name
+
+    names = sorted(set(known or ()))
+    if not names:
+        return text
+    lower = {k.lower(): v for k, v in aliases.items()}
+    raws = [lower.get(r.lower(), r) for r in split_materials(text)]
+    out: list[str] = []
+    used: set[str] = set()
+    # 1) 바탕 이름('금속제')은 코드명이 아님 → 같이 적힌 재질 X로 '금속제(X…)' 코드명이 하나로 정해지면 합친다
+    #    (12/09 확인: '금속제'는 코드명 없음, '불소수지'는 따로도 코드명 → 둘이 같이 있을 때만 '금속제(불소수지도장)')
+    for base in raws:
+        if base in names:
+            continue
+        for x in raws:
+            if x == base or x in used:
+                continue
+            hits = [
+                n
+                for n in names
+                if split_code_name(n)[0] == base and split_code_name(n)[1].startswith(x)
+            ]
+            if len(hits) == 1:
+                out.append(hits[0])
+                used |= {base, x}
+                break
+    for name in raws:
+        if name in used:
+            continue
+        if name not in names:
+            hits = [n for n in names if compare(name, n, aliases, set(names)) == "same"]
+            if len(hits) == 1:  # 하나로 정해질 때만 바꾼다(여럿이면 그대로 두고 '코드명 확인 필요')
+                name = hits[0]
+        if name not in out:
+            out.append(name)
+    return ", ".join(sorted(out))

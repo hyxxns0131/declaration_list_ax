@@ -154,7 +154,6 @@ function LabelDetail({
           </div>
         </>
       )}
-      <div style={{ ...muted, fontSize: font.sm }}>{L.privacy}</div>
     </div>
   );
 }

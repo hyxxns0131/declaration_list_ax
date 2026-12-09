@@ -3,6 +3,7 @@
 // 위: 공통사항 — UNIPASS 수입신고서 입력 순서(매뉴얼 2020.8): 해외제조업소(공통사항) → 접수번호(실적, 여러 개면 콤마) → B/L번호(품목사항 공통정보) → 재질(성분·재질 탭) 칸을 누르면 복사. 아래: 유니패스 품목사항 15칸 순서 표.
 // 표는 엑셀처럼 — 칸 고르기·방향키·Tab·Enter 이동, Shift 범위, Ctrl+C 복사, F2·더블클릭·바로 입력으로 수정(제품명·한글명·수량·순중량만).
 // 고친 값은 검역이력 같은 칸의 확정 값(final_value)이 된다 → 검역이력 표·엑셀·드라이브 시트에 같은 값. 담당: LSY
+import { InfoTip } from "@/components/judge/InfoTip";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -10,11 +11,15 @@ import { Button } from "@/components/ui/Button";
 import { ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, radius, space } from "@/components/ui/tokens";
 import { toTsv, useSheetGrid } from "@/components/judge/useSheetGrid";
+
 import { patchCell } from "@/lib/api/history";
 import { previewItemSheet } from "@/lib/api/judge";
 import { JUDGE } from "@/lib/text/judge";
 import type { HistoryRow } from "@/lib/types/history";
 import type { ItemSheetPreview } from "@/lib/types/judge";
+
+const SEL_HEAD = "#c9dcf7"; // 고른 열 머리글(12/09)
+
 
 const P = JUDGE.itemPanel;
 // 품목사항 칸 → 검역이력 칸(고칠 수 있는 칸만). 나머지(대표품목·과세가격·화물관리번호)는 계산 값이라 원래 칸에서 고친다.
@@ -75,6 +80,7 @@ export function ItemSheetPanel({
   onRowChanged,
   onClose,
   actions,
+  showHelp = true,
 }: {
   title: string;
   rowIds: string[];
@@ -82,6 +88,8 @@ export function ItemSheetPanel({
   onClose: () => void;
   /** 버튼 줄 앞에 같이 둘 버튼(품목사항 만들기·시트 열기 등, 12/07 LSY: 버튼 한 줄로) */
   actions?: ReactNode;
+  /** ⓘ 사용법을 이 표에 둘지(여러 표를 한 화면에 둘 때는 위에 한 번만, 12/09) */
+  showHelp?: boolean;
 }) {
   const [data, setData] = useState<ItemSheetPreview | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -124,7 +132,7 @@ export function ItemSheetPanel({
   const values = (data?.rows ?? []).map((r) => r.slice(0, SHOW));
   const grid = useSheetGrid(values, ({ r, c }) => {
     if (EDIT_COL[c]) setEdit({ r, c, text: values[r]?.[c] ?? "" });
-  });
+  }, (data?.headers ?? []).slice(0, SHOW));
 
   const save = async (move: "down" | "right" | "left" | null) => {
     if (!edit || !data?.row_ids) return;
@@ -212,13 +220,14 @@ export function ItemSheetPanel({
                   return;
                 }
                 grid.onKeyDown(e);
-              }} aria-label={P.gridLabel} style={{ borderCollapse: "collapse", minWidth: "100%", fontSize: font.sm }}>
+              }} aria-label={P.gridLabel} style={{ borderCollapse: "collapse", minWidth: "100%", fontSize: font.sm, userSelect: "none" /* 글자 파랑 선택 대신 칸 고르기(12/09) */ }}>
               <thead>
                 <tr>
                   {data.headers.slice(0, SHOW).map((h, c) => (
                     <th
                       key={h}
-                      style={{ padding: "4px 8px", textAlign: "left", background: colors.bgSubtle, borderRight: `1px solid ${colors.border}`, whiteSpace: "nowrap", color: EDIT_COL[c] ? colors.text : colors.muted }}
+                      {...grid.headProps(c)}
+                      style={{ padding: "4px 8px", textAlign: "left", cursor: "pointer", background: grid.headSelected(c) ? SEL_HEAD : colors.primarySoft /* 품목사항 머리글 하늘색(엑셀·구글 시트와 같게, 12/08) */, borderRight: `1px solid ${colors.border}`, whiteSpace: "nowrap", color: EDIT_COL[c] ? colors.text : colors.muted }}
                       title={EDIT_COL[c] ? P.editable : P.computed}
                     >
                       {h}
@@ -253,8 +262,7 @@ export function ItemSheetPanel({
                             outline: "none",
                             cursor: "cell",
                             color: EDIT_COL[c] ? colors.text : colors.muted,
-                            background: grid.selected(r, c) ? colors.primarySoft : undefined,
-                            boxShadow: grid.cur?.r === r && grid.cur.c === c ? `inset 0 0 0 2px ${colors.primary}` : undefined,
+                            ...grid.look(r, c),
                           }}
                         >
                           {editing ? (
@@ -289,9 +297,12 @@ export function ItemSheetPanel({
               </tbody>
             </table>
           </div>
-          <div style={{ color: colors.muted, fontSize: font.sm, marginTop: 4 }}>
-            {grid.copied ? P.copied : P.help}
-          </div>
+          {(showHelp || grid.copied) && (
+            <div style={{ color: colors.muted, fontSize: font.sm, marginTop: 4, display: "flex", gap: space.sm, alignItems: "center" }}>
+              {showHelp && <InfoTip lines={JUDGE.info.keys} />}
+              {grid.copied ? P.copied : null}
+            </div>
+          )}
         </>
       )}
     </section>

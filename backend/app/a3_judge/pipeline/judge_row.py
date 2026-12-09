@@ -790,6 +790,7 @@ def _law_samples(row: HistoryRow, ctx: JudgeContext) -> list:
                     limits=limits,
                     results=results,
                     record_no=no,
+                    model=sp.model or "",
                 )
             )
         # 시험 숫자가 하나도 없는 성적서(예전 JSON·비고에만 구분)는 이 그림을 쓰지 않고 예전 방식으로(12/08)
@@ -802,15 +803,31 @@ def _spec_from_law(row: HistoryRow, ctx: JudgeContext, law: dict | None) -> bool
     """시험성적서 → 재질 구분 판정 그림(spec_class/judge_report.py, 12/08). 판정했으면 True.
     값은 성적서·공전 기준. 예전 값(이력)·화주 설정은 메모로만 남긴다."""
     from app.a3_judge.spec_class.judge_report import HUMAN, OK, combine, judge_report
+    from app.a3_judge.spec_class.sample_match import label_parts, pick
 
     samples = _law_samples(row, ctx)
     if not samples:
         return False
+    # 이 행 검체만 고르기(③ 다른 제품 검체 빼기 · A사 부분품 행 · ② 세트 행, 12/09)
+    picked = pick(samples, row.model, row.is_part, row.part_lines, row.text(C_NAME_EN))
+    if not picked.samples:
+        recs = sorted({s.record_no for s in samples if s.record_no})
+        row.set_ai(
+            C_SPEC,
+            None,
+            [ev("TEST_REPORT", r, "실적 검체와 이 행 짝짓기 실패") for r in recs],
+            flag="need_input",
+            memo=picked.note,
+        )
+        row.set_note(TAG_SPEC, picked.note)
+        return True
+    samples = picked.samples
     prev = row.text(C_SPEC).strip()
     results = judge_report(samples, law, prev)
     if not results:
         return False
-    value = combine(results) or None
+    by_part = label_parts(results)  # ① 한 행 안 부위마다 값이 다름
+    value = (by_part or combine(results)) or None
     src = str((law or {}).get("_source") or "공전 구분 표")
     evs = [ev("RULE", LAW_REF, f"재질 구분은 법령 우선(12/08 담당자 결정) · 기준: {src}")]
     for r in results:
@@ -821,9 +838,21 @@ def _spec_from_law(row: HistoryRow, ctx: JudgeContext, law: dict | None) -> bool
             line += f" · 성적서({r.record_no}) {r.numbers}"
         evs.append(ev("TEST_REPORT", r.record_no or "spec_class", line))
     memos = [r.memo for r in results if r.memo]
+    if picked.dropped_models:
+        evs.append(
+            ev("RULE", "spec_class", "다른 제품 검체는 뺌: " + ", ".join(picked.dropped_models))
+        )
+    if picked.by_part:
+        evs.append(ev("RULE", "spec_class", "부분품 행: 부분품 줄과 부위가 겹치는 검체만 사용"))
+    if picked.note:
+        memos.append(picked.note)
+    if by_part:
+        memos.append("부위마다 재질 구분이 다름 — 부위별로 확인")
     if isinstance(ctx.rule(RULE_KEY_SPEC), dict) and ctx.rule(RULE_KEY_SPEC):
         memos.append("화주 설정 구분표는 재질 구분에 쓰지 않음(법령 우선, 12/08)")
-    if all(r.outcome == OK for r in results):
+    if all(
+        r.outcome == OK for r in results
+    ):  # 부위 이름 붙이기만으로는 노랑 안 함(12/09 노랑 과다)
         flag = "ok"
     elif value is None or any(r.outcome == HUMAN and not r.value for r in results):
         flag = "need_input"

@@ -43,8 +43,9 @@ export const CHECK_EVERY_MS = 10000;
 export function watchSheetChecks(shipperId: string, onMade: (out: HistoryChecksOut) => void): () => void {
   if (!shipperId) return () => {};
   let busy = false;
-  const id = window.setInterval(async () => {
-    if (busy || document.hidden) return;
+  const tick = async () => {
+    // 12/09 LSY: 시트를 보는 동안 프로그램 탭은 숨겨져 있어서(document.hidden) 예전엔 확인을 건너뛰었음 → 숨겨져도 확인
+    if (busy) return;
     busy = true;
     try {
       const out = await checkHistorySheet(shipperId);
@@ -54,6 +55,17 @@ export function watchSheetChecks(shipperId: string, onMade: (out: HistoryChecksO
     } finally {
       busy = false;
     }
-  }, CHECK_EVERY_MS);
-  return () => window.clearInterval(id);
+  };
+  const id = window.setInterval(tick, CHECK_EVERY_MS);
+  // 프로그램 탭으로 돌아오면 바로 한 번 확인
+  const back = () => {
+    if (!document.hidden) void tick();
+  };
+  document.addEventListener("visibilitychange", back);
+  window.addEventListener("focus", back);
+  return () => {
+    window.clearInterval(id);
+    document.removeEventListener("visibilitychange", back);
+    window.removeEventListener("focus", back);
+  };
 }

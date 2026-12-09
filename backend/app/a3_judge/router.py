@@ -62,6 +62,22 @@ def _token(request: Request) -> str | None:
     return sess.get("remote_token")
 
 
+class BookIn(BaseModel):
+    shipper_id: str
+    groups: list[dict]  # [{declaration_id, row_ids}]
+
+
+@router.post("/item-sheet/google-book")
+def item_sheet_google_book(request: Request, body: BookIn) -> dict:
+    """여러 신고건 → 구글 시트 파일 1개 + 신고건마다 탭(12/09 LSY). 실패해도 이유만."""
+    from app.a3_judge.item_sheet.google_book import create_item_book
+
+    try:
+        return create_item_book(body.shipper_id, body.groups, _token(request))
+    except AppError as e:
+        return {"ok": False, "reason": e.message, "tabs": []}
+
+
 @router.post("/item-sheet/google")
 def item_sheet_google(
     request: Request, shipper_id: str, declaration_id: str, row_ids: str = ""
@@ -192,11 +208,14 @@ def item_sheet_bulk(request: Request, body: BulkIn) -> dict:
 
 
 @router.get("/item-sheet/review")
-def item_sheet_review(request: Request, shipper_id: str, declaration_ids: str = "") -> Response:
+def item_sheet_review(
+    request: Request, shipper_id: str, declaration_ids: str = "", row_ids: str = ""
+) -> Response:
     """검토용 전체 엑셀 1개(시트 1장, 신고건 사이 빈 행, 막힌 건도 이유와 함께). 신고용이 아님.
-    declaration_ids: 쉼표로 여러 개(비우면 전체)."""
+    declaration_ids: 쉼표로 여러 개(비우면 전체). row_ids: 쉼표로 여러 개면 그 행만(12/08)."""
     ids = [x for x in declaration_ids.split(",") if x.strip()]
-    filename, data = item_bulk.review_export(shipper_id, ids or None, _token(request))
+    rows = [x for x in row_ids.split(",") if x.strip()]
+    filename, data = item_bulk.review_export(shipper_id, ids or None, _token(request), rows or None)
     return Response(
         data,
         media_type=XLSX_TYPE,
