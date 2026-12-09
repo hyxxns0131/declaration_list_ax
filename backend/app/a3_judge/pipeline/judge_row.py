@@ -926,7 +926,8 @@ def _spec_from_law(row: HistoryRow, ctx: JudgeContext, law: dict | None) -> bool
         r.outcome == OK for r in results
     ):  # 부위 이름 붙이기만으로는 노랑 안 함(12/09 노랑 과다)
         flag = "ok"
-    elif value is None or any(r.outcome == HUMAN and not r.value for r in results):
+    # 기준표 줄에 있는 시험 항목(비소 등)이 성적서에 없으면 빨강 — [확인] 한 번으로 넘기지 못하게(12/09 LSY)
+    elif value is None or any(r.outcome == HUMAN and (not r.value or r.missing) for r in results):
         flag = "need_input"
     else:
         flag = "need_check"
