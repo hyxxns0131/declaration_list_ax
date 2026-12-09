@@ -150,6 +150,20 @@ export function JudgeEvidence({
     }
   };
 
+  // 확정 값 취소(12/09 LSY): 잘못 확인·결정했을 때 프로그램 값으로 돌아감(검역이력 Delete와 같음)
+  const undoFinal = async () => {
+    if (!window.confirm(JUDGE.evidence.undoConfirm)) return;
+    setBusy(true);
+    try {
+      await patchCell(row.row_id, { column, clear: true });
+      onChanged();
+      onClose();
+    } catch (e) {
+      setError(e);
+      setBusy(false);
+    }
+  };
+
   const name = String(shown(row.cells["한글 제품명(모델넘버)"]) ?? row.model);
   const opts = detail ? options(kind, detail, row) : [];
   // 재질 구분: 성적서 후보 줄은 아래 '후보'에 구분별로 묶여 보이므로 근거 목록에서는 뺀다(12/08 LSY: 너무 길다)
@@ -165,6 +179,11 @@ export function JudgeEvidence({
       footer={
         <>
           <Button onClick={onClose}>닫기</Button>
+          {cell?.final_value != null && row.status !== "승인" && (
+            <Button disabled={busy} onClick={undoFinal} title={JUDGE.evidence.undoHint}>
+              {JUDGE.evidence.undo}
+            </Button>
+          )}
           <Button
             variant="primary"
             disabled={

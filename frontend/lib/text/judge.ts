@@ -334,6 +334,9 @@ export const JUDGE = {
     specParts: (parts: string[]) => (parts.length ? `성적서 검체: ${parts.join(", ")}` : "성적서"),
     direct: "직접 입력",
     apply: "이 값으로",
+    undo: "↶ 결정 취소",
+    undoHint: "담당자가 확인·결정한 값을 지우고 프로그램 값으로 돌아갑니다(확인 필요가 다시 켜질 수 있음)",
+    undoConfirm: "이 칸의 결정을 취소하고 프로그램 값으로 돌아갈까요?",
     confirm: "이 값으로 확인", // 12/08: 노란 칸(확인 필요)에서 프로그램 값이 맞을 때 — 확정 값이 되어 노랑이 꺼진다. 빨강은 자료를 채우면 꺼짐
     noEvidence: "근거 없음 — 확인 필요",
     expired: "만료",
