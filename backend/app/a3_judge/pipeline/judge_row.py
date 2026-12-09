@@ -830,6 +830,17 @@ def _color_from_report(row: HistoryRow, ctx: JudgeContext) -> None:
             if len(by_part) == 1
             else {b: c for b, c in colors.items() if color_words_in(c, up) or b in up}
         )
+    # 세트 색(제품명 'MERINGUE/CAMOMILLE/NUTMEG BABY'): 검체 색 칸의 'A/B/C' 묶음이 제품명에 통째로 있으면 그 묶음(12/09 LSY)
+    up_all = re.sub(r"\s", "", names.upper())
+    combos = {
+        t: b
+        for b, c in colors.items()
+        for t in (x.strip() for x in c.split(","))
+        if "/" in t and re.sub(r"\s", "", t.upper()) in up_all
+    }
+    if combos:
+        t = max(combos, key=len)  # 가장 긴 묶음(A/B/C가 A/B보다 먼저)
+        picked = {combos[t]: t}
     if len(picked) != 1:
         return  # 하나로 못 고르면 칸을 건드리지 않음(12/09: 빈 노란 칸이 너무 늘어 되돌림)
     ((base, color),) = picked.items()

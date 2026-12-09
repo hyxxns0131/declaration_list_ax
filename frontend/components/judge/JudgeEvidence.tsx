@@ -85,7 +85,10 @@ function colorOptions(row: HistoryRow): Option[] {
     const m = rest.match(/^(.*?)\s\((검체 .*)\)$/);
     // 한 검체 색 칸에 여러 색('A/B/C, A/B, A')이면 보기에서만 색마다 나누고, 같은 색은 한 줄로 합친다(12/09 LSY)
     const note = [m?.[2], e.ref && `실적 ${e.ref}`].filter(Boolean).join(" · ");
-    for (const value of (m ? m[1] : rest).split(/[/,]/).map((v) => v.trim()).filter(Boolean)) {
+    // 세트 묶음('A/B/C')도 한 후보로 둔다 — 세트 제품은 묶음 그대로가 맞을 수 있음
+    const raw = (m ? m[1] : rest).split(",").map((v) => v.trim()).filter(Boolean);
+    const vals = [...raw.filter((v) => v.includes("/")), ...raw.flatMap((v) => v.split("/")).map((v) => v.trim())];
+    for (const value of vals.filter(Boolean)) {
       const hit = out.find((o) => o.value.toUpperCase() === value.toUpperCase());
       if (!hit) out.push({ value, label: value, note });
       else if (m?.[2] && !hit.note?.includes(m[2])) hit.note = `${hit.note} / ${m[2]}`;
