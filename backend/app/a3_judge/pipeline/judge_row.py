@@ -801,6 +801,7 @@ def _color_from_report(row: HistoryRow, ctx: JudgeContext) -> None:
 
 
 LAW_REF = "law_report"
+REPORT_GAP = "report_gap"  # 성적서에 없는 시험 항목 — 화면에서 직접 넣기(12/09 LSY)
 
 
 def _law_decided(row: HistoryRow) -> bool:
@@ -816,6 +817,7 @@ def _add_memo(row: HistoryRow, text: str) -> None:
 
 def _law_samples(row: HistoryRow, ctx: JudgeContext) -> list:
     """행 실적(행 칸 → 이력 → 탭 2 순서)의 성적서 검체 중 이 행 재질의 4종에 해당하는 것. 첫 실적 하나만."""
+    from app.a3_judge.spec_class import manual_items
     from app.a3_judge.spec_class.family import families_in
     from app.a3_judge.spec_class.judge_report import SampleTest, parse_tag
 
@@ -827,6 +829,12 @@ def _law_samples(row: HistoryRow, ctx: JudgeContext) -> list:
             if not fams & set(families_in([sp.material or ""])):
                 continue
             unit, limits, results = parse_tag(sp.part)
+            # 담당자가 직접 넣은 시험 항목(성적서에 없던 비소 등, 12/09 LSY) — 성적서에 있는 항목은 덮지 않음
+            manual = []
+            for item, mv in manual_items.items_for(row.shipper_id, no, sp.material or "").items():
+                if item not in limits:
+                    limits[item], results[item] = mv.limit, mv.result
+                    manual.append(item)
             out.append(
                 SampleTest(
                     material=sp.material,
@@ -836,6 +844,7 @@ def _law_samples(row: HistoryRow, ctx: JudgeContext) -> list:
                     results=results,
                     record_no=no,
                     model=sp.model or "",
+                    manual=manual,
                 )
             )
         # 시험 숫자가 하나도 없는 성적서(예전 JSON·비고에만 구분)는 이 그림을 쓰지 않고 예전 방식으로(12/08)
@@ -881,9 +890,25 @@ def _spec_from_law(row: HistoryRow, ctx: JudgeContext, law: dict | None) -> bool
             line += f" · 기준표 줄: {r.basis}"
         if r.numbers:
             line += f" · 성적서({r.record_no}) {r.numbers}"
+        if r.manual:
+            line += f" · 담당자 입력: {', '.join(r.manual)}"
         if r.missing:  # 무엇이 모자라 사람 확인인지 카드에 바로(12/09 LSY)
             line += f" + {', '.join(r.missing)} 근거 필요"
         evs.append(ev("TEST_REPORT", r.record_no or "spec_class", line))
+        for k in (
+            r.missing
+        ):  # 화면이 '근거 넣기' 칸을 그릴 자리(ref = report_gap|실적|재질|항목|기준값|단위)
+            lim = r.missing_limits.get(k)
+            ref = f"{REPORT_GAP}|{r.record_no}|{r.material}|{k}|{'' if lim is None else f'{lim:g}'}|{r.unit}"
+            evs.append(ev("RULE", ref, f"{r.material}: 성적서에 {k} 없음 — 근거 넣기"))
+        for k in r.manual:
+            evs.append(
+                ev(
+                    "MANUAL",
+                    f"{REPORT_GAP}|{r.record_no}|{r.material}|{k}||{r.unit}",
+                    f"{r.material}: {k} 담당자 입력",
+                )
+            )
     memos = [r.memo for r in results if r.memo]
     if picked.dropped_models:
         evs.append(

@@ -13,6 +13,7 @@ import {
   SourceReview,
 } from "@/components/judge/JudgeDetailPanel";
 import { LabelReadBox } from "@/components/judge/LabelReadBox";
+import { REPORT_GAP, ReportGapBox } from "@/components/judge/ReportGapBox";
 import { cellLevel, useRequiredColumns } from "@/components/judge/cellLevel";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
@@ -260,6 +261,18 @@ export function JudgeEvidence({
                     <li key={`${e.ref}-${i}`}>
                       <strong>{JUDGE.sources[e.source] ?? e.source}</strong>{" "}
                       {e.note}
+                      {/* 성적서에 없는 항목(비소 등) 직접 넣기(12/09 LSY) — 담당자 확정 값이 있으면 숨김 */}
+                      {e.ref.startsWith(REPORT_GAP) && cell?.final_value == null && (
+                        <ReportGapBox
+                          shipperId={row.shipper_id}
+                          gapRef={e.ref}
+                          entered={e.source === "MANUAL"}
+                          onSaved={() => {
+                            onChanged();
+                            onClose();
+                          }}
+                        />
+                      )}
                     </li>
                   ))}
                 </ol>

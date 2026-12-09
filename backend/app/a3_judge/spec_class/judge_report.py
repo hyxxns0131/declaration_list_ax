@@ -45,6 +45,7 @@ class SampleTest(BaseModel):
     results: dict[str, str] = {}  # 항목 → 측정값 글자(예: '0', '불검출')
     record_no: str = ""
     model: str = ""  # 검체 모델(실적DB 제품명, 12/09)
+    manual: list[str] = []  # 담당자가 직접 넣은 항목(manual_items, 12/09)
 
 
 class SpecResult(BaseModel):
@@ -56,6 +57,9 @@ class SpecResult(BaseModel):
     value: str = ""  # 칸에 쓸 글자(깊이 + 세부)
     basis: str = ""  # 근거: 기준표 줄
     missing: list[str] = []  # 기준표 줄에는 있는데 성적서에 없는 항목(예: 비소, 12/09 LSY)
+    missing_limits: dict[str, float] = {}  # 그 항목의 공전 기준값(맞춘 줄이 하나로 정해질 때만)
+    manual: list[str] = []  # 담당자가 직접 넣은 항목
+    unit: str = ""
     numbers: str = ""  # 근거: 성적서 숫자
     memo: str = ""
     record_no: str = ""
@@ -117,7 +121,9 @@ def _depth_of(r: dict) -> str:
 
 def judge_sample(s: SampleTest, table: dict | None, history_spec: str = "") -> SpecResult:
     """검체 하나 → 그림의 단계대로 판정."""
-    out = SpecResult(material=s.material, record_no=s.record_no, part=s.part)
+    out = SpecResult(
+        material=s.material, record_no=s.record_no, part=s.part, manual=list(s.manual), unit=s.unit
+    )
     fams = families_in([s.material])
     # 1. 가려야 하는 재질인가?
     if not fams:
@@ -199,6 +205,12 @@ def judge_sample(s: SampleTest, table: dict | None, history_spec: str = "") -> S
     if req_missing:
         out.outcome, out.step = HUMAN, "3-1"
         out.missing = req_missing
+        lims = [r.get("limits") or {} for r in cand]
+        out.missing_limits = {
+            k: lims[0][k]
+            for k in req_missing
+            if len({lm.get(k) for lm in lims}) == 1 and k in lims[0]
+        }
         extra = (
             f"{fam}: 이 구분({out.value}) 기준에 있는 {', '.join(req_missing)}이(가) 성적서에 없음"
             " — 사람 확인(개정 전 성적서일 수 있음)"
