@@ -18,7 +18,7 @@ from app.a3_judge.label_read.fields import (
 )
 from app.a3_judge.label_read.material_map import MaterialMap, map_label_materials
 from app.a3_judge.label_read.media import extract_media
-from app.a3_judge.label_read.ocr import FINE_GRID, TILE_GRID, read_lines, tiles
+from app.a3_judge.label_read.ocr import FINE_GRID, LAST_ANGLE, TILE_GRID, read_lines, tiles
 from app.a3_judge.material.codes import load_aliases, load_known_names
 from app.a3_judge.model_docs import service as model_docs
 
@@ -53,7 +53,7 @@ def read_label_lines(files: list[tuple[str, bytes]]) -> tuple[list[str], str, li
     notes: list[str] = []
     ocr_failed = False
     seen: list[str] = []  # 못 찾았을 때 원인 보기용(파일마다 사진 수·읽은 글자 줄 수, 12/08 LSY)
-    later: list[tuple[str, bytes]] = []  # 제목이 안 보인 사진 → ② 조각 읽기
+    later: list[tuple[str, bytes, int]] = []  # 제목이 안 보인 사진 → ② 조각 읽기
 
     def take(lines: list[str], name: str) -> bool:
         nonlocal best
@@ -77,14 +77,15 @@ def read_label_lines(files: list[tuple[str, bytes]]) -> tuple[list[str], str, li
                 return best[1], best[2], notes
             if label_score(lines) < GOOD_LABEL:
                 # 제목만 겨우 보이고 재질 등 항목을 못 읽은 사진도 조각 읽기 대상(12/09 B사: 제목 깨져 1줄만)
-                later.append((name, img))
+                # 누운 사진이면 조각도 같은 각도로 읽어야 글자가 나온다(12/09 B사: 조각 0줄)
+                later.append((name, img, LAST_ANGLE["value"]))
         seen.append(f"사진 {len(m.images)}장·사진 글자 {ocr_lines}줄·칸 글자 {len(m.texts)}줄")
     # 충분한 라벨을 못 읽었으면 사진 일부의 작은 라벨일 수 있음 → 조각내 다시 읽기(12/09 LSY)
     # 2×2 먼저, 그래도 모자라면 3×3(느리므로 마지막에만)
     for grid in (TILE_GRID, FINE_GRID):
-        for name, img in later:
+        for name, img, angle in later:
             for part in tiles(img, grid):
-                got = read_lines(part, rotate=False)
+                got = read_lines(part, rotate=False, angle0=angle)
                 if got and take(got, name):
                     return best[1], best[2], notes
     if ocr_failed:

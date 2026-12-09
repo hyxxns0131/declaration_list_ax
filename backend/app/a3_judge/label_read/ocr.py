@@ -61,26 +61,33 @@ def quality(lines: list[str]) -> tuple[int, float]:
     return good - 3 * bad, (good / (good + bad) if good + bad else 0.0)
 
 
-def read_lines(image: bytes, rotate: bool = True) -> list[str] | None:
+LAST_ANGLE = {"value": 0}  # 마지막 read_lines가 고른 각도 → 같은 사진 조각도 그 각도로(12/09)
+
+
+def read_lines(image: bytes, rotate: bool = True, angle0: int = 0) -> list[str] | None:
     """사진 1장 → 글자 줄. OCR이 안 되면 None.
-    0°에서 읽을 만하면 끝. 아니면 90°·180°·270°도 읽어 글자 품질이 가장 좋은 쪽을 쓴다(12/09: 180° 추가)."""
-    best: tuple[int, list[str]] | None = None
-    for angle in (0, 90, 270, 180) if rotate else (0,):
+    0°에서 읽을 만하면 끝. 아니면 90°·180°·270°도 읽어 글자 품질이 가장 좋은 쪽을 쓴다(12/09: 180° 추가).
+    rotate=False면 angle0 하나만(조각은 통째 사진에서 고른 각도로 읽는다)."""
+    best: tuple[int, list[str], int] | None = None
+    for angle in (0, 90, 270, 180) if rotate else (angle0,):
         try:
             got = ocr_engine(prepare(image, angle))
         except Exception:
             got = None
         if got is None:
-            if angle == 0:
+            if angle == (0 if rotate else angle0):
                 return None  # OCR 자체가 안 되는 PC
             continue
         lines = [str(ln.get("text", "")).strip() for ln in got if str(ln.get("text", "")).strip()]
         score, ratio = quality(lines)
         if best is None or score > best[0]:
-            best = (score, lines)
+            best = (score, lines, angle)
         if len(lines) >= FEW_LINES and ratio >= GOOD_RATIO:
             break
-    return best[1] if best else None
+    if not best:
+        return None
+    LAST_ANGLE["value"] = best[2]
+    return best[1]
 
 
 TILE_GRID = 2  # 라벨이 큰 사진의 일부일 때(상자 사진 오른쪽 위 등) 나눠 읽는 칸 수(가로·세로)

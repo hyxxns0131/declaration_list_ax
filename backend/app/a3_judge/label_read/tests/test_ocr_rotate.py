@@ -99,7 +99,7 @@ def test_stops_after_good_label_and_skips_tiles(monkeypatch):
     calls: list[bytes] = []
     good = ["식품표시광고법에 의한 한글표시사항", "품명: 주방용품", "재질: 도자기제"]
 
-    def fake_read(img: bytes, rotate: bool = True):
+    def fake_read(img: bytes, rotate: bool = True, angle0: int = 0):
         calls.append(img)
         return good if img == b"label" else ["상자 무늬"]
 
@@ -128,7 +128,7 @@ def test_title_only_still_tries_tiles(monkeypatch):
     good = ["식품표시광고법에 의한 한글표시사항", "품명: 주방용품", "재질: 도자기제"]
     tile_calls: list[int] = []
 
-    def fake_read(img: bytes, rotate: bool = True):
+    def fake_read(img: bytes, rotate: bool = True, angle0: int = 0):
         if img == b"box":
             return ["식품표시광고법에 의한 한글표시사항"]
         tile_calls.append(1)
@@ -141,3 +141,20 @@ def test_title_only_still_tries_tiles(monkeypatch):
     )
     lines, _, _ = service.read_label_lines([("x.jpg", b"")])
     assert lines == good
+
+
+def test_tiles_use_angle_of_whole_photo(monkeypatch):
+    """12/09 B사: 누운 사진은 통째로 90°에서 읽힘 → 조각도 90°로 돌려 읽는다(0°로 읽으면 0줄)."""
+    seen: list[int] = []
+
+    def engine(png: bytes):
+        with Image.open(BytesIO(png)) as im:
+            portrait = im.height > im.width
+        seen.append(portrait)
+        return [{"text": "식품표시"}] if portrait else []
+
+    monkeypatch.setattr(ocr, "ocr_engine", engine)
+    assert ocr.read_lines(_png(1600, 1200)) == ["식품표시"]  # 90° 돌려 세로 → 읽힘
+    angle = ocr.LAST_ANGLE["value"]
+    assert angle in (90, 270)
+    assert ocr.read_lines(ocr.tiles(_png(1600, 1200))[1], rotate=False, angle0=angle) == ["식품표시"]
