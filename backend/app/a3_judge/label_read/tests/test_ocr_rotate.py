@@ -88,3 +88,26 @@ def test_tiles_cover_corners():
     parts = [Image.open(BytesIO(p)) for p in ocr.tiles(_png(1000, 800))]
     assert len(parts) == 5
     assert all(p.size == (625, 500) for p in parts)  # 절반 + 겹침 25%
+
+
+def test_stops_after_good_label_and_skips_tiles(monkeypatch):
+    """12/09 속도: 통째로 읽은 사진에서 충분한 라벨이 나오면 남은 사진·조각은 읽지 않는다."""
+    from types import SimpleNamespace
+
+    from app.a3_judge.label_read import service
+
+    calls: list[bytes] = []
+    good = ["식품표시광고법에 의한 한글표시사항", "품명: 주방용품", "재질: 도자기제"]
+
+    def fake_read(img: bytes, rotate: bool = True):
+        calls.append(img)
+        return good if img == b"label" else ["상자 무늬"]
+
+    monkeypatch.setattr(service, "read_lines", fake_read)
+    monkeypatch.setattr(
+        service,
+        "extract_media",
+        lambda name, data: SimpleNamespace(texts=[], images=[b"box", b"label", b"more"]),
+    )
+    lines, _, _ = service.read_label_lines([("x.xlsx", b"")])
+    assert lines == good and calls == [b"box", b"label"]

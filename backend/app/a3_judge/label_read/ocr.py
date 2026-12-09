@@ -61,11 +61,11 @@ def quality(lines: list[str]) -> tuple[int, float]:
     return good - 3 * bad, (good / (good + bad) if good + bad else 0.0)
 
 
-def read_lines(image: bytes) -> list[str] | None:
+def read_lines(image: bytes, rotate: bool = True) -> list[str] | None:
     """사진 1장 → 글자 줄. OCR이 안 되면 None.
     0°에서 읽을 만하면 끝. 아니면 90°·180°·270°도 읽어 글자 품질이 가장 좋은 쪽을 쓴다(12/09: 180° 추가)."""
     best: tuple[int, list[str]] | None = None
-    for angle in (0, 90, 270, 180):
+    for angle in (0, 90, 270, 180) if rotate else (0,):
         try:
             got = ocr_engine(prepare(image, angle))
         except Exception:

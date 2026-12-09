@@ -39,36 +39,51 @@ class LabelResult(BaseModel):
     notes: list[str] = PField(default_factory=list)
 
 
+GOOD_LABEL = (
+    TITLE_WIN + 2
+)  # 제목 + 항목 2개 이상(재질 등)이면 충분 → 나머지 사진은 안 읽음(12/09 속도)
+
+
 def read_label_lines(files: list[tuple[str, bytes]]) -> tuple[list[str], str, list[str]]:
-    """(라벨로 보이는 글자 줄, 그 파일 이름, 메모). 글자 층을 먼저, 없으면 사진 OCR. 가장 라벨다운 것을 고른다."""
+    """(라벨로 보이는 글자 줄, 그 파일 이름, 메모). 글자 층을 먼저, 없으면 사진 OCR. 가장 라벨다운 것을 고른다.
+    12/09 속도(Windows OCR은 한 번에 몇 초): ① 사진 통째로 먼저 다 읽고, 충분한 라벨이 나오면 바로 끝
+    ② 없을 때만 사진을 조각내 다시 읽는다(조각은 돌려 읽지 않음)."""
     best: tuple[int, list[str], str] = (0, [], "")
     notes: list[str] = []
     ocr_failed = False
     seen: list[str] = []  # 못 찾았을 때 원인 보기용(파일마다 사진 수·읽은 글자 줄 수, 12/08 LSY)
+    later: list[tuple[str, bytes]] = []  # 제목이 안 보인 사진 → ② 조각 읽기
+
+    def take(lines: list[str], name: str) -> bool:
+        nonlocal best
+        s = label_score(lines)
+        if s > best[0]:
+            best = (s, lines, name)
+        return best[0] >= GOOD_LABEL
+
     for name, data in files:
         m = extract_media(name, data)
-        candidates = [m.texts] if m.texts else []
+        if m.texts and take(m.texts, name):
+            return best[1], best[2], notes
         ocr_lines = 0
         for img in m.images:
             lines = read_lines(img)
             if lines is None:
                 ocr_failed = True
                 continue
-            candidates.append(lines)
             ocr_lines += len(lines)
+            if take(lines, name):
+                return best[1], best[2], notes
             if label_score(lines) < TITLE_WIN:
-                # 라벨 제목이 안 보이면 사진 일부에 작은 라벨이 있을 수 있음 → 조각내 다시 읽기(12/09 LSY)
-                for part in tiles(img):
-                    got = read_lines(part)
-                    if got:
-                        candidates.append(got)
-                        if label_score(got) >= TITLE_WIN:
-                            break
+                later.append((name, img))
         seen.append(f"사진 {len(m.images)}장·사진 글자 {ocr_lines}줄·칸 글자 {len(m.texts)}줄")
-        for lines in candidates:
-            s = label_score(lines)
-            if s > best[0]:
-                best = (s, lines, name)
+    if best[0] < TITLE_WIN:
+        # 라벨 제목이 어디에도 안 보이면 사진 일부의 작은 라벨일 수 있음 → 조각내 다시 읽기(12/09 LSY)
+        for name, img in later:
+            for part in tiles(img):
+                got = read_lines(part, rotate=False)
+                if got and take(got, name):
+                    return best[1], best[2], notes
     if ocr_failed:
         notes.append(
             "이 PC에서 사진 글자를 읽지 못함(Windows OCR 필요) — 사진은 외부로 보내지 않음"
