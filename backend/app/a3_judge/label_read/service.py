@@ -18,7 +18,7 @@ from app.a3_judge.label_read.fields import (
 )
 from app.a3_judge.label_read.material_map import MaterialMap, map_label_materials
 from app.a3_judge.label_read.media import extract_media
-from app.a3_judge.label_read.ocr import read_lines, tiles
+from app.a3_judge.label_read.ocr import FINE_GRID, TILE_GRID, read_lines, tiles
 from app.a3_judge.material.codes import load_aliases, load_known_names
 from app.a3_judge.model_docs import service as model_docs
 
@@ -75,13 +75,15 @@ def read_label_lines(files: list[tuple[str, bytes]]) -> tuple[list[str], str, li
             ocr_lines += len(lines)
             if take(lines, name):
                 return best[1], best[2], notes
-            if label_score(lines) < TITLE_WIN:
+            if label_score(lines) < GOOD_LABEL:
+                # 제목만 겨우 보이고 재질 등 항목을 못 읽은 사진도 조각 읽기 대상(12/09 B사: 제목 깨져 1줄만)
                 later.append((name, img))
         seen.append(f"사진 {len(m.images)}장·사진 글자 {ocr_lines}줄·칸 글자 {len(m.texts)}줄")
-    if best[0] < TITLE_WIN:
-        # 라벨 제목이 어디에도 안 보이면 사진 일부의 작은 라벨일 수 있음 → 조각내 다시 읽기(12/09 LSY)
+    # 충분한 라벨을 못 읽었으면 사진 일부의 작은 라벨일 수 있음 → 조각내 다시 읽기(12/09 LSY)
+    # 2×2 먼저, 그래도 모자라면 3×3(느리므로 마지막에만)
+    for grid in (TILE_GRID, FINE_GRID):
         for name, img in later:
-            for part in tiles(img):
+            for part in tiles(img, grid):
                 got = read_lines(part, rotate=False)
                 if got and take(got, name):
                     return best[1], best[2], notes

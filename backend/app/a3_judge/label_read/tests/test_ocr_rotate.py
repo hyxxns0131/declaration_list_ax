@@ -111,3 +111,33 @@ def test_stops_after_good_label_and_skips_tiles(monkeypatch):
     )
     lines, _, _ = service.read_label_lines([("x.xlsx", b"")])
     assert lines == good and calls == [b"box", b"label"]
+
+
+def test_fine_tiles_3x3():
+    """12/09: 2×2로 모자라면 3×3 조각(가운데 칸 포함 9개, 네 귀퉁이 끝까지)."""
+    parts = ocr.tiles(_png(1200, 900), 3)
+    assert len(parts) == 9
+
+
+def test_title_only_still_tries_tiles(monkeypatch):
+    """12/09 B사: 통째로는 깨진 제목 1줄만 → 조각을 읽어 재질 줄을 찾는다."""
+    from types import SimpleNamespace
+
+    from app.a3_judge.label_read import service
+
+    good = ["식품표시광고법에 의한 한글표시사항", "품명: 주방용품", "재질: 도자기제"]
+    tile_calls: list[int] = []
+
+    def fake_read(img: bytes, rotate: bool = True):
+        if img == b"box":
+            return ["식품표시광고법에 의한 한글표시사항"]
+        tile_calls.append(1)
+        return good if len(tile_calls) == 3 else []
+
+    monkeypatch.setattr(service, "read_lines", fake_read)
+    monkeypatch.setattr(service, "tiles", lambda img, grid=2: [b"t"] * 5)
+    monkeypatch.setattr(
+        service, "extract_media", lambda name, data: SimpleNamespace(texts=[], images=[b"box"])
+    )
+    lines, _, _ = service.read_label_lines([("x.jpg", b"")])
+    assert lines == good
