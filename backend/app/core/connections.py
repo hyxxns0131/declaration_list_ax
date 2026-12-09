@@ -17,7 +17,7 @@ from app.core.config import get_settings
 from app.core.fx import FX_URL, IMPORT, parse_rates
 from app.core.mfds import BASE_URL as MFDS_BASE
 from app.core.mfds import MAKER_PATH
-from app.core.storage import drive, gmail, google_auth
+from app.core.storage import drive, google_auth
 
 KST = timezone(timedelta(hours=9))  # Windows에 tzdata가 없어도 동작
 TIMEOUT = 15.0
@@ -31,7 +31,6 @@ SERVICES: list[tuple[str, str, str]] = [
     ("law", "법제처 OPEN API", "법령·고시 개정 확인"),
     ("supabase", "Supabase", "공개 기준 자료(재질 코드·공전) 읽기"),
     ("drive", "구글 드라이브", "서류 사본 저장, 처리완료 폴더 이동"),
-    ("gmail", "Gmail", "만료 알림 메일 보내기"),
 ]
 KEYS = [k for k, _, _ in SERVICES]
 
@@ -86,8 +85,6 @@ def configured(key: str) -> tuple[bool, str]:
     if key == "drive":
         d = drive.status()
         return bool(d["ok"]), str(d.get("reason", ""))
-    if key == "gmail":
-        return gmail.configured()
     return False, "알 수 없는 연결"
 
 
@@ -235,12 +232,6 @@ def _check_drive() -> tuple[bool, str, dict]:
     return True, "연결됨 · 접수 폴더 확인", {}
 
 
-def _check_gmail() -> tuple[bool, str, dict]:
-    if not google_auth.headers():
-        return False, "구글 로그인 만료 — token.json을 다시 만드세요", {}
-    return True, "구글 로그인 정상 (발송 가능)", {}
-
-
 LIVE: dict[str, Callable[[], tuple[bool, str, dict]]] = {
     "openai": lambda: _check_ai("openai"),
     "unipass": _check_unipass,
@@ -249,7 +240,6 @@ LIVE: dict[str, Callable[[], tuple[bool, str, dict]]] = {
     "law": _check_law,
     "supabase": _check_supabase,
     "drive": _check_drive,
-    "gmail": _check_gmail,
 }
 
 
@@ -336,8 +326,9 @@ def _ai_block(key: str, last: dict) -> dict:
     }
 
 
-# 연결이 꼭 필요한지(화면 표시용, 12/01): law·foodsafety는 지금 기능에서 부르지 않는다, gmail은 만료 알림 때 연결
-NEED = {"law": "optional", "foodsafety": "optional", "gmail": "later"}
+# 연결이 꼭 필요한지(화면 표시용, 12/01): law·foodsafety는 지금 기능에서 부르지 않는다.
+# Gmail(만료 알림 메일)은 연결 목록에서 뺐다(HS 결정 12/09: 메일 안 보냄, 만료 알림은 화면에서만)
+NEED = {"law": "optional", "foodsafety": "optional"}
 
 
 def status() -> dict:
@@ -349,6 +340,10 @@ def status() -> dict:
         if ok and last.get("state") == "off":
             # 예전 검사 때는 설정이 없어 'off'였지만 지금은 설정됨(.env 키·token.json을 나중에 넣음) → 지난 결과는 버린다
             # (12/01: 키가 있는데 화면에 'OPENAI_API_KEY 없음', 'token.json 없음'이 남아 있던 문제)
+            last = {}
+        if not ok and last.get("state") == "ok":
+            # 반대로 예전엔 '연결됨'이었는데 지금은 키·파일이 없음(.env에서 지움) → 지난 '연결됨'을 보이지 않는다
+            # (12/09 HS: OPENAI_API_KEY가 비었는데 12/07 검사 결과로 '연결됨'이 남아 있던 문제)
             last = {}
         row: dict = {
             # 선택 연결: 지금 기능이 쓰지 않음(법령 본문은 Supabase에 있음) / 나중에 연결(만료 알림 메일)

@@ -5,6 +5,7 @@
 
 import json
 
+from app.core.hidden_records import is_hidden
 from app.core.schema.declaration import Declaration
 from app.core.schema.document import ParsedDocument
 from app.core.schema.record import Record
@@ -109,6 +110,10 @@ def list_declarations(shipper_id: str) -> list[Declaration]:
 
 # ── 실적 ──────────────────────────────────────────────
 def save_record(rec: Record, shipper_id: str = "") -> None:
+    if is_hidden(
+        rec.record_no, shipper_id or None
+    ):  # 숨긴 실적은 다시 불러와도 저장 안 함(HS 12/09)
+        return
     with transaction() as conn:
         conn.execute(
             "insert or replace into records(record_no, shipper_id, data, updated_at)"
@@ -122,7 +127,9 @@ def get_record(record_no: str) -> tuple[Record, str] | None:
         r = conn.execute(
             "select data, shipper_id from records where record_no = ?", (record_no,)
         ).fetchone()
-    return (Record.model_validate_json(r["data"]), r["shipper_id"]) if r else None
+    if not r or is_hidden(record_no, r["shipper_id"] or None):
+        return None
+    return Record.model_validate_json(r["data"]), r["shipper_id"]
 
 
 def list_records(shipper_id: str | None = None) -> list[tuple[Record, str]]:
@@ -131,11 +138,14 @@ def list_records(shipper_id: str | None = None) -> list[tuple[Record, str]]:
         sql, args = sql + " where shipper_id in (?, '')", (shipper_id,)
     with transaction() as conn:
         rs = conn.execute(sql + " order by record_no", args).fetchall()
-    return [(Record.model_validate_json(r["data"]), r["shipper_id"]) for r in rs]
+    out = [(Record.model_validate_json(r["data"]), r["shipper_id"]) for r in rs]
+    return [(rec, s) for rec, s in out if not is_hidden(rec.record_no, s or shipper_id)]
 
 
 # ── 제품(수입신고서·성적서 등록) ─────────────────────────
 def save_product(product_id: str, shipper_id: str, model: str, data: dict) -> None:
+    if is_hidden(data.get("receipt_no"), shipper_id or None):  # 숨긴 실적의 제품(HS 12/09)
+        return
     with transaction() as conn:
         conn.execute(
             "insert or replace into products(product_id, shipper_id, model, data, updated_at)"
@@ -154,7 +164,8 @@ def list_products(shipper_id: str | None = None, model: str | None = None) -> li
         args.append(model.upper())
     with transaction() as conn:
         rs = conn.execute(sql + " order by updated_at", args).fetchall()
-    return [json.loads(r["data"]) for r in rs]
+    out = [json.loads(r["data"]) for r in rs]
+    return [d for d in out if not is_hidden(d.get("receipt_no"), shipper_id)]
 
 
 # ── 등록 후보(올리기 → 확인 → 등록) ──────────────────────
