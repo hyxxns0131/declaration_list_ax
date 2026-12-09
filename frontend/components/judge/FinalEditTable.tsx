@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ClipboardEvent, CSSProperties, KeyboardEvent, MouseEvent } from "react";
 
+import { GroupEditor } from "@/components/judge/GroupEditor";
 import { InfoTip } from "@/components/judge/InfoTip";
 import { onHistorySync, scheduleHistorySync, watchSheetChecks } from "@/components/judge/historySync";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
@@ -719,18 +720,21 @@ export function FinalEditTable({
       setGroupBusy(false);
     }
   };
+  const [groupEdit, setGroupEdit] = useState(false);
+  const closeGroupEdit = (saved: boolean, before?: Record<string, string | null>) => {
+    setGroupEdit(false);
+    if (!saved) return;
+    if (before) {
+      // 저장 한 번 = 되돌리기 한 번([묶음 되돌리기]·Ctrl+Z)
+      undoRef.current.push({ group: before });
+      if (undoRef.current.length > 50) undoRef.current.shift();
+      setCanUndoGroup(true);
+      setGroupNote(JUDGE.groupEdit.save);
+    }
+    clearPick();
+    onGroupsChanged?.();
+  };
   const groupName = (did: string) => all.find((x) => x.declId === did)?.group ?? did;
-  const mergePicked = () =>
-    groupAct(async () => {
-      const into = picked.declId;
-      await moveToGroup(shipperId, picked.ids, into);
-      return F.merged(picked.ids.length, groupName(into));
-    });
-  const splitPicked = () =>
-    groupAct(async () => {
-      await moveToGroup(shipperId, picked.ids, "new");
-      return F.split(picked.ids.length);
-    });
   const manualAll = data.filter((r) => r.group_override).map((r) => r.row_id);
   const resetAll = () => {
     if (!window.confirm(F.resetConfirm(manualAll.length))) return;
@@ -958,11 +962,9 @@ export function FinalEditTable({
           {F.toItems(picked.ids.length)}
         </Button>
         <span style={{ color: colors.border }}>|</span>
-        <Button small disabled={pickedDecls.length < 2 || groupBusy} onClick={mergePicked} title={F.mergeHint}>
-          {F.merge}
-        </Button>
-        <Button small disabled={!picked.ids.length || groupBusy} onClick={splitPicked} title={F.splitHint}>
-          {F.splitBtn}
+        {/* 합치기·따로 신고는 편집 모드에서(12/09 LSY): 누를 때마다 저장되며 표가 다시 묶여 헷갈리던 것 */}
+        <Button small disabled={groupBusy} onClick={() => setGroupEdit(true)} title={JUDGE.groupEdit.openHint}>
+          {JUDGE.groupEdit.open}
         </Button>
         <Button small disabled={!canUndoGroup || groupBusy} onClick={undoLastGroup} title={F.undoHint}>
           {F.undo}
@@ -986,7 +988,8 @@ export function FinalEditTable({
       )}
       <RowFilter value={filter} onChange={setFilter} columns={columns} shown={nRows} total={all.length} unit="행" />
       {nRows === 0 && <div style={{ fontSize: font.sm, color: colors.muted }}>{JUDGE.rowFilter.none}</div>}
-      <div style={{ overflow: "auto", maxHeight: "70vh" }}>
+      {groupEdit && <GroupEditor shipperId={shipperId} rows={data} decls={decls} onDone={closeGroupEdit} />}
+      <div style={{ overflow: "auto", maxHeight: "70vh", display: groupEdit ? "none" : undefined }}>
         <table
           ref={tableRef}
           onKeyDown={onKeyDown}
