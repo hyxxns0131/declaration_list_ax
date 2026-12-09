@@ -831,11 +831,7 @@ def _color_from_report(row: HistoryRow, ctx: JudgeContext) -> None:
             else {b: c for b, c in colors.items() if color_words_in(c, up) or b in up}
         )
     if len(picked) != 1:
-        note = f"실적 {no_hit} 성적서 검체 색 {len(colors)}개 중 제품명으로 하나를 못 고름 — 제품에 맞는 색 고르기"
-        row.set_ai(
-            COLOR_COLUMN, None, [ev("RULE", no_hit, note), *cand_evs], flag="need_check", memo=note
-        )
-        return
+        return  # 하나로 못 고르면 칸을 건드리지 않음(12/09: 빈 노란 칸이 너무 늘어 되돌림)
     ((base, color),) = picked.items()
     why = f" · 검체 {', '.join(parts[base])}" if parts.get(base) else ""
     why += " · 제품명과 맞는 검체 색" if len(colors) > 1 else " · 성적서 검체 색이 하나"

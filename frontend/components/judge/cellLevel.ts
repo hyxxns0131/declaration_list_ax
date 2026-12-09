@@ -44,8 +44,10 @@ export function cellLevel(row: HistoryRow, column: string, req: RequiredColumns 
   if (flag === "mismatch") return "red";
   if (!req) return WARN_FLAGS.has(flag) ? "red" : null;
   if (isRequired(row, column, req)) {
-    // 값이 있어도 '입력 필요'(예: 성적서에 비소 없음)면 빨강 — [확인] 한 번으로 넘기지 못하게(12/09 LSY)
-    if (empty || flag === "need_input") return "red";
+    // 값이 있어도 성적서에 시험 항목(비소 등)이 빠진 칸만 빨강 — [확인] 한 번으로 넘기지 못하게(12/09 LSY).
+    // 'need_input'이면 모두 빨강으로 했더니 빨강이 너무 늘어 되돌림
+    if (empty || (flag === "need_input" && f?.evidence?.some((e) => e.ref.startsWith("report_gap|"))))
+      return "red";
     return WARN_FLAGS.has(flag) ? "yellow" : null;
   }
   return WARN_FLAGS.has(flag) ? "yellow" : null;
