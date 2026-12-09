@@ -250,7 +250,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, sel
               <span style={{ display: "grid", gridTemplateColumns: "16px 62px 16px 26px", alignItems: "center", gap: 4 }}>
                 {box}
                 <span style={{ whiteSpace: "nowrap" }}>{line.newGroup ? v : ""}</span>
-                <span title={warn ? tip : undefined} style={{ textAlign: "center", display: "block", padding: "6px 0", margin: "-6px 0", cursor: warn ? "help" : undefined }}>{warn}</span>
+                <span title={warn ? tip : undefined} style={{ textAlign: "center", display: "block", padding: "6px 0", margin: "-6px 0" }}>{warn}</span>
                 <span>
                   {line.newGroup && line.declId ? (
                     <ItemSheetButton shipperId={shipperId} selectedRowIds={line.declRows} declarationId={line.declId} onCreated={noop} lazy compact />

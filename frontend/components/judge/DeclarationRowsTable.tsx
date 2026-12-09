@@ -136,7 +136,7 @@ export function DeclarationRowsTable({
                 }}
               >
                 {/* 마우스 올림 범위 = 칸 전체(12/09 LSY: ⚠ 글자만으로는 너무 작아 잘 안 잡힘) */}
-                <td title={why || hasYellow(row, COLS, req) ? tip : undefined} style={{ ...td, whiteSpace: "nowrap", cursor: why || hasYellow(row, COLS, req) ? "help" : undefined }}>
+                <td title={why || hasYellow(row, COLS, req) ? tip : undefined} style={{ ...td, whiteSpace: "nowrap" }}>
                   {why ? (
                     <span title={tip} aria-label={tip} style={{ color: colors.mismatch, fontWeight: 700, marginLeft: 4 }}>
                       ⚠
