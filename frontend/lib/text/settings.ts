@@ -212,8 +212,9 @@ export const SETTINGS = {
   drive: {
     loading: "접수 폴더를 찾는 중…",
     connected: (label: string) => `${label} 폴더에 연결되어 있습니다.`,
+    // 찾은 이름 목록(예: 'C사·C기업·C')은 화면 표기 규칙으로 'C기업'이 'C사'로 바뀌어 오므로 겹친 이름은 한 번만(12/09)
     notFound: (label: string) =>
-      `접수 폴더 아래에 '${label}' 폴더가 없습니다. 드라이브에 폴더를 만든 뒤 다시 불러오세요.`,
+      `접수 폴더 아래에 '${[...new Set(label.split("·"))].join("·")}' 폴더가 없습니다. 드라이브에 폴더를 만든 뒤 다시 불러오세요.`,
     ambiguous: (label: string) =>
       `'${label}' 이름의 폴더가 여러 개라 자동으로 연결하지 않았습니다. 하나만 남겨 주세요.`,
     itemsTitle: "폴더 안 항목",
