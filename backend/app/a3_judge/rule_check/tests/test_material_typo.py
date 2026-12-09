@@ -18,3 +18,32 @@ def test_normalize_fixes_typo_but_keeps_check():
 
 def test_no_guess_when_far():
     assert typo_guess("알루미늄", KNOWN) is None
+
+
+from app.a3_judge.material.equiv import typo_of  # noqa: E402
+
+MORE = frozenset(
+    {
+        "무착색유리제(가열조리용)",
+        "착색유리제(가열조리용)",
+        "유리제(가열조리용이외)",
+        "유리제(가열조리용)",
+        "강화유리제",
+        "합성수지제(PP)",
+        "합성수지제(PE)",
+        "금속제(불소수지도장)",
+    }
+)
+
+
+def test_safe_cases_fixed():
+    assert typo_of("무착색유리제(가열조용)", MORE) == "무착색유리제(가열조리용)"
+    assert typo_of("금속제(불소수지도)", MORE) == ""  # 끝 글자 빠짐 → 고치지 않음
+    assert typo_of("금속제(불소지도장)", MORE) == "금속제(불소수지도장)"
+
+
+def test_risky_cases_not_fixed():
+    assert typo_of("착색유리제(가열조용)", MORE) == ""  # 무착색/착색 둘 다 가능
+    assert typo_of("유리제(가열조리용이)", MORE) == ""  # '이외' 끝 → 뜻 바뀜
+    assert typo_of("화유리제", MORE) == ""  # 맨 앞 글자
+    assert typo_of("합성수지제(PF)", MORE) == ""  # 영문 바뀜

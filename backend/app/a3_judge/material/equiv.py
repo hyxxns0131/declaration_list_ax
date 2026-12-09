@@ -12,6 +12,10 @@
 5) 라벨이 다른 공식 코드명(또는 약어)으로 읽히면 different, 아무것도 아니면 unknown
 6) 오타(12/08 LSY): 한쪽이 공식 코드명이 아니고, 그와 가장 비슷한 공식 코드명이 다른 쪽 하나뿐이면 same
    ('무착색유리제(가열조용)' ↔ '무착색유리제(가열조리용)'). '가열조리용이외'처럼 다른 코드명이 비슷하면 안 맞춤
+   안전 규칙(12/09 LSY, _safe_edit): 아래면 비슷해도 고치지 않는다(뜻이 바뀌는 글자일 수 있음)
+   - 고칠 글자가 TYPO_MAX_CHARS개 넘음
+   - 영문·숫자가 바뀜(PP↔PE, 수지 종류·번호)
+   - 이름 바탕이나 괄호 안 말의 맨 앞·맨 뒤 글자가 바뀜('무'착색, 가열조리용'이외', '강화'유리제)
 """
 
 import re
@@ -23,6 +27,7 @@ Verdict = Literal["same", "different", "unknown"]
 # 오타로 볼 비슷함 기준(글자 맞추기용, 법령 수치 아님) — 가장 비슷한 것이 2등보다 이만큼은 더 비슷해야 함
 TYPO_MIN = 0.9
 TYPO_GAP = 0.05
+TYPO_MAX_CHARS = 2  # 오타로 고칠 수 있는 글자 수(빠짐·바뀜·더해짐 합)
 
 # 표기만 다른 말(앞 → 뒤로 맞춤). 재질 판정 기준이 아니라 글자 맞추기용
 SPELLING = (
@@ -77,8 +82,36 @@ def typo_of(text: str, names: set[str] | frozenset[str]) -> str:
     if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < TYPO_GAP:
         # 비슷한 이름이 둘 이상이면: 글자만 빠진 오타('가열조용' ← '가열조리용')로 설명되는 것이 하나뿐일 때만(12/09 LSY)
         near = [k for r, k in ranked if r >= TYPO_MIN and _dropped_only(t, k)]
-        return sq[near[0]] if len(near) == 1 else ""
-    return sq[ranked[0][1]]
+        pick = near[0] if len(near) == 1 else ""
+    else:
+        pick = ranked[0][1]
+    return sq[pick] if pick and _safe_edit(t, pick) else ""
+
+
+def _edges(name: str) -> set[int]:
+    """바탕 이름과 괄호 안 말의 맨 앞·맨 뒤 글자 위치(이 글자가 바뀌면 뜻이 바뀔 수 있음)."""
+    out: set[int] = set()
+    for m in re.finditer(r"[^()（）]+", name):
+        out |= {m.start(), m.end() - 1}
+    return out
+
+
+def _safe_edit(typo: str, name: str) -> bool:
+    """typo → name 고침이 '단어 가운데 한글 몇 글자'뿐인지."""
+    edges = _edges(name)
+    changed = 0
+    for op, i1, i2, j1, j2 in SequenceMatcher(None, typo, name, autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        seg = typo[i1:i2] + name[j1:j2]
+        changed += max(i2 - i1, j2 - j1)
+        if re.search(r"[A-Za-z0-9]", seg):
+            return False
+        # 빠진 글자는 name의 j1..j2, 더해진 글자는 그 자리(j1) — 앞·뒤 끝을 건드리면 안 됨
+        spots = set(range(j1, j2)) or {j1, j1 - 1}
+        if spots & edges or j1 >= len(name):
+            return False
+    return 0 < changed <= TYPO_MAX_CHARS
 
 
 def _dropped_only(typo: str, name: str) -> bool:
