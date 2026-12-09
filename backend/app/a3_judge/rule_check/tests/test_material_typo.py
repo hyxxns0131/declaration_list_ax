@@ -39,7 +39,7 @@ MORE = frozenset(
 def test_safe_cases_fixed():
     assert typo_of("무착색유리제(가열조용)", MORE) == "무착색유리제(가열조리용)"
     assert typo_of("금속제(불소수지도)", MORE) == ""  # 끝 글자 빠짐 → 고치지 않음
-    assert typo_of("금속제(불소지도장)", MORE) == "금속제(불소수지도장)"
+    assert typo_of("금속제(불소지도장)", MORE) == "금속제(불소수지도장)"  # 가운데 1글자
 
 
 def test_risky_cases_not_fixed():
@@ -47,3 +47,9 @@ def test_risky_cases_not_fixed():
     assert typo_of("유리제(가열조리용이)", MORE) == ""  # '이외' 끝 → 뜻 바뀜
     assert typo_of("화유리제", MORE) == ""  # 맨 앞 글자
     assert typo_of("합성수지제(PF)", MORE) == ""  # 영문 바뀜
+
+
+def test_meaning_changing_edits_not_fixed():
+    assert typo_of("강유리제", MORE | {"유리제"}) == ""  # 유리제+강 일 수도
+    assert typo_of("무색유리제(가열조리용)", MORE) == ""  # 착색→무색 일 수도
+    assert typo_of("유리제(가열조리용외)", MORE) == ""  # 가열조리용+외 일 수도

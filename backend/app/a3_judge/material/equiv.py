@@ -71,21 +71,33 @@ def _ratio(a: str, b: str) -> float:
 
 
 def typo_of(text: str, names: set[str] | frozenset[str]) -> str:
-    """공식 코드명이 아닌 글자 → 오타로 보이는 공식 코드명 하나(없으면 ''). 가장 비슷한 것이 하나로 뚜렷할 때만."""
+    """공식 코드명의 뚜렷한 오타면 그 코드명, 아니면 ''(12/09 LSY 안전 검사 뒤 엄격하게 바꿈).
+
+    고치는 경우는 하나뿐: 공식 이름에서 **한글 1글자만 빠진** 모양이고, 그 글자가 말 가운데이며,
+    글자 1~2개를 빼서 이 모양이 되는 공식 이름이 그것 하나뿐일 때. 바뀐 글자·더해진 글자는 고치지 않는다.
+    (scripts/check_typo_safety.py로 공식 목록 전체에 1~2글자 오타를 넣어 다른 이름으로 고쳐지는 것이 없는지 확인)
+    """
     t = squash(text)
     sq = {squash(n): n for n in names if n}
     if not t or t in sq:
         return ""
-    ranked = sorted(((_ratio(t, k), k) for k in sq), reverse=True)
-    if not ranked or ranked[0][0] < TYPO_MIN:
+    near = [k for k in sq if 0 < len(k) - len(t) <= TYPO_MAX_CHARS and _dropped_only(t, k)]
+    if len(near) != 1 or len(near[0]) - len(t) != 1:
         return ""
-    if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < TYPO_GAP:
-        # 비슷한 이름이 둘 이상이면: 글자만 빠진 오타('가열조용' ← '가열조리용')로 설명되는 것이 하나뿐일 때만(12/09 LSY)
-        near = [k for r, k in ranked if r >= TYPO_MIN and _dropped_only(t, k)]
-        pick = near[0] if len(near) == 1 else ""
-    else:
-        pick = ranked[0][1]
-    return sq[pick] if pick and _safe_edit(t, pick) else ""
+    # 다른 공식 이름에서 글자 1개가 더해지거나 바뀐 모양으로도 읽히면 고치지 않음
+    # ('강유리제' = 유리제+강? 강화유리제-화? · '무색유리제' = 착색→무색?)
+    if any(k != near[0] and _one_edit(t, k) for k in sq):
+        return ""
+    return sq[near[0]] if _safe_edit(t, near[0]) else ""
+
+
+def _one_edit(a: str, b: str) -> bool:
+    """a에서 글자 1개를 빼거나 바꾸면 b인지."""
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b, strict=True)) == 1
+    if len(a) == len(b) + 1:
+        return any(a[:i] + a[i + 1 :] == b for i in range(len(a)))
+    return False
 
 
 def _edges(name: str) -> set[int]:
@@ -105,7 +117,7 @@ def _safe_edit(typo: str, name: str) -> bool:
             continue
         seg = typo[i1:i2] + name[j1:j2]
         changed += max(i2 - i1, j2 - j1)
-        if re.search(r"[A-Za-z0-9]", seg):
+        if not re.fullmatch(r"[가-힣]+", seg):
             return False
         # 빠진 글자는 name의 j1..j2, 더해진 글자는 그 자리(j1) — 앞·뒤 끝을 건드리면 안 됨
         spots = set(range(j1, j2)) or {j1, j1 - 1}
