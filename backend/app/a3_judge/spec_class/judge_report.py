@@ -151,6 +151,12 @@ def judge_sample(s: SampleTest, table: dict | None, history_spec: str = "") -> S
     if lacking or not s.unit:
         out.outcome, out.step = HUMAN, "2"
         out.missing = lacking
+        # 기준값 미리 채우기: 단위가 같은 표 줄들의 값이 하나로 모일 때만(아니면 빈칸, 12/09 LSY)
+        kind = unit_kind(s.unit)
+        same = [r.get("limits") or {} for r in rows if not kind or r.get("unit") == kind]
+        out.missing_limits = {
+            k: vals.pop() for k in lacking if len(vals := {lm[k] for lm in same if k in lm}) == 1
+        }
         what = ", ".join(lacking) if lacking else "단위"
         out.memo = f"{fam}: 성적서에 기준 숫자 없음({what}) — 사람 확인"
         return out

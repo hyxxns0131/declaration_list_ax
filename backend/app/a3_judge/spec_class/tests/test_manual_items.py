@@ -52,3 +52,19 @@ def test_store_roundtrip(tmp_path, monkeypatch):
     assert got["비소"].result == "0.00" and got["비소"].at
     assert manual_items.remove("B", "R1", "도자기제", "비소")
     assert manual_items.items_for("B", "R1", "도자기제") == {}
+
+
+def test_lead_or_antimony_gap_also_offered():
+    """납·카드뮴(2단계)이나 법랑 안티몬이 없어도 같은 입력 칸이 뜬다 — 기준값은 하나로 모일 때만 채움."""
+    t = {
+        "법랑": [
+            {
+                "depth_min_cm": 2.5,
+                "unit": "volume",
+                "limits": {"납": 0.8, "카드뮴": 0.07, "안티몬": 0.7},
+            }
+        ]
+    }
+    s = SampleTest(material="법랑", unit="mg/L", limits={"납": 0.8, "카드뮴": 0.07}, record_no="R1")
+    r = judge_sample(s, t)
+    assert r.outcome == HUMAN and r.missing == ["안티몬"] and r.missing_limits == {"안티몬": 0.7}
