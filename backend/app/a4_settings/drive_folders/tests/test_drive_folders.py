@@ -898,3 +898,62 @@ def test_open_url_refuses_folder_moved_out_of_inbox(rules, monkeypatch):
     _drive(monkeypatch, {INBOX_ID: []})
     _meta(monkeypatch, {"ID-OLD": {"name": "A사", "parents": ["SOMEWHERE-ELSE"]}})
     assert _err(service.open_url, "A", rules).code == "folder_unavailable"
+
+
+@pytest.mark.parametrize(
+    ("code", "status", "err"),
+    [
+        (401, 409, "google_login_required"),
+        (403, 409, "drive_permission_denied"),
+        (500, 502, "google_error"),
+    ],
+)
+def test_list_error_follows_drive_status(rules, monkeypatch, code, status, err):
+    """목록 읽기 오류는 드라이브 응답 상태로만 나눈다(12/09): 401 로그인 · 403 권한 · 그 밖 드라이브 오류. ID는 문구에 없음."""
+
+    def fail(folder_id, h):
+        req = httpx.Request("GET", "https://example.invalid/drive")
+        raise httpx.HTTPStatusError("x", request=req, response=httpx.Response(code, request=req))
+
+    monkeypatch.setattr(service.google_auth, "headers", lambda: {"Authorization": "Bearer x"})
+    monkeypatch.setattr(service.drive, "list_children", fail)
+    e = _err(service.auto_folder, "A", rules)
+    assert (e.status, e.code) == (status, err)
+    _no_secret(e.message)
+
+
+def _link_saved(sid, fid, label):
+    from app.a4_settings.drive_folders import store
+
+    data = store.load()
+    data["folders"][sid] = {"folder_id": fid, "label": label, "saved_at": "2026-12-09T00:00:00"}
+    store.save(data)
+
+
+@pytest.mark.parametrize(
+    ("folders", "want"),
+    [
+        ([("A사", "x1")], ("connected", "A사", "x1")),
+        ([("A기업", "x2")], ("connected", "A기업", "x2")),
+        ([("A", "x3")], ("connected", "A", "x3")),
+        ([("A사", "x1"), ("A사", "x9")], ("ambiguous", "A사")),
+        ([("B사", "b")], ("not_found", "A사·A기업·A")),
+    ],
+)
+def test_pick_folder_search_order_without_drive_calls(rules, monkeypatch, folders, want):
+    calls = _drive(monkeypatch, {})
+    items = [_folder(n, i) for n, i in folders]
+    assert service.pick_folder("A", items, rules) == want
+    assert calls == []  # 드라이브를 더 부르지 않음
+    from app.a4_settings.drive_folders import store
+
+    assert "A" not in store.load()["folders"]  # 저장하지 않음
+
+
+def test_pick_folder_prefers_saved_link(rules, monkeypatch):
+    _link_saved("A", "x2", "A기업")
+    items = [_folder("A사", "x1"), _folder("A기업", "x2")]
+    assert service.pick_folder("A", items, rules) == ("connected", "A기업", "x2")
+    # 저장된 폴더 이름이 허용되지 않는 이름으로 바뀌었으면 새로 찾기
+    items = [_folder("A사", "x1"), _folder("다른 이름", "x2")]
+    assert service.pick_folder("A", items, rules) == ("connected", "A사", "x1")

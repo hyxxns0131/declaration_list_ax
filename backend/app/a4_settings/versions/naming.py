@@ -28,6 +28,13 @@ HELD = "보관"
 NOTE_FINAL = "확인함·승인 행만 기록 / 미확정 {n}행 제외"
 NOTE_FINAL_UNKNOWN = "확인함·승인 행만 기록 / 미확정 제외 행 수 확인 불가"
 NOTE_CURRENT = "지금 검역이력 행 전체(확정 안 된 행 포함)"
+NOTE_NO_ROWS = "결과물 없음: 처리한 검역이력 행이 없습니다(미설정 항목이 남아 처리 전)"  # 12/09
+NOTE_SNAPSHOT_ERROR = (
+    "결과물 미기록: 저장할 때 검역이력 결과물을 읽지 못해(조회 오류) 규칙만 기록했습니다"  # 12/09
+)
+NOTE_INCOMPLETE = (  # 12/09: 행은 있는데 미설정 때문에 결과물을 못 만든 기록(규칙만 남음)
+    "결과물 미기록: 미설정 항목이 남아 검역이력 {rows}행을 결과물로 만들 수 없었습니다(정할 항목: {labels})"
+)
 _UNSAFE = re.compile(r'[\\/:*?"<>|\s]+')  # 파일 이름에 못 쓰는 글자·공백
 
 
@@ -59,6 +66,15 @@ def held_label(pseudonym: str, key: str, start: str | None, end: str | None) -> 
 
 def snapshot_note(snapshot: dict | None, past: bool) -> str:
     """결과물 범위 안내. past=False(지금 보기)는 지금 행 전체. 과거 기록은 확정 행만 + 제외 개수(없으면 '확인 불가')."""
+    reason = (snapshot or {}).get("empty_reason")
+    if reason == "no_rows":  # versions.service.NO_ROWS (12/09)
+        return NOTE_NO_ROWS
+    if reason == "snapshot_error":  # versions.service.SNAPSHOT_ERROR (12/09)
+        return NOTE_SNAPSHOT_ERROR
+    if reason == "settings_incomplete":  # versions.service.SETTINGS_INCOMPLETE (12/09)
+        counts = (snapshot or {}).get("counts") or {}
+        labels = ", ".join((snapshot or {}).get("unset_labels") or []) or "-"
+        return NOTE_INCOMPLETE.format(rows=counts.get("not_recorded_rows", 0), labels=labels)
     if not past:
         return NOTE_CURRENT
     counts = (snapshot or {}).get("counts") or {}

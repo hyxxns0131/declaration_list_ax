@@ -4,8 +4,15 @@ import pytest
 
 from app.a3_judge.item_sheet import google_sheet
 from app.a3_judge.item_sheet.tests.test_bulk import _upload_a
+from app.a4_settings.drive_folders import service as drive_folders
+from app.core.errors import AppError
 from app.core.storage import google_auth
 from tests.e2e.test_p0_flow import client  # noqa: F401
+
+
+def _read_only_drive(*a, **k):
+    """연결 폴더에 쓸 수 없는 설정(접수 폴더 ≠ 쓰기 드라이브) → 예전 위치 root/<A사>/결과물/."""
+    raise AppError("read_only_drive", "x", 409)
 
 
 class FakeResp:
@@ -30,6 +37,9 @@ def fake_google(monkeypatch):
     monkeypatch.setattr(google_sheet, "_shipper_folders", {})
     monkeypatch.setattr(google_auth, "headers", lambda: {"Authorization": "Bearer fake"})
     monkeypatch.setattr(google_sheet.httpx, "request", req)
+    monkeypatch.setattr(
+        drive_folders, "base_child", _read_only_drive
+    )  # 실제 드라이브를 부르지 않게
     return calls
 
 
@@ -117,6 +127,7 @@ def test_results_go_to_shipper_result_folder(monkeypatch):
 
     monkeypatch.setattr(google_sheet, "_call", fake_call)
     monkeypatch.setattr(google_sheet, "_shipper_folders", {})
+    monkeypatch.setattr(drive_folders, "base_child", _read_only_drive)
     assert google_sheet.shipper_folder("ROOT", "A", {}) == "new-결과물"
     assert made == [("fA", "결과물")]
 
@@ -156,3 +167,54 @@ def test_inbox_defaults_to_write_drive(monkeypatch):
         assert get_settings().drive_inbox_folder_id == "OTHER"
     finally:
         get_settings.cache_clear()
+
+
+# ---- 12/09: 결과물 = 기업 설정에 연결된 화주 폴더 안 '결과물'(A4 drive_folders.base_child) ----
+def test_result_folder_is_linked_folder_result(monkeypatch):
+    """연결 폴더의 결과물 폴더 ID를 그대로 쓰고, 'A사' 이름 폴더를 따로 찾거나 만들지 않는다."""
+    asked = []
+    monkeypatch.setattr(google_sheet, "_shipper_folders", {})
+    monkeypatch.setattr(
+        drive_folders,
+        "base_child",
+        lambda sid, name, h: asked.append((sid, name)) or "linked-result",
+    )
+    monkeypatch.setattr(drive_folders, "folder_id_for", lambda sid: "link-1")
+
+    def no_call(*a, **k):
+        raise AssertionError("이름으로 찾거나 만들면 안 된다")
+
+    monkeypatch.setattr(google_sheet, "_call", no_call)
+    assert google_sheet.shipper_folder("ROOT", "S0003", {}) == "linked-result"
+    assert asked == [("S0003", google_sheet.RESULT_DIR)]
+    # 같은 연결이면 다시 묻지 않음(캐시), 연결이 바뀌면 다시 찾는다
+    assert google_sheet.shipper_folder("ROOT", "S0003", {}) == "linked-result" and len(asked) == 1
+    monkeypatch.setattr(drive_folders, "folder_id_for", lambda sid: "link-2")
+    google_sheet.shipper_folder("ROOT", "S0003", {})
+    assert len(asked) == 2
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "shipper_folder_missing",
+        "shipper_folder_ambiguous",
+        "drive_permission_denied",
+        "google_error",
+    ],
+)
+def test_result_folder_errors_stop_without_other_location(monkeypatch, code):
+    """화주 폴더 없음·겹침·권한·통신 오류면 멈춘다(예전 'A사' 위치 등 다른 곳에 만들지 않음)."""
+    monkeypatch.setattr(google_sheet, "_shipper_folders", {})
+
+    def fail(*a, **k):
+        raise AppError(code, "x", 409)
+
+    def no_call(*a, **k):
+        raise AssertionError("다른 위치에 만들면 안 된다")
+
+    monkeypatch.setattr(drive_folders, "base_child", fail)
+    monkeypatch.setattr(google_sheet, "_call", no_call)
+    with pytest.raises(AppError) as e:
+        google_sheet.shipper_folder("ROOT", "A", {})
+    assert e.value.code == code

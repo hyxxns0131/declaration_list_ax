@@ -6,6 +6,7 @@
   같은 시트를 덮어쓴다**(신고건 id → 시트 id를 DATA_DIR/item_sheets.json에 기억, 이름은 오늘 날짜로 바꿈).
   지워졌으면 새로 만든다.
 - 12/08: 화주 폴더 안 결과물 폴더에 넣는다 — DRIVE_WRITE_FOLDER_ID/{화주}/결과물/. 없으면 만든다(검역이력·실적 시트도 같은 폴더).
+- 12/09: 화주 폴더 = 기업 설정에 연결된 폴더(shipper_folder 설명). 연결 폴더 안 '결과물'을 쓴다.
 - 맨 위 폴더: .env의 DRIVE_WRITE_FOLDER_ID(쓰기용 드라이브, 11/30 읽기/쓰기 분리).
   폴더 ID는 공개 저장소라 .env에만.
 - 로그인·토큰은 core/storage/google_auth의 공개 함수만 쓴다. core/storage/sheets.py(공통, KHS)는 고치지 않는다.
@@ -45,14 +46,25 @@ _shipper_folders: dict[tuple[str, str], str] = {}
 
 
 def shipper_folder(root: str, shipper_id: str, h: dict[str, str]) -> str:
-    """결과물 폴더 id: root/<A사>/결과물/ (12/08 통합안). 화주 폴더는 'A사' 형식 하나(없으면 만듦). 지우지 않는다."""
-    key = (root, shipper_id)
+    """결과물 폴더 id(품목사항·검역이력·실적 시트 공용). 지우지 않는다.
+    12/09(사용자 승인): 기업 설정에 연결된 화주 폴더 안 '결과물' — A4 drive_folders.base_child 공개 함수
+    (저장된 연결 우선, 없으면 A사 → A기업 → A, 겹치면 고르지 않음). C기업에 연결된 화주는 C기업/결과물이고 C사 폴더를
+    따로 만들지 않는다. 화주 폴더 없음·이름 겹침·로그인·권한·통신 오류는 AppError로 멈춘다(다른 곳에 만들지 않음).
+    접수 폴더가 쓰기용 연습 드라이브가 아닐 때(read_only_drive)만 예전처럼 root/<A사>/결과물/ (12/08 통합안)."""
+    from app.a4_settings.drive_folders.service import base_child, folder_id_for
+
+    key = (root, shipper_id, folder_id_for(shipper_id) or "")  # 연결이 바뀌면 다시 찾는다
     if key in _shipper_folders:
         return _shipper_folders[key]
-    from app.a3_judge.model_docs.service import shipper_folder_name
+    try:
+        fid = base_child(shipper_id, RESULT_DIR, h)
+    except AppError as e:
+        if e.code != "read_only_drive":
+            raise
+        from app.a3_judge.model_docs.service import shipper_folder_name
 
-    parent = _child_folder(root, shipper_folder_name(shipper_id), h)
-    fid = _child_folder(parent, RESULT_DIR, h)
+        parent = _child_folder(root, shipper_folder_name(shipper_id), h)
+        fid = _child_folder(parent, RESULT_DIR, h)
     _shipper_folders[key] = fid
     return fid
 

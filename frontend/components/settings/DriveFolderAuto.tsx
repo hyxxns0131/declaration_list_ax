@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { colors, font, radius, space } from "@/components/ui/tokens";
 import { ApiError } from "@/lib/api/client";
-import { type DriveItem } from "@/lib/api/settings";
+import { prepareBaseFolders, type BaseFolders, type DriveItem } from "@/lib/api/settings";
 import { SETTINGS } from "@/lib/text/settings";
 
 const D = SETTINGS.drive;
@@ -25,6 +25,10 @@ export function DriveFolderAuto({ shipperId }: { shipperId: string }) {
   const [loadError, setLoadError] = useState<string | null>(null); // 보일 목록이 없을 때의 조회 오류
   const [refreshError, setRefreshError] = useState<string | null>(null); // 기억한 목록은 있는데 새로 조회가 실패
   const seq = useRef(0); // 요청 차례: 화주를 바꾸거나 다시 부른 뒤 늦게 온 응답은 버린다
+  // 기본 폴더 다시 준비(12/09): 버튼 결과. 성공하면 목록을 다시 불러 새 폴더가 보이게 한다
+  const [baseRetry, setBaseRetry] = useState<{ shipperId: string; result: BaseFolders | null; busy: boolean } | null>(
+    null,
+  );
 
   const fetchNow = (keepShown: boolean) => {
     const my = ++seq.current;
@@ -77,6 +81,23 @@ export function DriveFolderAuto({ shipperId }: { shipperId: string }) {
 
   const line = { fontSize: font.sm, color: colors.muted, marginTop: space.xs } as const;
 
+  const mineRetry = baseRetry && baseRetry.shipperId === shipperId ? baseRetry : null;
+  const base: BaseFolders | null =
+    data?.status === "connected" ? (mineRetry?.result ?? data.base_folders ?? null) : null;
+  const retryBase = () => {
+    const sid = shipperId;
+    setBaseRetry({ shipperId: sid, result: mineRetry?.result ?? null, busy: true });
+    prepareBaseFolders(sid)
+      .then((result) => {
+        setBaseRetry({ shipperId: sid, result, busy: false });
+        if (result.state === "ready" && sid === shipperId) fetchNow(true);
+      })
+      .catch((e: unknown) => {
+        const reason = codeOf(e) === "network" ? "network" : codeOf(e) || "unknown";
+        setBaseRetry({ shipperId: sid, result: { state: "failed", created: [], reason }, busy: false });
+      });
+  };
+
   return (
     <div>
       <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
@@ -118,6 +139,20 @@ export function DriveFolderAuto({ shipperId }: { shipperId: string }) {
       {view && data?.status === "connected" && (
         <div style={line}>
           {D.fetchedAt(view.fetchedAt)} {D.cacheHint}
+        </div>
+      )}
+      {base?.state === "ready" && (
+        <div role="status" data-testid="base-folders" style={line}>
+          {D.baseReady(base.created)}
+        </div>
+      )}
+      {base?.state === "failed" && (
+        <div role="alert" data-testid="base-folders" style={{ ...line, color: colors.mismatch }}>
+          {D.baseFailed(D.baseReasons[base.reason] ?? (base.reason === "network" ? D.errors.network : D.baseReasonDefault))}
+          {D.basePartial(base.created)}{" "}
+          <Button small onClick={retryBase} disabled={!!mineRetry?.busy || busy !== "idle"}>
+            {mineRetry?.busy ? D.baseRetrying : D.baseRetry}
+          </Button>
         </div>
       )}
       {busy === "refreshing" && (
