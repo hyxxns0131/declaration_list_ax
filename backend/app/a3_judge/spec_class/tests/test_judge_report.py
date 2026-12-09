@@ -179,4 +179,5 @@ def test_item_only_in_one_row_does_not_stop():
     r = judge_sample(s, table)
     # 2단계에서 멈추지 않고 줄은 찾지만, 맞춘 줄이 요구하는 비소가 없으니 확정하지 않는다(12/09 LSY)
     assert r.outcome == HUMAN and r.step == "3-1" and "2.5cm 이상" in r.value
+    assert r.missing == ["비소"]
     assert "비소" in r.memo

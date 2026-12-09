@@ -881,6 +881,8 @@ def _spec_from_law(row: HistoryRow, ctx: JudgeContext, law: dict | None) -> bool
             line += f" · 기준표 줄: {r.basis}"
         if r.numbers:
             line += f" · 성적서({r.record_no}) {r.numbers}"
+        if r.missing:  # 무엇이 모자라 사람 확인인지 카드에 바로(12/09 LSY)
+            line += f" + {', '.join(r.missing)} 근거 필요"
         evs.append(ev("TEST_REPORT", r.record_no or "spec_class", line))
     memos = [r.memo for r in results if r.memo]
     if picked.dropped_models:

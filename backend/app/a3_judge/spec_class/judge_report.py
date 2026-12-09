@@ -55,6 +55,7 @@ class SpecResult(BaseModel):
     depth: str = ""  # '깊이 2.5cm 미만'
     value: str = ""  # 칸에 쓸 글자(깊이 + 세부)
     basis: str = ""  # 근거: 기준표 줄
+    missing: list[str] = []  # 기준표 줄에는 있는데 성적서에 없는 항목(예: 비소, 12/09 LSY)
     numbers: str = ""  # 근거: 성적서 숫자
     memo: str = ""
     record_no: str = ""
@@ -143,6 +144,7 @@ def judge_sample(s: SampleTest, table: dict | None, history_spec: str = "") -> S
     lacking = [k for k in need if k not in s.limits]
     if lacking or not s.unit:
         out.outcome, out.step = HUMAN, "2"
+        out.missing = lacking
         what = ", ".join(lacking) if lacking else "단위"
         out.memo = f"{fam}: 성적서에 기준 숫자 없음({what}) — 사람 확인"
         return out
@@ -196,6 +198,7 @@ def judge_sample(s: SampleTest, table: dict | None, history_spec: str = "") -> S
     req_missing = sorted({k for r in cand for k in (r.get("limits") or {}) if k not in s.limits})
     if req_missing:
         out.outcome, out.step = HUMAN, "3-1"
+        out.missing = req_missing
         extra = (
             f"{fam}: 이 구분({out.value}) 기준에 있는 {', '.join(req_missing)}이(가) 성적서에 없음"
             " — 사람 확인(개정 전 성적서일 수 있음)"
