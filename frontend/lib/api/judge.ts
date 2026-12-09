@@ -154,6 +154,7 @@ export interface LabelTerm {
 export interface StoredLabel {
   model: string;
   model_confirmed: boolean;
+  model_optional?: boolean; // 실적번호 폴더 라벨: 모델명 없어도 정상(12/09)
   material_text: string;
   code_names: string[];
   unknown: string[];

@@ -37,6 +37,7 @@ class LabelResult(BaseModel):
     materials: MaterialMap | None = None  # 재질 칸 → 재질 코드명(맞춘 것·못 맞춘 것)
     source: str = ""  # 어느 파일(가린 이름)에서 읽었는지
     notes: list[str] = PField(default_factory=list)
+    model_optional: bool = False  # 실적번호 폴더 라벨: 모델명 없어도 정상
 
 
 GOOD_LABEL = (
@@ -125,7 +126,8 @@ def read_model_label(
     fields = parse_fields(from_title(lines), expect_model=model)
     if not fields.model_confirmed and parse_fields(lines, expect_model=model).model_confirmed:
         fields.model_confirmed = True  # 모델명이 제목 위에 적힌 라벨
-    if not fields.model_confirmed:
+    optional = docs.get("basis") == "record"
+    if not fields.model_confirmed and not optional:
         notes.append(f"라벨 글자에서 모델 {model}을(를) 찾지 못함 — 다른 모델 라벨인지 확인")
     mats = map_label_materials(fields.material, load_known_names(), load_aliases())
     if fields.material and mats.unknown:
@@ -140,7 +142,12 @@ def read_model_label(
         if fid and fid not in photo_memory.recall(shipper_id, model):
             photo_memory.toggle(shipper_id, model, fid, True)
     return LabelResult(
-        ok=True, fields=fields, materials=mats, source=shown.get(src, ""), notes=notes
+        ok=True,
+        fields=fields,
+        materials=mats,
+        source=shown.get(src, ""),
+        notes=notes,
+        model_optional=optional,
     )
 
 
@@ -157,6 +164,7 @@ def read_and_store(shipper_id: str, model: str, record_no: str = "", name_en: st
         StoredLabel(
             model=model,
             model_confirmed=res.fields.model_confirmed,
+            model_optional=res.model_optional,
             material_text=res.fields.material,
             code_names=mats.code_names,
             unknown=mats.unknown,

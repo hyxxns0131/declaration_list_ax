@@ -150,6 +150,7 @@ export const JUDGE = {
       applied: "재질 칸에 반영했습니다.",
       readAt: (t: string) => `읽은 시각 ${t}`,
       modelOk: (m: string) => `✓ 라벨 글자에서 모델 ${m} 찾음`,
+      modelSkip: "라벨에 모델명 없음 — 실적번호 폴더 라벨이라 보통 그렇습니다(참고)",
       modelNo: (m: string) => `✗ 라벨 글자에서 모델 ${m}을(를) 못 찾음 — 다른 모델 라벨인지 확인`,
       material: "라벨 재질",
       mapped: "재질 코드명",

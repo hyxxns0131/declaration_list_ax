@@ -6,9 +6,34 @@
 - 재질: 실적 재질이 제품 재질을 모두 포함해야 한다(실적 재질이 더 많은 것은 문제없음).
 """
 
+import re
+
 from app.a3_judge.factory.same_factory import same_factory
 from app.a3_judge.record_pick.spare_rule import same_product
 from app.core.schema.record import Record
+
+_COUNT = re.compile(r"\s*[(（]\s*\d+\s*[)）]\s*$")  # 'PP(1)'의 '(1)' — 검체 번호, 재질 이름 아님
+
+
+def _split_plus(text: str) -> list[str]:
+    """괄호 밖 '+'에서 나눈다('PP(1)+금속제' → ['PP(1)', '금속제'])."""
+    out, buf, depth = [], [], 0
+    for ch in text or "":
+        depth += ch in "(（"
+        depth -= ch in ")）" and depth > 0
+        if ch == "+" and depth == 0:
+            out.append("".join(buf))
+            buf = []
+        else:
+            buf.append(ch)
+    out.append("".join(buf))
+    return [t.strip() for t in out if t.strip()]
+
+
+def material_set(materials: list[str]) -> set[str]:
+    """검체 재질 표기 정리: '+'로 합친 것은 나누고, 끝의 검체 번호 '(1)'은 뗀다(12/09).
+    맨 바탕 이름('금속제')을 세부 코드명('금속제(…)')과 같다고 보지는 않는다(추측 금지 → 확인 필요로 남김)."""
+    return {_COUNT.sub("", t) for m in materials for t in _split_plus(m)}
 
 
 def factory_match(rec: Record, code: str, address: str) -> str | None:
@@ -22,4 +47,4 @@ def covers_product(name_ko: str, rec: Record, spare_to_main: bool = True) -> boo
 
 
 def covers_materials(materials: list[str], rec: Record) -> bool:
-    return bool(materials) and set(materials) <= set(rec.materials)
+    return bool(materials) and material_set(materials) <= material_set(rec.materials)
