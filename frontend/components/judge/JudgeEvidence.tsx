@@ -13,6 +13,7 @@ import {
   SourceReview,
 } from "@/components/judge/JudgeDetailPanel";
 import { LabelReadBox } from "@/components/judge/LabelReadBox";
+import { REPORT_GAP, ReportGapBox } from "@/components/judge/ReportGapBox";
 import { cellLevel, useRequiredColumns } from "@/components/judge/cellLevel";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
@@ -33,6 +34,9 @@ export const JUDGE_COLUMNS = {
 } as const;
 
 type Kind = keyof typeof JUDGE_COLUMNS;
+/** 색상 칸(12/09 LSY): 표 칸 목록(JUDGE_COLUMNS)에는 넣지 않고 이 창에서만 — 근거 + 직접 입력·저장·되돌리기 */
+export const COLOR_EVIDENCE_COLUMN = "색상";
+type ViewKind = Kind | "color";
 
 export function kindOf(column: string): Kind | null {
   const hit = (Object.keys(JUDGE_COLUMNS) as Kind[]).find(
@@ -71,7 +75,30 @@ function specOptions(row: HistoryRow): Option[] {
   }));
 }
 
-function options(kind: Kind, d: JudgeDetail, row: HistoryRow): Option[] {
+/** 색상 후보: 칸 근거의 '색 후보: <색> (검체 …)' — 실적 성적서 검체 색 전부(12/09 LSY) */
+const COLOR_CAND = "색 후보: ";
+function colorOptions(row: HistoryRow): Option[] {
+  const out: Option[] = [];
+  for (const e of row.cells[COLOR_EVIDENCE_COLUMN]?.evidence ?? []) {
+    if (!e.note.startsWith(COLOR_CAND)) continue;
+    const rest = e.note.slice(COLOR_CAND.length);
+    const m = rest.match(/^(.*?)\s\((검체 .*)\)$/);
+    // 한 검체 색 칸에 여러 색('A/B/C, A/B, A')이면 보기에서만 색마다 나누고, 같은 색은 한 줄로 합친다(12/09 LSY)
+    const note = [m?.[2], e.ref && `실적 ${e.ref}`].filter(Boolean).join(" · ");
+    // 세트 묶음('A/B/C')도 한 후보로 둔다 — 세트 제품은 묶음 그대로가 맞을 수 있음
+    const raw = (m ? m[1] : rest).split(",").map((v) => v.trim()).filter(Boolean);
+    const vals = [...raw.filter((v) => v.includes("/")), ...raw.flatMap((v) => v.split("/")).map((v) => v.trim())];
+    for (const value of vals.filter(Boolean)) {
+      const hit = out.find((o) => o.value.toUpperCase() === value.toUpperCase());
+      if (!hit) out.push({ value, label: value, note });
+      else if (m?.[2] && !hit.note?.includes(m[2])) hit.note = `${hit.note} / ${m[2]}`;
+    }
+  }
+  return out;
+}
+
+function options(kind: ViewKind, d: JudgeDetail, row: HistoryRow): Option[] {
+  if (kind === "color") return colorOptions(row);
   if (kind === "spec") return specOptions(row);
   if (kind === "material")
     return (d.material?.candidates ?? []).map((v) => ({ value: v, label: v }));
@@ -115,7 +142,7 @@ export function JudgeEvidence({
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const kind = kindOf(column) ?? "material";
+  const kind: ViewKind = column === COLOR_EVIDENCE_COLUMN ? "color" : (kindOf(column) ?? "material");
   const [detail, setDetail] = useState<JudgeDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [choice, setChoice] = useState<string>("");
@@ -168,7 +195,9 @@ export function JudgeEvidence({
   const opts = detail ? options(kind, detail, row) : [];
   // 재질 구분: 성적서 후보 줄은 아래 '후보'에 구분별로 묶여 보이므로 근거 목록에서는 뺀다(12/08 LSY: 너무 길다)
   const evidence = (cell?.evidence ?? []).filter(
-    (e) => kind !== "spec" || !e.note.startsWith(SPEC_CAND),
+    (e) =>
+      (kind !== "spec" || !e.note.startsWith(SPEC_CAND)) &&
+      (kind !== "color" || !e.note.startsWith(COLOR_CAND)),
   );
 
   return (
@@ -232,7 +261,7 @@ export function JudgeEvidence({
             />
           )}
           {detail && kind === "material" && <SourceReview detail={detail} />}
-          {kind !== "record" && (
+          {kind !== "record" && kind !== "color" && (
             <ProductLink
               rowId={row.row_id}
               model={row.model}
@@ -247,7 +276,7 @@ export function JudgeEvidence({
           {detail && kind === "record" && <RecordCard detail={detail} />}
           {detail && (kind === "maker" || kind === "record") && <FactoryCases detail={detail} />}
           {/* 카드가 근거를 다 보여 주므로, 판단 정보를 못 받았을 때만 칸 근거 목록 */}
-          {(!detail || kind === "spec") && (
+          {(!detail || kind === "spec" || kind === "color") && (
             <>
               <h4 style={{ marginBottom: 0 }}>{JUDGE.evidence.basis}</h4>
               {evidence.length === 0 ? (
@@ -260,13 +289,25 @@ export function JudgeEvidence({
                     <li key={`${e.ref}-${i}`}>
                       <strong>{JUDGE.sources[e.source] ?? e.source}</strong>{" "}
                       {e.note}
+                      {/* 성적서에 없는 항목(비소 등) 직접 넣기(12/09 LSY) — 담당자 확정 값이 있으면 숨김 */}
+                      {e.ref.startsWith(REPORT_GAP) && cell?.final_value == null && (
+                        <ReportGapBox
+                          shipperId={row.shipper_id}
+                          gapRef={e.ref}
+                          entered={e.source === "MANUAL"}
+                          onSaved={() => {
+                            onChanged();
+                            onClose();
+                          }}
+                        />
+                      )}
                     </li>
                   ))}
                 </ol>
               )}
             </>
           )}
-          {cell?.memo && kind !== "spec" && (
+          {cell?.memo && kind !== "spec" && kind !== "color" && (
             <p style={{ color: colors.needCheck, fontSize: font.sm }}>
               ? {cell.memo}
             </p>

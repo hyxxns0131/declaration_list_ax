@@ -378,3 +378,21 @@ export const mergeSpecSet = (rowId: string) =>
   api<{ row_id: string; removed: number }>(`/judge/spec-split/${encodeURIComponent(rowId)}/merge`, { method: "POST" });
 export const deleteSpecSet = (rowId: string) =>
   api<{ removed: number }>(`/judge/spec-split/${encodeURIComponent(rowId)}/delete-set`, { method: "POST" });
+
+/** 성적서에 없는 시험 항목(비소 등) 담당자 입력(12/09 LSY) → 다시 판단 */
+export type ReportItemIn = {
+  shipper_id: string;
+  record_no: string;
+  material: string;
+  item: string;
+  limit: number;
+  result: string;
+  memo: string;
+};
+export const putReportItem = (body: ReportItemIn) =>
+  api<{ saved: boolean; rejudged: number }>("/judge/report-items", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+export const deleteReportItem = (q: { shipper_id: string; record_no: string; material: string; item: string }) =>
+  api<{ removed: boolean; rejudged: number }>(`/judge/report-items${qs(q)}`, { method: "DELETE" });
