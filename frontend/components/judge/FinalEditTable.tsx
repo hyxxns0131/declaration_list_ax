@@ -140,10 +140,10 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, cur
   // 12/08 LSY: ⚠는 빨강(꼭 필요한 칸이 비었거나 서류끼리 다름) 칸만
   // 빨강 칸이 있으면 빨간 ⚠, 확인할(노랑) 칸만 있으면 노란 ⚠
   const reds = columns.filter((col) => cellLevel(line.row, col, req) === "red");
-  const yellows = reds.length ? [] : columns.filter((col) => cellLevel(line.row, col, req) === "yellow");
-  const issues = reds.length ? reds : yellows;
-  const warn = issues.length > 0 && (
-    <span title={F.rowIssues(issues)} aria-label={F.rowIssues(issues)} style={{ color: reds.length ? colors.mismatch : YELLOW_MARK, fontWeight: 700 }}>
+  const yellows = columns.filter((col) => cellLevel(line.row, col, req) === "yellow");
+  const tip = F.rowIssues(reds, yellows);
+  const warn = (reds.length > 0 || yellows.length > 0) && (
+    <span title={tip} aria-label={tip} style={{ color: reds.length ? colors.mismatch : YELLOW_MARK, fontWeight: 700 }}>
       ⚠
     </span>
   );

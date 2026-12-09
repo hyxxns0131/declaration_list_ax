@@ -17,6 +17,9 @@ export const JUDGE = {
     levelRed: "필수 — 꼭 있어야 하는 칸이 비었거나 서류끼리 다름",
     levelYellow: "참고 — 확인하면 좋은 칸(꼭 필요하지는 않거나 값은 있음)",
     levelYellowEmpty: "확인 필요",
+    // ⚠ 마우스 올림: 문제 칸 이름만(12/09 LSY: 최대한 짧게)
+    issueCols: (reds: string[], yellows: string[]) =>
+      [reds.length ? `필수: ${reds.join(", ")}` : "", yellows.length ? `확인: ${yellows.join(", ")}` : ""].filter(Boolean).join(" / "),
     noModel: "(모델 없음)",
     deleteConfirm: (name: string) =>
       `이 행을 지울까요?\n${name}\n(승인된 행은 지울 수 없습니다. 같은 서류를 다시 가져오면 다시 생길 수 있습니다)`,
@@ -191,7 +194,8 @@ export const JUDGE = {
     title: "최종 확인",
     sub: "검역이력 행 전체입니다. 고친 값은 담당자 확정 값으로 저장되고, 몇 초 뒤 결과물 드라이브의 검역이력 시트에 자동 반영됩니다.",
     label: "검역이력 최종 수정 표",
-    rowIssues: (cols: string[]) => `확인할 칸: ${cols.join(", ")}`,
+    rowIssues: (reds: string[], yellows: string[]) =>
+      [reds.length ? `필수: ${reds.join(", ")}` : "", yellows.length ? `확인: ${yellows.join(", ")}` : ""].filter(Boolean).join(" / "),
     pickLabel: (group: string) => `${group} 행을 품목사항으로 고르기`,
     pickHint: "행을 체크하세요 — 같은 신고건이면 품목사항으로, 여러 신고건이면 합치기, 일부만 고르면 따로 신고",
     pickOther: "체크해서 고르기",

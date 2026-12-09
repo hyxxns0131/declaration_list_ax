@@ -119,6 +119,9 @@ export function DeclarationRowsTable({
         <tbody>
           {rows.map((row, r) => {
             const why = attention(row);
+            const redCols = COLS.filter((col) => cellLevel(row, col, req) === "red");
+            const yellowCols = COLS.filter((col) => cellLevel(row, col, req) === "yellow");
+            const tip = P.issueCols(redCols, yellowCols) || why;
             return (
               <tr
                 key={row.row_id}
@@ -132,12 +135,12 @@ export function DeclarationRowsTable({
               >
                 <td style={{ ...td, whiteSpace: "nowrap" }}>
                   {why ? (
-                    <span title={why} aria-label={why} style={{ color: colors.mismatch, fontWeight: 700, marginLeft: 4 }}>
+                    <span title={tip} aria-label={tip} style={{ color: colors.mismatch, fontWeight: 700, marginLeft: 4 }}>
                       ⚠
                     </span>
                   ) : (
                     hasYellow(row, COLS, req) && (
-                      <span title={P.levelYellow} aria-label={P.levelYellow} style={{ color: YELLOW_MARK, fontWeight: 700, marginLeft: 4 }}>
+                      <span title={tip} aria-label={tip} style={{ color: YELLOW_MARK, fontWeight: 700, marginLeft: 4 }}>
                         ⚠
                       </span>
                     )
