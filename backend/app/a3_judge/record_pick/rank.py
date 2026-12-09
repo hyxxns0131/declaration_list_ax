@@ -151,7 +151,7 @@ def choose_record(
     notes: list[str] = []
     if same_spec and spec:
         kept, skipped_pairs, no_spec = split_by_spec(pool, spec, lambda x: x[0].spec_class)
-        skipped = [r.record_no for r, _ in skipped_pairs]
+        skipped = [f"{r.record_no}(실적 {r.spec_class} ↔ 이 행 {spec})" for r, _ in skipped_pairs]
         if skipped:
             notes.append(f"재질 구분이 달라 건너뛴 실적: {', '.join(skipped)}")
         # 실적 쪽 구분 기록 없음 문구는 고른 실적 기준으로 아래에서 붙인다(12/09: 다른 후보가 비어도 뜨던 것)
