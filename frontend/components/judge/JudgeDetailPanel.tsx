@@ -12,7 +12,8 @@ import { ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { LabelReadBox } from "@/components/judge/LabelReadBox";
 import { SourceDetailButton, linkText } from "@/components/judge/SourceDetailButton";
-import { getJudge, getModelDocs, pickModelDoc } from "@/lib/api/judge";
+import { factoryAi, getJudge, getModelDocs, pickModelDoc } from "@/lib/api/judge";
+import type { FactoryAiOut } from "@/lib/api/judge";
 import { fmtDate, shown } from "@/lib/format";
 import { JUDGE } from "@/lib/text/judge";
 import type { Evidence, HistoryRow } from "@/lib/types/history";
@@ -251,6 +252,23 @@ export function FactoryCases({ detail }: { detail: JudgeDetail }) {
 
 export function FactoryCard({ detail }: { detail: JudgeDetail }) {
   const m = detail.maker;
+  const [ai, setAi] = useState<FactoryAiOut | null>(null);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiErr, setAiErr] = useState<unknown>(null);
+  // AI 주소 비교(12/09, 제안서 3번): 주소와 후보가 있을 때만, 누를 때만 부른다
+  const canAi = !!m?.address && (m?.candidates?.length ?? 0) > 0;
+  const runAi = async () => {
+    setAiBusy(true);
+    setAiErr(null);
+    try {
+      setAi(await factoryAi(detail.row_id));
+    } catch (e) {
+      setAiErr(e);
+    } finally {
+      setAiBusy(false);
+    }
+  };
+  const verdictOf = (code: string) => ai?.results.find((r) => r.code === code);
   return (
     <section style={box}>
       <b>{D.factoryTitle}</b>
@@ -268,6 +286,12 @@ export function FactoryCard({ detail }: { detail: JudgeDetail }) {
               {c.status && <Badge tone={c.status === "선택" ? "ok" : c.status === "제외" ? "neutral" : "info"}>{c.status}</Badge>}
               <div style={{ color: colors.muted }}>{c.address}</div>
               {typeof c.score === "number" && <div>{JUDGE.evidence.score(c.score, m?.rule?.min_score)}</div>}
+              {verdictOf(c.code) && (
+                <div style={{ fontSize: font.sm }}>
+                  <Badge tone={verdictOf(c.code)?.verdict === "same" ? "info" : "neutral"}>AI: {D.factoryAiVerdict[verdictOf(c.code)?.verdict ?? "unknown"]}</Badge>{" "}
+                  <span style={{ color: colors.muted }}>{verdictOf(c.code)?.reason}</span>
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -279,6 +303,17 @@ export function FactoryCard({ detail }: { detail: JudgeDetail }) {
           {n}
         </p>
       ))}
+      {canAi && (
+        <div style={{ marginTop: space.xs, display: "grid", gap: 4 }}>
+          <div>
+            <Button small disabled={aiBusy} onClick={runAi} title={D.factoryAiHint}>
+              {aiBusy ? D.factoryAiBusy : D.factoryAi}
+            </Button>
+          </div>
+          {ai && <p style={{ margin: 0, fontSize: font.sm, fontWeight: 600 }}>{ai.ok ? (ai.pick ? D.factoryAiPick(ai.pick) : D.factoryAiNone) : ai.note}</p>}
+          {aiErr !== null && <ErrorLine error={aiErr} />}
+        </div>
+      )}
     </section>
   );
 }

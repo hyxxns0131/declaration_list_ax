@@ -35,6 +35,16 @@ export interface GoogleSheetOut {
   rows?: number;
 }
 
+/** [AI로 주소 비교] 서류 제조사 주소 ↔ 등록 공장 주소(12/09). 참고 의견만 */
+export type FactoryAiOut = {
+  ok: boolean;
+  pick: string;
+  results: { code: string; verdict: "same" | "different" | "unknown"; reason: string }[];
+  note: string;
+};
+export const factoryAi = (rowId: string) =>
+  api<FactoryAiOut>(`/judge/${encodeURIComponent(rowId)}/factory-ai`, { method: "POST" });
+
 /** 여러 신고건 → 구글 시트 파일 1개 + 신고건마다 탭(12/09 LSY) */
 export type GoogleBookOut = {
   ok: boolean;
