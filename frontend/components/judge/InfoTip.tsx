@@ -5,7 +5,8 @@ import { useState } from "react";
 import { colors, font, space } from "@/components/ui/tokens";
 import { JUDGE } from "@/lib/text/judge";
 
-export function InfoTip({ lines }: { lines: readonly string[] }) {
+// up: 표 맨 아래처럼 아래 공간이 없을 때 위로 연다(12/09 — 아래로 열면 잘림)
+export function InfoTip({ lines, up = false }: { lines: readonly string[]; up?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <span style={{ position: "relative", display: "inline-block" }}>
@@ -32,7 +33,7 @@ export function InfoTip({ lines }: { lines: readonly string[] }) {
           style={{
             position: "absolute",
             zIndex: 20,
-            top: "calc(100% + 4px)",
+            ...(up ? { bottom: "calc(100% + 4px)" } : { top: "calc(100% + 4px)" }),
             left: 0,
             width: 420,
             maxWidth: "80vw",
