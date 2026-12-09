@@ -7,7 +7,14 @@ import { JUDGE_COLUMNS } from "@/components/judge/JudgeEvidence";
 import { ColorCell } from "@/components/judge/ColorCell";
 import { NoteCell } from "@/components/judge/NoteCell";
 import { useSheetGrid } from "@/components/judge/useSheetGrid";
-import { YELLOW_BG, YELLOW_INK, YELLOW_MARK, cellLevel, hasYellow, specNotNeeded } from "@/components/judge/cellLevel";
+import {
+  YELLOW_BG,
+  YELLOW_INK,
+  YELLOW_MARK,
+  cellLevel,
+  hasYellow,
+  specNotNeeded,
+} from "@/components/judge/cellLevel";
 import type { RequiredColumns } from "@/lib/api/judge";
 import { primaryColumn } from "@/components/judge/groupDiff";
 import { shown } from "@/lib/format";
@@ -25,22 +32,51 @@ export const MODEL_COLUMN = "한글 제품명(모델넘버)";
 export const COLOR_COLUMN = "색상";
 const NOTE_COLUMN = "비고";
 // 색상 칸은 늘 보임(12/01, B사 시트 모양). [근거]를 누르면 칸 아래에 근거가 열림(12/07, ColorCell)
-const BASIC = [MODEL_COLUMN, JUDGE_COLUMNS.maker, JUDGE_COLUMNS.material, COLOR_COLUMN, JUDGE_COLUMNS.record];
-const EDITABLE = new Set<string>([JUDGE_COLUMNS.material, JUDGE_COLUMNS.record, JUDGE_COLUMNS.maker, JUDGE_COLUMNS.spec]);
+const BASIC = [
+  MODEL_COLUMN,
+  JUDGE_COLUMNS.maker,
+  JUDGE_COLUMNS.material,
+  COLOR_COLUMN,
+  JUDGE_COLUMNS.record,
+];
+const EDITABLE = new Set<string>([
+  JUDGE_COLUMNS.material,
+  JUDGE_COLUMNS.record,
+  JUDGE_COLUMNS.maker,
+  JUDGE_COLUMNS.spec,
+]);
 
-const th = { textAlign: "left", padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.sm } as const;
-const td = { padding: space.xs, borderBottom: `1px solid ${colors.border}`, fontSize: font.md, verticalAlign: "top", overflow: "hidden", overflowWrap: "anywhere" } as const;
+const th = {
+  textAlign: "left",
+  padding: space.xs,
+  borderBottom: `1px solid ${colors.border}`,
+  fontSize: font.sm,
+} as const;
+const td = {
+  padding: space.xs,
+  borderBottom: `1px solid ${colors.border}`,
+  fontSize: font.md,
+  verticalAlign: "top",
+  overflow: "hidden",
+  overflowWrap: "anywhere",
+} as const;
 
 // 칸 너비(px). 이름에 든 낱말로 정한다 — 모든 신고건 표가 같은 값을 쓴다(12/04)
 const WIDE = ["제품명", "제조사", "재질 (", "실적접수번호", "비고"];
 function colWidth(column: string): number {
   if (WIDE.some((w) => column.includes(w))) return 230;
-  if (column.includes("B/L") || column.includes("화물관리번호") || column.includes("재질 구분")) return 150;
+  if (
+    column.includes("B/L") ||
+    column.includes("화물관리번호") ||
+    column.includes("재질 구분")
+  )
+    return 150;
   return 110;
 }
 
 function text(row: HistoryRow, column: string): string {
-  if (column === MODEL_COLUMN) return String(shown(row.cells[MODEL_COLUMN]) ?? row.model);
+  if (column === MODEL_COLUMN)
+    return String(shown(row.cells[MODEL_COLUMN]) ?? row.model);
   return String(shown(row.cells[column]) ?? "");
 }
 
@@ -55,6 +91,7 @@ export function DeclarationRowsTable({
   keyColumn,
   onDelete,
   req = null,
+  onChanged,
 }: {
   rows: HistoryRow[];
   activeId: string | null;
@@ -72,6 +109,8 @@ export function DeclarationRowsTable({
   onDelete?: (row: HistoryRow) => void;
   /** 칸 경고 2단계 기준(12/08 LSY, page에서 한 번만 받아 내려줌). 없으면 예전처럼 문제 칸 모두 빨강 */
   req?: RequiredColumns | null;
+  /** 색상 칸 [이 값으로 확인] 뒤 다시 불러오기(12/09) */
+  onChanged?: () => void;
 }) {
   const base = columns?.length ? columns : BASIC;
   // 맨 앞 = 기준 칸(A사 모델명 / B사 실적번호, 12/04). '구분' 열은 정신없어 뺌(12/04, 탭 5·드라이브 시트에만)
@@ -79,9 +118,12 @@ export function DeclarationRowsTable({
   const COLS = [key, ...base.filter((c) => c !== key)];
   const sameAsDecl = (column: string, value: string): boolean => {
     if (!decl || !value) return false;
-    if (column === JUDGE_COLUMNS.material) return !!decl.material && value.trim() === decl.material.trim();
-    if (column === JUDGE_COLUMNS.record) return decl.recordNos.some((n) => n && value.startsWith(n));
-    if (column === JUDGE_COLUMNS.maker) return !!decl.factoryCode && value.includes(decl.factoryCode);
+    if (column === JUDGE_COLUMNS.material)
+      return !!decl.material && value.trim() === decl.material.trim();
+    if (column === JUDGE_COLUMNS.record)
+      return decl.recordNos.some((n) => n && value.startsWith(n));
+    if (column === JUDGE_COLUMNS.maker)
+      return !!decl.factoryCode && value.includes(decl.factoryCode);
     return false;
   };
   const values = rows.map((r) => COLS.map((c) => text(r, c)));
@@ -95,7 +137,14 @@ export function DeclarationRowsTable({
         ref={grid.ref}
         onKeyDown={grid.onKeyDown}
         // 엑셀처럼 신고건이 달라도 칸 너비가 같게(12/04): 고정 너비 + 넘치면 가로 스크롤
-        style={{ width: COLS.reduce((n, c) => n + colWidth(c), 28 + (onDelete ? 32 : 0)), tableLayout: "fixed", borderCollapse: "collapse" }}
+        style={{
+          width: COLS.reduce(
+            (n, c) => n + colWidth(c),
+            28 + (onDelete ? 32 : 0),
+          ),
+          tableLayout: "fixed",
+          borderCollapse: "collapse",
+        }}
         aria-label={P.gridLabel}
       >
         <colgroup>
@@ -120,9 +169,19 @@ export function DeclarationRowsTable({
           {rows.map((row, r) => {
             const why = attention(row);
             // 표에 안 보이는 칸(반입일 등) 때문에 ⚠가 뜰 수도 있어서 행의 모든 칸을 본다(12/09 LSY)
-            const allCols = [...new Set([...COLS, ...(req?.required ?? []), ...Object.keys(row.cells)])];
-            const redCols = allCols.filter((col) => cellLevel(row, col, req) === "red");
-            const yellowCols = allCols.filter((col) => cellLevel(row, col, req) === "yellow");
+            const allCols = [
+              ...new Set([
+                ...COLS,
+                ...(req?.required ?? []),
+                ...Object.keys(row.cells),
+              ]),
+            ];
+            const redCols = allCols.filter(
+              (col) => cellLevel(row, col, req) === "red",
+            );
+            const yellowCols = allCols.filter(
+              (col) => cellLevel(row, col, req) === "yellow",
+            );
             const tip = P.issueCols(redCols, yellowCols) || why;
             return (
               <tr
@@ -132,18 +191,40 @@ export function DeclarationRowsTable({
                   // 12/07 LSY: 행 전체 빨강 대신 문제 칸만 칠함(앞 ⚠ 표시는 유지)
                   background: "transparent",
                   // 상세를 연 제품: 굵은 왼쪽 줄 + 파란 테두리 + '보는 중'(12/01: 무엇을 눌렀는지 더 잘 보이게)
-                  boxShadow: activeId === row.row_id ? `inset 6px 0 0 ${colors.primary}, inset 0 0 0 2px ${colors.primary}` : undefined,
+                  boxShadow:
+                    activeId === row.row_id
+                      ? `inset 6px 0 0 ${colors.primary}, inset 0 0 0 2px ${colors.primary}`
+                      : undefined,
                 }}
               >
                 {/* 마우스 올림 범위 = 칸 전체(12/09 LSY: ⚠ 글자만으로는 너무 작아 잘 안 잡힘) */}
-                <td title={why || hasYellow(row, COLS, req) ? tip : undefined} style={{ ...td, whiteSpace: "nowrap" }}>
+                <td
+                  title={why || hasYellow(row, COLS, req) ? tip : undefined}
+                  style={{ ...td, whiteSpace: "nowrap" }}
+                >
                   {why ? (
-                    <span title={tip} aria-label={tip} style={{ color: colors.mismatch, fontWeight: 700, marginLeft: 4 }}>
+                    <span
+                      title={tip}
+                      aria-label={tip}
+                      style={{
+                        color: colors.mismatch,
+                        fontWeight: 700,
+                        marginLeft: 4,
+                      }}
+                    >
                       ⚠
                     </span>
                   ) : (
                     hasYellow(row, COLS, req) && (
-                      <span title={tip} aria-label={tip} style={{ color: YELLOW_MARK, fontWeight: 700, marginLeft: 4 }}>
+                      <span
+                        title={tip}
+                        aria-label={tip}
+                        style={{
+                          color: YELLOW_MARK,
+                          fontWeight: 700,
+                          marginLeft: 4,
+                        }}
+                      >
                         ⚠
                       </span>
                     )
@@ -160,93 +241,154 @@ export function DeclarationRowsTable({
                         ...td,
                         outline: "none",
                         // 탭 4는 선택 테두리 없음(12/01). 빨강 칸만 왼쪽 굵은 줄
-                        boxShadow: level === "red" ? `inset 3px 0 0 ${colors.mismatch}` : "none",
+                        boxShadow:
+                          level === "red"
+                            ? `inset 3px 0 0 ${colors.mismatch}`
+                            : "none",
                         cursor: "cell",
                         // 문제 칸만 연한 빨강 + 왼쪽 굵은 빨간 줄(색만이 아니라 줄로도 보이게, 12/07)
                         // 12/08: 빨강 = 꼭 필요한 칸(굵은 줄), 노랑 = 참고(점선) — 색만이 아니라 줄 모양·글자로도
                         ...(level === "red"
                           ? { background: colors.mismatchSoft }
                           : level === "yellow"
-                            ? { background: YELLOW_BG, color: YELLOW_INK, fontWeight: 700 }
+                            ? {
+                                background: YELLOW_BG,
+                                color: YELLOW_INK,
+                                fontWeight: 700,
+                              }
                             : {}),
                       }}
-                      title={level === "red" ? P.levelRed : level === "yellow" ? P.levelYellow : undefined}
+                      title={
+                        level === "red"
+                          ? P.levelRed
+                          : level === "yellow"
+                            ? P.levelYellow
+                            : undefined
+                      }
                     >
                       <span>
-                      {column === MODEL_COLUMN && !onOpen ? (
-                        <>
-                          <span style={{ fontWeight: 700, whiteSpace: "nowrap" }}>{value}</span>
-                          {row.is_part && <Badge tone="info">{P.part}</Badge>}
-                        </>
-                      ) : column === MODEL_COLUMN && onOpen ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => onOpen(row)}
-                            title={P.openDetail}
-                            style={{
-                              border: "none",
-                              background: "none",
-                              padding: 0,
-                              cursor: "pointer",
-                              color: colors.primary,
-                              fontWeight: 700,
-                              textAlign: "left",
-                            }}
+                        {/* 세트 나눔 짝 행(12/09): 맨 앞 칸에 └ — 위 행과 한 세트 */}
+                        {c === 0 && row.parent_row_id && (
+                          <span
+                            title={JUDGE.specSet.childMark}
+                            style={{ color: colors.muted, marginRight: 4 }}
+                          >
+                            └
+                          </span>
+                        )}
+                        {column === MODEL_COLUMN && !onOpen ? (
+                          <>
+                            <span
+                              style={{ fontWeight: 700, whiteSpace: "nowrap" }}
+                            >
+                              {value}
+                            </span>
+                            {row.is_part && <Badge tone="info">{P.part}</Badge>}
+                          </>
+                        ) : column === MODEL_COLUMN && onOpen ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onOpen(row)}
+                              title={P.openDetail}
+                              style={{
+                                border: "none",
+                                background: "none",
+                                padding: 0,
+                                cursor: "pointer",
+                                color: colors.primary,
+                                fontWeight: 700,
+                                textAlign: "left",
+                              }}
+                            >
+                              {value}
+                            </button>
+                            {row.is_part && <Badge tone="info">{P.part}</Badge>}
+                            {activeId === row.row_id && (
+                              <Badge tone="info">{P.viewing}</Badge>
+                            )}
+                          </>
+                        ) : column === NOTE_COLUMN && value.includes("⚠") ? (
+                          // 판단 수정은 ⚠️마다 한 줄, 누르면 전체(12/04 LSY: 행 높이가 길어져도 됨)
+                          <NoteCell text={value} />
+                        ) : column === COLOR_COLUMN ? (
+                          <ColorCell
+                            row={row}
+                            column={column}
+                            value={value}
+                            req={req}
+                            onChanged={onChanged}
+                          />
+                        ) : !EDITABLE.has(column) ||
+                          (!value && specNotNeeded(row, column, req)) ? (
+                          // 제품명은 줄을 바꿔 전부 보임(12/08 LSY: 영문 제품명이 '…'로 잘려 재질 구분 판단을 못 봄)
+                          <span
+                            title={value}
+                            style={
+                              column.includes("제품명")
+                                ? {
+                                    display: "inline-block",
+                                    maxWidth: "100%",
+                                    whiteSpace: "normal",
+                                    overflowWrap: "anywhere",
+                                  }
+                                : {
+                                    display: "inline-block",
+                                    maxWidth: "100%",
+                                    whiteSpace: "nowrap",
+                                    overflow: "hidden",
+                                    textOverflow: "ellipsis",
+                                    verticalAlign: "bottom",
+                                  }
+                            }
                           >
                             {value}
-                          </button>
-                          {row.is_part && <Badge tone="info">{P.part}</Badge>}
-                          {activeId === row.row_id && (
-                            <Badge tone="info">
-                              {P.viewing}
-                            </Badge>
-                          )}
-                        </>
-                      ) : column === NOTE_COLUMN && value.includes("⚠") ? (
-                        // 판단 수정은 ⚠️마다 한 줄, 누르면 전체(12/04 LSY: 행 높이가 길어져도 됨)
-                        <NoteCell text={value} />
-                      ) : column === COLOR_COLUMN ? (
-                        <ColorCell row={row} column={column} value={value} />
-                      ) : !EDITABLE.has(column) || (!value && specNotNeeded(row, column, req)) ? (
-                        // 제품명은 줄을 바꿔 전부 보임(12/08 LSY: 영문 제품명이 '…'로 잘려 재질 구분 판단을 못 봄)
-                        <span
-                          title={value}
-                          style={
-                            column.includes("제품명")
-                              ? { display: "inline-block", maxWidth: "100%", whiteSpace: "normal", overflowWrap: "anywhere" }
-                              : { display: "inline-block", maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "bottom" }
-                          }
-                        >
-                          {value}
-                        </span>
-                      ) : (
-                        <span style={{ display: "inline-flex", gap: space.xs, alignItems: "baseline", flexWrap: "wrap", minWidth: 0 }}>
-                          <span
-                            style={{ color: colors.text, fontWeight: 600 }} // 12/04: 신고건 기준과 같아도 흐리게 하지 않음(안 보인다는 피드백), 설명은 마우스로
-                            title={sameAsDecl(column, value) ? P.sameAsDecl : undefined}
-                          >
-                            {value || <span style={{ color: colors.needCheck }}>{T.noData}</span>}
                           </span>
-                          <button
-                            type="button"
-                            title={JUDGE.evidence.open}
-                            onClick={() => onEdit(row, column)}
+                        ) : (
+                          <span
                             style={{
-                              border: `1px solid ${colors.border}`,
-                              borderRadius: 6,
-                              background: "none",
-                              cursor: "pointer",
-                              color: colors.primary,
-                              padding: "0 6px",
-                              fontSize: font.sm,
+                              display: "inline-flex",
+                              gap: space.xs,
+                              alignItems: "baseline",
+                              flexWrap: "wrap",
+                              minWidth: 0,
                             }}
                           >
-                            {P.editCell}
-                          </button>
-                        </span>
-                      )}
-                      {level === "yellow" && !value ? P.levelYellowEmpty : null}
+                            <span
+                              style={{ color: colors.text, fontWeight: 600 }} // 12/04: 신고건 기준과 같아도 흐리게 하지 않음(안 보인다는 피드백), 설명은 마우스로
+                              title={
+                                sameAsDecl(column, value)
+                                  ? P.sameAsDecl
+                                  : undefined
+                              }
+                            >
+                              {value || (
+                                <span style={{ color: colors.needCheck }}>
+                                  {T.noData}
+                                </span>
+                              )}
+                            </span>
+                            <button
+                              type="button"
+                              title={JUDGE.evidence.open}
+                              onClick={() => onEdit(row, column)}
+                              style={{
+                                border: `1px solid ${colors.border}`,
+                                borderRadius: 6,
+                                background: "none",
+                                cursor: "pointer",
+                                color: colors.primary,
+                                padding: "0 6px",
+                                fontSize: font.sm,
+                              }}
+                            >
+                              {P.editCell}
+                            </button>
+                          </span>
+                        )}
+                        {level === "yellow" && !value
+                          ? P.levelYellowEmpty
+                          : null}
                       </span>
                     </td>
                   );
@@ -259,7 +401,14 @@ export function DeclarationRowsTable({
                         onClick={() => onDelete(row)}
                         title={P.deleteRow}
                         aria-label={P.deleteRow}
-                        style={{ border: "none", background: "none", cursor: "pointer", color: colors.muted, padding: 0, fontSize: font.lg }}
+                        style={{
+                          border: "none",
+                          background: "none",
+                          cursor: "pointer",
+                          color: colors.muted,
+                          padding: 0,
+                          fontSize: font.lg,
+                        }}
                       >
                         ×
                       </button>
@@ -272,7 +421,17 @@ export function DeclarationRowsTable({
         </tbody>
       </table>
       {/* 사용법 안내는 탭 4 아래에 한 번만(12/01). 여기서는 복사했을 때만 알림 */}
-      {grid.copied && <div style={{ fontSize: font.sm, color: colors.muted, marginTop: space.xs }}>{P.gridCopied}</div>}
+      {grid.copied && (
+        <div
+          style={{
+            fontSize: font.sm,
+            color: colors.muted,
+            marginTop: space.xs,
+          }}
+        >
+          {P.gridCopied}
+        </div>
+      )}
     </div>
   );
 }

@@ -18,6 +18,7 @@ POST /judge/history-sheet/checks?shipper_id=  시트 체크박스(A1) → 품목
 POST /judge/history-sheet/sync?shipper_id=  검역이력 → 결과물 드라이브 구글 시트(화주별 1개, 한 방향, 12/01)
 GET  /judge/label-memory?shipper_id= · POST /judge/label-term/suggest · POST /judge/label-memory · DELETE /judge/label-memory  라벨 못 맞춘 표기: 전에 고른 값·AI 후보(누를 때만)·기억(추천만, 12/01)
 GET  /judge/{row_id}/source?source=&ref=  재질 근거 카드 [자세히]: 근거 1건 원래 값(읽기만, 11/30)
+POST /judge/spec-split/{row_id}/merge · /delete-set  세트 나눔 행 X: 하나로 합치기 / 세트 전체 지우기(12/09)
 GET  /judge/{row_id}/model-docs       모델 자료(현품사진·라벨 엑셀·수입신고서.json) 목록 — 가린 이름·종류만, 원본 내려받기 없음(11/30)
 """
 
@@ -126,6 +127,20 @@ def history_sheet_checks(shipper_id: str) -> dict:
         return process_checks(shipper_id)
     except AppError as e:
         return {"ok": False, "reason": e.message}
+
+
+@router.post("/spec-split/{row_id}/merge")
+def spec_split_merge(row_id: str) -> dict:
+    from app.a3_judge.spec_split import actions
+
+    return actions.merge(row_id)
+
+
+@router.post("/spec-split/{row_id}/delete-set")
+def spec_split_delete(row_id: str) -> dict:
+    from app.a3_judge.spec_split import actions
+
+    return actions.delete_set(row_id)
 
 
 @router.post("/rejudge")

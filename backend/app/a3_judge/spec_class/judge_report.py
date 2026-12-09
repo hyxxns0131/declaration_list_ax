@@ -199,14 +199,16 @@ def judge_sample(s: SampleTest, table: dict | None, history_spec: str = "") -> S
             empty.append(k)
         elif v > s.limits[k] + 1e-12:
             bad.append(f"{k} {s.results[k]} > {s.limits[k]:g}")
-    if bad or empty:
+    if bad:
         out.outcome, out.step = SUSPECT, "3-2"
-        why = []
-        if bad:
-            why.append(f"기준 초과: {', '.join(bad)}")
-        if empty:
-            why.append(f"측정값 없음: {', '.join(empty)}")
-        extra = f"{fam}: {' / '.join(why)} — 부적합 의심, 사람 확인"
+        extra = f"{fam}: 기준 초과: {', '.join(bad)} — 부적합 의심, 사람 확인"
+        out.memo = f"{out.memo} / {extra}" if out.memo else extra
+    if empty:
+        # 측정값이 '없음'은 부적합이 아니라 기록이 없는 것(12/08 전에 등록한 실적은 측정값을 저장하지 않음, 12/09 LSY)
+        extra = (
+            f"{fam}: 성적서 측정값 기록 없음({', '.join(empty)}) — 기준 안인지 확인 못 함"
+            " (탭 2에서 성적서를 다시 가져오면 채워짐)"
+        )
         out.memo = f"{out.memo} / {extra}" if out.memo else extra
     # 3-3. 예전 검역이력과 같은가? 다르면 메모만
     if history_spec and out.value and canonical(history_spec) != canonical(out.value):

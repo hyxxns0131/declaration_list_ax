@@ -253,31 +253,20 @@ def _spec_table() -> dict | None:
 def sample_spec(
     rec: Record, sp: SamplePart, settings=None, model: str = "", table: dict | None = None
 ) -> str:
-    """검체 한 줄의 규격 구분(재질 구분). 유리제·도자기제·법랑·옹기류 검체만(공전 총칙 3.자, 최신본 확인 필요).
-    순서: 기업 설정 '실적별 재질 구분 고정' → 성적서 깊이 글자('볼 *2.5cm이상') → 성적서 시험 단위(공전 표)
-    → 검역 이력 실적DB '규격 구분'. 판단(a3_judge)과 같은 함수를 쓴다. 표시용이라 저장하지 않는다."""
-    from app.a3_judge.pipeline.judge_row import spec_conditions, unit_conditions
-    from app.a3_judge.spec_class.family import families_in
-    from app.a4_settings.engine import service as engine
+    """검체 한 줄의 규격 구분(재질 구분). 계산은 판단과 같은 a3_judge/spec_class/record_spec(성적서 우선, 12/09).
+    표시용이라 저장하지 않는다."""
+    from app.a3_judge.spec_class.record_spec import sample_spec_info
 
-    mats = [sp.material] if sp.material else list(rec.materials)
-    if settings is not None:
-        hit = engine.spec_override_for(settings, rec.record_no, model, sp.material)
-        if hit:
-            return str(hit["spec"])
-    if not families_in(mats):
-        return ""
-    got = spec_conditions(f"{sp.part} {sp.material}") or unit_conditions(
-        sp.part, [sp.material or "", *rec.materials], table
-    )
-    if got and sp.spec and got[0] in sp.spec:
-        return sp.spec  # 실적DB 값이 성적서와 같고 '가열조리용'처럼 더 자세함
-    if got:
-        v = " / ".join(got)
-        if "가열조리용" in (sp.material or "") and "가열조리용" not in v:
-            v += " / 가열조리용"
-        return v
-    return sp.spec
+    return sample_spec_info(rec, sp, settings, model, table).value
+
+
+def sample_spec_note(
+    rec: Record, sp: SamplePart, settings=None, model: str = "", table: dict | None = None
+) -> str:
+    """근거끼리 다를 때 한 줄('실적DB 기록: … (성적서와 다름)' 등). 없으면 ''."""
+    from app.a3_judge.spec_class.record_spec import sample_spec_info
+
+    return sample_spec_info(rec, sp, settings, model, table).note
 
 
 def _soft_in(samples: list[SamplePart], head: str) -> bool:
@@ -313,6 +302,12 @@ def record_rows(rec: Record, settings=None, table: dict | None = None) -> list[d
     specs = [sample_spec(rec, sp, settings, "", table) for sp in rec.sample_parts]
     fam = list(dict.fromkeys(x for x in specs if x))
     rec_spec = (fam[0] if len(fam) == 1 else "") or rec.spec_class
+    # 근거끼리 다를 때 한 줄(성적서 ↔ 실적DB 기록 등, 12/09). 재질 띠의 규격 구분 옆에 보인다
+    spec_note = " · ".join(
+        dict.fromkeys(
+            n for sp in rec.sample_parts if (n := sample_spec_note(rec, sp, settings, "", table))
+        )
+    )
     out: list[dict] = []
     for model, idx in groups:
         name = model or base[H("제품명")]
@@ -336,6 +331,7 @@ def record_rows(rec: Record, settings=None, table: dict | None = None) -> list[d
                         "sample": i,
                         "model": model,
                         "spec": spec,
+                        "spec_note": spec_note,
                     }
                 )
         else:
@@ -362,6 +358,7 @@ def record_rows(rec: Record, settings=None, table: dict | None = None) -> list[d
                     "sample": -1,
                     "model": model,
                     "spec": rec_spec,
+                    "spec_note": spec_note,
                 }
             )
     return out
@@ -402,11 +399,15 @@ def lines(recs: list[Record], per_model: bool = True, settings=None) -> list[dic
         for mi, m in enumerate(g["materials"]):
             if mi:
                 out.append({"kind": "blank"})
+            notes = " · ".join(
+                dict.fromkeys(n for _, row in m["rows"] if (n := row.get("spec_note")))
+            )
+            spec_txt = f"규격 구분: {m['spec']}" if m["spec"] else ""
             out.append(
                 {
                     "kind": "material",
                     "text": f"■ {m['material']}",
-                    "spec": f"규격 구분: {m['spec']}" if m["spec"] else "",
+                    "spec": f"{spec_txt} ({notes})" if spec_txt and notes else spec_txt,
                     "color": BAND_COLORS[band % len(BAND_COLORS)],
                 }
             )

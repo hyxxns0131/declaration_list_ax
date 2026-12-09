@@ -150,6 +150,7 @@ export const JUDGE = {
       applied: "재질 칸에 반영했습니다.",
       readAt: (t: string) => `읽은 시각 ${t}`,
       modelOk: (m: string) => `✓ 라벨 글자에서 모델 ${m} 찾음`,
+      modelSkip: "라벨에 모델명 없음 — 실적번호 폴더 라벨이라 보통 그렇습니다(참고)",
       modelNo: (m: string) => `✗ 라벨 글자에서 모델 ${m}을(를) 못 찾음 — 다른 모델 라벨인지 확인`,
       material: "라벨 재질",
       mapped: "재질 코드명",
@@ -213,6 +214,32 @@ export const JUDGE = {
     none: "조건에 맞는 것이 없습니다. 상태·날짜·찾을 글자를 바꿔 보세요.",
   },
 
+  // 행 손잡이 ⋮⋮(12/09 LSY): 끌어 다른 신고건에 놓기, 누르면 메뉴
+  grab: {
+    label: "행 옮기기",
+    hint: "잡고 끌어 다른 신고건 행에 놓으면 그 신고건으로 옮깁니다(체크한 행이면 함께). 누르면 메뉴",
+    locked: "승인 행은 옮길 수 없습니다",
+    newDrop: "여기에 놓으면 새 신고건으로 뺍니다(따로 신고)",
+    moveTo: "다른 신고건으로 옮기기",
+    toNew: "새 신고건으로 빼기(따로 신고)",
+    auto: "자동 묶음으로 되돌리기",
+    pick: "품목사항용으로 체크",
+    unpick: "체크 풀기",
+    count: (n: number) => (n > 1 ? `체크한 ${n}행` : "이 행"),
+    none: "옮길 다른 신고건이 없습니다",
+  },
+  // 세트 재질 구분별 행 나누기(12/09 KHS 요청): 짝 행 표시·X 팝업
+  specSet: {
+    childMark: "위 행과 한 세트(재질 구분별로 나눈 행)",
+    title: "세트로 나눈 행입니다",
+    body: (n: number) =>
+      `이 행은 세트 상품을 재질 구분별로 나눈 ${n}행 중 하나입니다. 어떻게 할까요?`,
+    merge: "하나로 합치기",
+    mergeHint: "나눈 행을 지우고 원래 한 행으로 돌립니다. 다시 판단해도 다시 나누지 않습니다",
+    deleteSet: "세트 전체 지우기",
+    deleteSetHint: "나눈 행을 모두 지웁니다(승인 행이 있으면 지울 수 없음)",
+    cancel: "취소",
+  },
   finalEdit: {
     levelRed: "필수 — 꼭 있어야 하는 칸이 비었거나 서류끼리 다름",
     levelYellow: "참고 — 확인하면 좋은 칸(꼭 필요하지는 않거나 값은 있음)",
@@ -230,7 +257,7 @@ export const JUDGE = {
     rowIssues: (reds: string[], yellows: string[]) =>
       [reds.length ? `필수: ${reds.join(", ")}` : "", yellows.length ? `확인: ${yellows.join(", ")}` : ""].filter(Boolean).join(" / "),
     pickLabel: (group: string) => `${group} 행을 품목사항으로 고르기`,
-    pickHint: "행을 체크하세요 — 같은 신고건이면 품목사항으로, 여러 신고건이면 합치기, 일부만 고르면 따로 신고",
+    pickHint: "행을 체크하면 품목사항으로 넘길 수 있습니다. 신고건을 옮기려면 맨 왼쪽 ⋮⋮를 끌거나 누르세요(체크한 행은 함께)",
     pickOther: "체크해서 고르기",
     pickedIn: (group: string) => `${group} 안에서 고르는 중`,
     // 신고건 합치기·나누기(12/08 기업 피드백): 실적번호가 달라도 한 건, 묶였던 부분품을 따로 신고

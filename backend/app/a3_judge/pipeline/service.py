@@ -94,8 +94,10 @@ def judge_rows(
         part = [r for r in targets if r.shipper_id == sid]
         own_history = [h for h in history if h.shipper_id == sid]
         ctx = build_context(sid, own_history, part, today, None, extra_docs)
-        done.update({r.row_id: r for r in _judge_rows(part, ctx)})
-    return [done.get(r.row_id, r) for r in targets]
+        done.update({r.row_id: r for r in _judge_rows(part, ctx)})  # 짝 행 포함
+    out = [done.get(r.row_id, r) for r in targets]
+    ids = {r.row_id for r in out}
+    return out + [r for r in done.values() if r.row_id not in ids]  # 세트 짝 행(12/09)
 
 
 def judge_detail(row: HistoryRow, history: list[HistoryRow]) -> dict:

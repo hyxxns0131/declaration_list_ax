@@ -21,6 +21,7 @@ def find_past(
         for r in history
         if r.row_id != exclude_row_id
         and r.is_part == is_part
+        and not r.parent_row_id  # 세트 나눔 짝 행(구성품 하나만의 구분·영문명)은 이력으로 안 씀(12/09)
         and same_model(r.model, model)
         and _usable(r)
     ]

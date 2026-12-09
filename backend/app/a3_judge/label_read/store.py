@@ -20,6 +20,8 @@ from app.core.config import get_settings
 class StoredLabel(BaseModel):
     model: str
     model_confirmed: bool = False
+    # 실적번호 폴더(여러 모델 자료가 섞임) 라벨: 모델명이 안 적힌 게 보통 → 못 찾아도 경고 대신 참고(12/09)
+    model_optional: bool = False
     material_text: str = ""  # 라벨 '재질' 칸 글자(가린 것)
     code_names: list[str] = PField(default_factory=list)  # 맞춘 재질 코드명
     unknown: list[str] = PField(default_factory=list)  # 못 맞춘 표기

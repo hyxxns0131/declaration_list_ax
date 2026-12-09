@@ -8,8 +8,9 @@
 //   (칸을 옮길 때 바뀐 줄만 다시 그린다 — 400행에서 방향키가 느리던 것, 12/01). 담당: LSY
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ClipboardEvent, CSSProperties, KeyboardEvent, MouseEvent } from "react";
+import type { ClipboardEvent, CSSProperties, DragEvent, KeyboardEvent, MouseEvent } from "react";
 
+import { GrabMenu } from "@/components/judge/GrabMenu";
 import { InfoTip } from "@/components/judge/InfoTip";
 import { onHistorySync, scheduleHistorySync, watchSheetChecks } from "@/components/judge/historySync";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
@@ -27,6 +28,7 @@ import type { EditChecks, EditLevel } from "@/lib/api/history";
 import { getDeclarations } from "@/lib/api/judge";
 import type { HistorySheetOut } from "@/lib/api/judge";
 import { fmtCell, shown } from "@/lib/format";
+import { useDragAutoScroll } from "@/components/judge/autoScroll";
 import { keepInView } from "@/components/judge/keepInView";
 import { COL_LINE, GROUP_LINE, HEAD_LINE, ROW_LINE } from "@/components/judge/rowLine";
 import { YELLOW_BG, YELLOW_INK, YELLOW_MARK, cellLevel, useRequiredColumns } from "@/components/judge/cellLevel";
@@ -81,7 +83,7 @@ const STOP_MARK = "⛔";
 const BL_COL = "B/L Number";
 const GROUP_KEY = "__group";
 const DIFF_KEY = "__diff";
-const GROUP_W = "var(--gw, 150px)";
+const GROUP_W = "var(--gw, 168px)"; // ⋮⋮ 손잡이 자리(12/09) 만큼 넓힘
 const DIFF_W = "var(--dw, 110px)";
 const diffCell = (bg: string) =>
   ({
@@ -149,6 +151,17 @@ type RowProps = {
   onPick: (line: Line) => void;
   req: RequiredColumns | null; // 칸 경고 2단계 기준(12/08 LSY)
   edits: Record<string, { level: EditLevel; reason: string }> | undefined; // 고친 칸 검사(12/09)
+  grab: Grab; // ⋮⋮ 손잡이: 끌어 다른 신고건에 놓기·누르면 메뉴(12/09)
+  dropHere: boolean; // 끄는 중 이 행의 신고건 위(놓을 곳 표시)
+};
+
+// 행 손잡이(⋮⋮, 12/09 LSY): 노션처럼 잡고 끌어 다른 신고건 행에 놓으면 그 신고건으로, 누르면 메뉴
+export type Grab = {
+  start: (line: Line, e: DragEvent<HTMLElement>) => void;
+  over: (line: Line, e: DragEvent<HTMLElement>) => void;
+  drop: (line: Line, e: DragEvent<HTMLElement>) => void;
+  end: () => void;
+  menu: (line: Line, el: HTMLElement) => void;
 };
 
 function diffTdOf(line: Line, lock: boolean) {
@@ -159,7 +172,7 @@ function diffTdOf(line: Line, lock: boolean) {
   );
 }
 
-const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, selTop, selBottom, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, picked, pickable, onPick, req, edits }: RowProps) {
+const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, selTop, selBottom, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, picked, pickable, onPick, req, edits, grab, dropHere }: RowProps) {
   const lock = locked(line.row);
   // 확인할 칸 이름 — 가로로 넘기기 전에도 보이게 맨 앞(신고건 칸)에 ⚠ 표시(피드백 11월 '첫 열에 느낌표', 12/03)
   // 12/08 LSY: ⚠는 빨강(꼭 필요한 칸이 비었거나 서류끼리 다름) 칸만
@@ -183,8 +196,27 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, sel
       style={{ margin: 0, cursor: pickable ? "pointer" : "not-allowed" }}
     />
   );
+  const handle = (
+    <button
+      type="button"
+      draggable={!lock && !!line.declId}
+      onDragStart={(e) => grab.start(line, e)}
+      onDragEnd={grab.end}
+      onClick={(e) => grab.menu(line, e.currentTarget)}
+      disabled={lock || !line.declId}
+      aria-label={JUDGE.grab.label}
+      title={lock ? JUDGE.grab.locked : JUDGE.grab.hint}
+      style={{ border: "none", background: "none", padding: 0, cursor: lock ? "not-allowed" : "grab", color: colors.muted, fontSize: font.sm, lineHeight: 1 }}
+    >
+      ⋮⋮
+    </button>
+  );
   return (
-    <tr style={{ background: lock ? colors.bgSubtle : undefined }}>
+    <tr
+      style={{ background: lock ? colors.bgSubtle : undefined, outline: dropHere ? `2px solid ${colors.primary}` : undefined }}
+      onDragOver={(e) => grab.over(line, e)}
+      onDrop={(e) => grab.drop(line, e)}
+    >
       {line.vals.map((v, c) => {
         const field = c > 0 ? line.row.cells[columns[c - 1]] : undefined;
         const manual = field?.final_value != null;
@@ -273,9 +305,18 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, sel
               />
             ) : c === 0 ? (
               // 칸 자리 고정(12/03 '밤티' 피드백): [체크][신고건 N][⚠][⬇] — 같은 신고건 아래 행은 이름·⬇ 자리만 비움
-              <span style={{ display: "grid", gridTemplateColumns: "16px 62px 16px 26px", alignItems: "center", gap: 4 }}>
+              <span style={{ display: "grid", gridTemplateColumns: "14px 16px 62px 16px 26px", alignItems: "center", gap: 4 }}>
+                {handle}
                 {box}
-                <span style={{ whiteSpace: "nowrap" }}>{line.newGroup ? v : ""}</span>
+                <span style={{ whiteSpace: "nowrap" }}>
+                  {line.newGroup ? v : ""}
+                  {/* 세트 나눔 짝 행(12/09): └ = 위 행과 한 세트 */}
+                  {line.row.parent_row_id && (
+                    <span title={JUDGE.specSet.childMark} style={{ color: colors.muted, marginLeft: 4 }}>
+                      └
+                    </span>
+                  )}
+                </span>
                 <span title={warn ? tip : undefined} style={{ textAlign: "center", display: "block", padding: "6px 0", margin: "-6px 0" }}>{warn}</span>
                 <span>
                   {line.newGroup && line.declId ? (
@@ -526,6 +567,15 @@ export function FinalEditTable({
   // 머리글 누르면 그 열 전체 선택 + 복사 때 머리글도 같이(엑셀처럼, 12/08 LSY). Shift+누르기 = 열 범위 넓히기
   const [withHead, setWithHead] = useState(false);
   const headDragRef = useRef(false);
+  // 끄는 중 표 끝에 가면 표가 따라 움직이며 선택이 늘어남(12/09 LSY)
+  useDragAutoScroll(
+    tableRef,
+    () => !editing && (dragRef.current || headDragRef.current),
+    (r, c) => setCur((p) => {
+      const n = headDragRef.current ? { r: nRows - 1, c } : { r, c };
+      return p && p.r === n.r && p.c === n.c ? p : n;
+    }),
+  );
   const dragCol = (c: number) => {
     if (headDragRef.current && nRows) setCur({ r: nRows - 1, c });
   };
@@ -710,17 +760,56 @@ export function FinalEditTable({
     }
   };
   const groupName = (did: string) => all.find((x) => x.declId === did)?.group ?? did;
-  const mergePicked = () =>
-    groupAct(async () => {
-      const into = picked.declId;
-      await moveToGroup(shipperId, picked.ids, into);
-      return F.merged(picked.ids.length, groupName(into));
+  // ⋮⋮ 끌기·메뉴(12/09 LSY): 고른(체크) 행이 있고 그 행을 잡으면 고른 행 모두, 아니면 그 행만
+  const dragIds = useRef<string[]>([]);
+  const [dropDecl, setDropDecl] = useState<string>(""); // 놓을 신고건(declId) 또는 "new"
+  const [dragging, setDragging] = useState(false);
+  const [menu, setMenu] = useState<{ line: Line; x: number; y: number } | null>(null);
+  const idsFor = (line: Line) => (picked.ids.includes(line.row.row_id) ? picked.ids : [line.row.row_id]).filter((id) => !locked(data.find((r) => r.row_id === id) ?? line.row));
+  const moveIds = (ids: string[], target: string) => {
+    if (!ids.length) return;
+    void groupAct(async () => {
+      await moveToGroup(shipperId, ids, target);
+      return target === "new" ? F.split(ids.length) : F.merged(ids.length, groupName(target));
     });
-  const splitPicked = () =>
-    groupAct(async () => {
-      await moveToGroup(shipperId, picked.ids, "new");
-      return F.split(picked.ids.length);
-    });
+  };
+  const grabRef = useRef({ idsFor, moveIds });
+  grabRef.current = { idsFor, moveIds };
+  const grab: Grab = useMemo(
+    () => ({
+      start: (line, e) => {
+        dragIds.current = grabRef.current.idsFor(line);
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", dragIds.current.join(","));
+        setMenu(null);
+        setDragging(true);
+      },
+      over: (line, e) => {
+        if (!dragIds.current.length || !line.declId) return;
+        e.preventDefault();
+        setDropDecl((d) => (d === line.declId ? d : line.declId));
+      },
+      drop: (line, e) => {
+        e.preventDefault();
+        const ids = dragIds.current.filter((id) => !line.declRows.includes(id));
+        dragIds.current = [];
+        setDropDecl("");
+        setDragging(false);
+        if (line.declId) grabRef.current.moveIds(ids, line.declId);
+      },
+      end: () => {
+        dragIds.current = [];
+        setDropDecl("");
+        setDragging(false);
+      },
+      menu: (line, el) => {
+        const b = el.getBoundingClientRect();
+        setMenu({ line, x: b.left, y: b.bottom + 4 });
+      },
+    }),
+    [],
+  );
+  const declOrder = useMemo(() => [...new Map(all.filter((l) => l.declId).map((l) => [l.declId, l.group])).entries()], [all]);
   const manualAll = data.filter((r) => r.group_override).map((r) => r.row_id);
   const resetAll = () => {
     if (!window.confirm(F.resetConfirm(manualAll.length))) return;
@@ -948,12 +1037,6 @@ export function FinalEditTable({
           {F.toItems(picked.ids.length)}
         </Button>
         <span style={{ color: colors.border }}>|</span>
-        <Button small disabled={pickedDecls.length < 2 || groupBusy} onClick={mergePicked} title={F.mergeHint}>
-          {F.merge}
-        </Button>
-        <Button small disabled={!picked.ids.length || groupBusy} onClick={splitPicked} title={F.splitHint}>
-          {F.splitBtn}
-        </Button>
         <Button small disabled={!canUndoGroup || groupBusy} onClick={undoLastGroup} title={F.undoHint}>
           {F.undo}
         </Button>
@@ -1057,12 +1140,50 @@ export function FinalEditTable({
                   picked={picked.ids.includes(l.row.row_id)}
                   pickable={!!l.declId}
                   onPick={onPick}
+                  grab={grab}
+                  dropHere={!!dropDecl && dropDecl === l.declId && !dragIds.current.every((id) => l.declRows.includes(id))}
                 />
               );
             })}
           </tbody>
         </table>
       </div>
+      {/* 끄는 중에만: 여기 놓으면 새 신고건(예전 [따로 신고]) */}
+      {dragging ? (
+        <div
+          onDragOver={(e) => {
+            if (!dragIds.current.length) return;
+            e.preventDefault();
+            setDropDecl("new");
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            const ids = dragIds.current;
+            dragIds.current = [];
+            setDropDecl("");
+            setDragging(false);
+            moveIds(ids, "new");
+          }}
+          style={{ border: `2px dashed ${dropDecl === "new" ? colors.primary : colors.border}`, borderRadius: 6, padding: space.sm, textAlign: "center", color: colors.primary, fontSize: font.sm }}
+        >
+          {JUDGE.grab.newDrop}
+        </div>
+      ) : null}
+      {menu && (
+        <GrabMenu
+          x={menu.x}
+          y={menu.y}
+          line={menu.line}
+          count={idsFor(menu.line).length}
+          groups={declOrder.filter(([id]) => id !== menu.line.declId)}
+          picked={picked.ids.includes(menu.line.row.row_id)}
+          manual={!!menu.line.row.group_override}
+          onMove={(target) => moveIds(idsFor(menu.line), target)}
+          onPick={() => onPick(menu.line)}
+          onAuto={() => void groupAct(async () => F.undone((await undoGroups(shipperId, { rowIds: idsFor(menu.line) })).rows))}
+          onClose={() => setMenu(null)}
+        />
+      )}
       <div style={{ fontSize: font.sm, color: colors.muted, display: "flex", gap: space.sm, alignItems: "center" }}>
         <InfoTip lines={JUDGE.info.history} up />
         <span style={{ display: "inline-flex", gap: space.sm, alignItems: "center" }}>

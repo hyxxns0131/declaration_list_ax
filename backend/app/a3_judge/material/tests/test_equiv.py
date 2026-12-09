@@ -76,11 +76,14 @@ def test_heat_cook_other_is_different():
 
 
 def test_normalize_fixes_clear_typo():
-    """12/08: 신고서 재질 오타는 공식 코드명으로 맞춰 후보가 갈리지 않게(확인 필요는 남김)."""
+    """12/08: 신고서 재질 오타는 공식 코드명으로 맞춰 후보가 갈리지 않게.
+    12/09: 확인 필요로 보지 않고, 맞춘 것은 fixes로 돌려줘 비고 끝에 적는다."""
     from app.a3_judge.material.codes import normalize
 
     known = {"무착색유리제(가열조리용)", "무착색유리제(가열조리용이외)", "고무제"}
-    assert normalize("고무제, 무착색유리제(가열조용)", {}, known) == (
+    fixes: dict[str, str] = {}
+    assert normalize("고무제, 무착색유리제(가열조용)", {}, known, fixes) == (
         "고무제, 무착색유리제(가열조리용)",
-        True,
+        False,
     )
+    assert fixes == {"무착색유리제(가열조용)": "무착색유리제(가열조리용)"}

@@ -96,7 +96,7 @@ function options(kind: Kind, d: JudgeDetail, row: HistoryRow): Option[] {
       ? `${JUDGE.evidence.expired} ${fmtDate(c.expires_on)}`
       : c.fits
         ? `~${fmtDate(c.expires_on)}`
-        : JUDGE.evidence.notFit,
+        : c.reason || JUDGE.evidence.notFit,
     strike: c.expired,
     disabled: c.expired,
   }));
