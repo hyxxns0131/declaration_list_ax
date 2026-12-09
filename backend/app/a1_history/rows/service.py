@@ -47,7 +47,7 @@ from app.core.schema.history import (
     HistoryRow,
 )
 from app.core.schema.shipper import ShipperSettings
-from app.core.storage import drive, local_db, work_db, work_db_more
+from app.core.storage import drive, google_auth, local_db, work_db, work_db_more
 from app.core.unipass.client import get_cargo
 
 W_MULTI_BL = "한 폴더에 B/L이 여러 개입니다 — 폴더를 나눠 올려 주세요(확인 필요)"
@@ -182,10 +182,21 @@ def process_upload(
     ):  # 드라이브에서 가져온 서류는 드라이브에 다시 올리지 않는다
         rows = work_db.get_rows(created + updated)
         label = _bl_label(rows, bl_no) if bl_no else f"[확인 필요] {folder_id}"
-        for d in docs:
-            drive.upload(
-                paths[d.doc_id], d.doc_id + "_" + paths[d.doc_id].name, [shipper_id, label]
-            )
+        named = [(paths[d.doc_id], d.doc_id + "_" + paths[d.doc_id].name) for d in docs]
+        # 12/10 HS 1순위: 연결된 화주 폴더 바로 아래 선적 건 폴더(a1_history/archive.save_shipment).
+        # 접수 드라이브가 읽기 전용일 때만 예전 자리(쓰기 폴더/<화주ID>/<선적 건>)
+        h = google_auth.headers()
+        from app.a1_history.archive.service import save_shipment
+
+        saved = (
+            save_shipment(shipper_id, label, named, h)
+            if h
+            else {"ok": False, "legacy": False, "reason": "google_login_required"}
+        )
+        if saved.get("legacy"):
+            for local, name in named:
+                drive.upload(local, name, [shipper_id, label])
+        drive_result = {**drive_result, "shipment": saved}
     local_db.audit("upload", shipper_id, f"bl={bl_no} files={len(files)}")
     return {
         "folder_id": folder_id,
@@ -643,7 +654,10 @@ def move_row(row_id: str, before_row_id: str | None) -> None:
 
 
 def archive_ready(shipper_id: str) -> dict:
-    """처리완료 이동(A1-5): '자료 추가 필요' 칸이 하나도 없는 B/L. 드라이브 연동이 꺼져 있으면 목록만."""
+    """처리완료 이동(A1-5): '자료 추가 필요' 칸이 하나도 없는 B/L(판정 조건 그대로). 드라이브 연동이 꺼져 있으면 목록만.
+    12/09(사용자 승인): 도착은 기업 설정에 연결된 화주 폴더 안 '처리완료'(기존 '처리 완료'도 씀, a1_history/archive).
+    옮기기 전에 결과물(검역이력 시트)을 먼저 저장하고, 실패하면 아무것도 옮기지 않는다(blocked).
+    응답: ready·moved(이번에 옮김)·already(이미 처리완료에 있음)·skipped[{bl, status, reason}]·blocked·drive."""
     rows = work_db.list_rows(shipper_id)
     by_bl: dict[str, list[HistoryRow]] = {}
     for r in rows:
@@ -655,14 +669,43 @@ def archive_ready(shipper_id: str) -> dict:
         if not any(c.flag == "need_input" for r in rs for c in r.cells.values())
     ]
     st = drive.status()
-    moved = []
-    if st["ok"]:
-        for bl in ready:
-            label = _bl_label(by_bl[bl], bl)
-            res = drive.move_folder([shipper_id, label], ["처리완료", shipper_id])
-            if res.get("ok"):
-                moved.append(bl)
-    return {"ready": ready, "moved": moved, "drive": st, "today": date.today().isoformat()}
+    out: dict = {
+        "ready": ready,
+        "moved": [],
+        "already": [],
+        "skipped": [],
+        "blocked": "",
+        "drive": st,
+        "today": date.today().isoformat(),
+    }
+    if not st["ok"] or not ready:
+        return out
+    write = drive.write_status()
+    if not write["ok"]:
+        return {**out, "blocked": write["reason"]}
+    h = google_auth.headers()
+    if not h:
+        return {**out, "blocked": "구글 토큰 갱신 실패"}
+    # 결과물 저장이 끝난 뒤에만 옮긴다(실패·예외면 옮기지 않음)
+    from app.a3_judge.history_sheet.service import sync as save_history_sheet
+
+    try:
+        saved = save_history_sheet(shipper_id)
+    except AppError as e:
+        saved = {"ok": False, "reason": e.code}
+    if not saved.get("ok"):
+        return {**out, "blocked": f"결과물(검역이력 시트) 저장 실패: {saved.get('reason', '')}"}
+    from app.a1_history.archive.service import ALREADY, MOVED, move_done
+
+    for bl in ready:
+        res = move_done(shipper_id, _bl_label(by_bl[bl], bl), h)
+        if res["status"] == MOVED:
+            out["moved"].append(bl)
+        elif res["status"] == ALREADY:
+            out["already"].append(bl)
+        else:
+            out["skipped"].append({"bl": bl, **res})
+    return out
 
 
 # ── 화면 ① 선적 건 정리 (HS 요청 11/27: 초보자도 쉽게) ─────────────────────
@@ -837,8 +880,17 @@ def reread_shipment(shipper_id: str, folder_ids: list[str]) -> dict:
 
 
 # ── ③ 행 직접 추가 (HS 요청 11/27: "읽어내지 못한 건 내가 직접 적어서 추가") ─────────────────
+def _require_rules(shipper_id: str) -> None:
+    """화주 규칙이 모두 정해졌는지 행을 저장하기 전에 확인한다(미설정이면 SettingsIncomplete → 409).
+    전에는 저장 뒤 recompute에서 409가 나 오류를 돌려주고도 행이 남았다(12/09 신규 화주 검증)."""
+    from app.a4_settings.engine.service import get_rules
+
+    get_rules(shipper_id)
+
+
 def create_manual_row(shipper_id: str, bl_no: str, values: dict[str, object]) -> HistoryRow:
     """서류에 없던 품목을 담당자가 추가. 넣은 칸은 모두 final_value + 근거 MANUAL, 행에는 '직접 추가' 표시."""
+    _require_rules(shipper_id)  # 저장 전에 확인: 규칙이 미완성이면 행을 남기지 않고 409(12/09)
     bl = normalize_bl(bl_no) if bl_no else ""
     row = HistoryRow(
         row_id=uuid.uuid4().hex[:12],
@@ -875,6 +927,7 @@ def create_manual_row(shipper_id: str, bl_no: str, values: dict[str, object]) ->
 
 def restore_row(row: HistoryRow) -> HistoryRow:
     """[되돌리기]: 지운 행을 그대로 다시 넣는다(지울 때 돌려준 행 JSON)."""
+    _require_rules(row.shipper_id)  # 저장 전에 확인(12/09)
     if work_db.get_row(row.row_id):
         raise AppError("conflict", "이미 있는 행입니다.", 409)
     work_db.save_rows([row])

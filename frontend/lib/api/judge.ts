@@ -154,6 +154,7 @@ export interface LabelTerm {
 export interface StoredLabel {
   model: string;
   model_confirmed: boolean;
+  model_optional?: boolean; // 실적번호 폴더 라벨: 모델명 없어도 정상(12/09)
   material_text: string;
   code_names: string[];
   unknown: string[];
@@ -371,3 +372,9 @@ export type RequiredColumns = {
 export function getRequiredColumns(): Promise<RequiredColumns> {
   return api("/judge/required-columns");
 }
+
+// 세트 나눔 행 X(12/09): 하나로 합치기 / 세트 전체 지우기
+export const mergeSpecSet = (rowId: string) =>
+  api<{ row_id: string; removed: number }>(`/judge/spec-split/${encodeURIComponent(rowId)}/merge`, { method: "POST" });
+export const deleteSpecSet = (rowId: string) =>
+  api<{ removed: number }>(`/judge/spec-split/${encodeURIComponent(rowId)}/delete-set`, { method: "POST" });

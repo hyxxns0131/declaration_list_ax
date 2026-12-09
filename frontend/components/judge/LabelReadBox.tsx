@@ -11,7 +11,12 @@ import { linkText } from "@/components/judge/SourceDetailButton";
 import { JUDGE_COLUMNS } from "@/components/judge/JudgeEvidence";
 import { UnknownTermPicker } from "@/components/judge/UnknownTermPicker";
 import { patchCell } from "@/lib/api/history";
-import { getLabel, getModelDocs, pickModelDoc, readLabel } from "@/lib/api/judge";
+import {
+  getLabel,
+  getModelDocs,
+  pickModelDoc,
+  readLabel,
+} from "@/lib/api/judge";
 import type { ModelDocs } from "@/lib/types/judge";
 import type { LabelView } from "@/lib/api/judge";
 import { JUDGE } from "@/lib/text/judge";
@@ -40,12 +45,17 @@ function LabelDetail({
   const [applyErr, setApplyErr] = useState<unknown>(null);
   const s = view.stored;
   // 12/02 기업 피드백: 담당자가 고른 라벨 재질을 최종 재질 칸에 넣는 길. 누를 때만 바꾼다(자동 확정 없음).
-  const labelValue = s ? [...s.code_names].sort((a, b) => a.localeCompare(b, "ko")).join(", ") : "";
+  const labelValue = s
+    ? [...s.code_names].sort((a, b) => a.localeCompare(b, "ko")).join(", ")
+    : "";
   const apply = async () => {
     setApplying(true);
     setApplyErr(null);
     try {
-      await patchCell(rowId, { column: JUDGE_COLUMNS.material, value: labelValue });
+      await patchCell(rowId, {
+        column: JUDGE_COLUMNS.material,
+        value: labelValue,
+      });
       setApplyMsg(L.applied);
       onApplied();
     } catch (e) {
@@ -55,8 +65,17 @@ function LabelDetail({
     }
   };
   return (
-    <div style={{ display: "grid", gap: space.sm, fontSize: font.md, lineHeight: 1.6 }}>
-      {view.ok === false && <div style={{ color: colors.needCheck }}>{view.reason}</div>}
+    <div
+      style={{
+        display: "grid",
+        gap: space.sm,
+        fontSize: font.md,
+        lineHeight: 1.6,
+      }}
+    >
+      {view.ok === false && (
+        <div style={{ color: colors.needCheck }}>{view.reason}</div>
+      )}
       {(view.notes ?? s?.notes ?? []).map((n) => (
         <div key={n} style={{ ...muted, fontSize: font.sm }}>
           {n}
@@ -64,8 +83,20 @@ function LabelDetail({
       ))}
       {s && (
         <>
-          <div style={{ color: s.model_confirmed ? colors.ok : colors.mismatch }}>
-            {s.model_confirmed ? L.modelOk(model) : L.modelNo(model)}
+          <div
+            style={{
+              color: s.model_confirmed
+                ? colors.ok
+                : s.model_optional
+                  ? colors.muted
+                  : colors.mismatch,
+            }}
+          >
+            {s.model_confirmed
+              ? L.modelOk(model)
+              : s.model_optional
+                ? L.modelSkip
+                : L.modelNo(model)}
           </div>
           <section>
             <b>{L.material}</b>
@@ -74,39 +105,128 @@ function LabelDetail({
           <section>
             <b>{L.mapped}</b>
             {/* 12/07: 한눈에 — 머리글·고정 칸 너비·코드명 크게·어떻게 정했는지 알약 */}
-            <table style={{ width: "auto", maxWidth: 620, borderCollapse: "separate", borderSpacing: 0, fontSize: font.sm, marginTop: 6, border: `1px solid ${colors.border}`, borderRadius: 10, overflow: "hidden" }}>
+            <table
+              style={{
+                width: "auto",
+                maxWidth: 620,
+                borderCollapse: "separate",
+                borderSpacing: 0,
+                fontSize: font.sm,
+                marginTop: 6,
+                border: `1px solid ${colors.border}`,
+                borderRadius: 10,
+                overflow: "hidden",
+              }}
+            >
               <thead>
                 <tr style={{ color: colors.thText, textAlign: "left" }}>
-                  <th style={{ padding: "6px 10px", fontWeight: 600 }}>{L.colLabel}</th>
+                  <th style={{ padding: "6px 10px", fontWeight: 600 }}>
+                    {L.colLabel}
+                  </th>
                   <th aria-hidden style={{ width: 24 }} />
-                  <th style={{ padding: "6px 10px", fontWeight: 600 }}>{L.colCode}</th>
-                  <th style={{ padding: "6px 10px", fontWeight: 600, textAlign: "left" }}>{L.colHow}</th>
+                  <th style={{ padding: "6px 10px", fontWeight: 600 }}>
+                    {L.colCode}
+                  </th>
+                  <th
+                    style={{
+                      padding: "6px 10px",
+                      fontWeight: 600,
+                      textAlign: "left",
+                    }}
+                  >
+                    {L.colHow}
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {s.terms.map((t) => {
                   return (
                     <tr key={t.raw}>
-                      <td style={{ padding: "8px 10px", borderTop: `1px solid ${colors.border}`, color: colors.approved }}>{t.raw}</td>
-                      <td style={{ borderTop: `1px solid ${colors.border}`, color: colors.muted, textAlign: "center" }}>→</td>
-                      <td style={{ padding: "8px 10px", borderTop: `1px solid ${colors.border}` }}>
+                      <td
+                        style={{
+                          padding: "8px 10px",
+                          borderTop: `1px solid ${colors.border}`,
+                          color: colors.approved,
+                        }}
+                      >
+                        {t.raw}
+                      </td>
+                      <td
+                        style={{
+                          borderTop: `1px solid ${colors.border}`,
+                          color: colors.muted,
+                          textAlign: "center",
+                        }}
+                      >
+                        →
+                      </td>
+                      <td
+                        style={{
+                          padding: "8px 10px",
+                          borderTop: `1px solid ${colors.border}`,
+                        }}
+                      >
                         {t.code_name && editing !== t.raw ? (
-                          <span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
-                            <span style={{ display: "inline-block", padding: "4px 12px", borderRadius: 999, background: colors.okSoft, color: colors.ok, fontWeight: 700, fontSize: font.md, whiteSpace: "nowrap" }}>
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              gap: 8,
+                              alignItems: "center",
+                            }}
+                          >
+                            <span
+                              style={{
+                                display: "inline-block",
+                                padding: "4px 12px",
+                                borderRadius: 999,
+                                background: colors.okSoft,
+                                color: colors.ok,
+                                fontWeight: 700,
+                                fontSize: font.md,
+                                whiteSpace: "nowrap",
+                              }}
+                            >
                               {t.code_name}
                             </span>
-                            <Button small variant="ghost" onClick={() => setEditing(t.raw)} title={L.changeHint}>
+                            <Button
+                              small
+                              variant="ghost"
+                              onClick={() => setEditing(t.raw)}
+                              title={L.changeHint}
+                            >
                               {L.change}
                             </Button>
                           </span>
                         ) : t.covered ? (
-                          <span style={{ color: colors.muted, fontSize: font.sm }}>{L.covered}</span>
+                          <span
+                            style={{ color: colors.muted, fontSize: font.sm }}
+                          >
+                            {L.covered}
+                          </span>
                         ) : (
-                          <UnknownTermPicker shipperId={shipperId} term={t.raw} matched={t.code_name ?? ""} onSaved={onSaved} />
+                          <UnknownTermPicker
+                            shipperId={shipperId}
+                            term={t.raw}
+                            matched={t.code_name ?? ""}
+                            onSaved={onSaved}
+                          />
                         )}
                       </td>
-                      <td style={{ padding: "8px 10px", borderTop: `1px solid ${colors.border}` }}>
-                        <span style={{ fontSize: 12, color: colors.muted, whiteSpace: "nowrap" }}>{t.how}</span>
+                      <td
+                        style={{
+                          padding: "8px 10px",
+                          borderTop: `1px solid ${colors.border}`,
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: 12,
+                            color: colors.muted,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {t.how}
+                        </span>
                       </td>
                     </tr>
                   );
@@ -119,23 +239,37 @@ function LabelDetail({
             <div>
               {view.material_now || "-"}{" "}
               {view.label_warning ? (
-                <div style={{ color: colors.mismatch }}>{view.label_warning}</div>
+                <div style={{ color: colors.mismatch }}>
+                  {view.label_warning}
+                </div>
               ) : (
-                view.material_now && <span style={{ color: colors.ok }}>✓ {L.same}</span>
+                view.material_now && (
+                  <span style={{ color: colors.ok }}>✓ {L.same}</span>
+                )
               )}
             </div>
             {view.label_warning && labelValue && (
               <div style={{ marginTop: 4, display: "grid", gap: 4 }}>
                 {s.unknown.length > 0 ? (
-                  <span style={{ color: colors.needCheck, fontSize: font.sm }}>{L.applyUnknown}</span>
+                  <span style={{ color: colors.needCheck, fontSize: font.sm }}>
+                    {L.applyUnknown}
+                  </span>
                 ) : (
                   <span title={L.applyHint}>
-                    <Button small onClick={apply} disabled={applying || !!applyMsg}>
+                    <Button
+                      small
+                      onClick={apply}
+                      disabled={applying || !!applyMsg}
+                    >
                       {L.apply(labelValue)}
                     </Button>
                   </span>
                 )}
-                {applyMsg && <span style={{ color: colors.ok, fontSize: font.sm }}>✓ {applyMsg}</span>}
+                {applyMsg && (
+                  <span style={{ color: colors.ok, fontSize: font.sm }}>
+                    ✓ {applyMsg}
+                  </span>
+                )}
                 {applyErr !== null && <ErrorLine error={applyErr} />}
               </div>
             )}
@@ -151,7 +285,8 @@ function LabelDetail({
             </section>
           )}
           <div style={{ ...muted, fontSize: font.sm }}>
-            {s.source && L.source(s.source)} · {L.readAt(s.read_at.replace("T", " "))}
+            {s.source && L.source(s.source)} ·{" "}
+            {L.readAt(s.read_at.replace("T", " "))}
           </div>
         </>
       )}
@@ -163,7 +298,15 @@ function LabelDetail({
 // 담당자가 고른 파일로 읽는다(json은 뺌, 12/07 LSY). 고른 것은 PC 안에 파일 id만 기억(pickModelDoc).
 const PICKABLE = new Set(["image", "excel", "other"]);
 
-function DocPicker({ rowId, onRead, busy }: { rowId: string; onRead: () => void; busy: boolean }) {
+function DocPicker({
+  rowId,
+  onRead,
+  busy,
+}: {
+  rowId: string;
+  onRead: () => void;
+  busy: boolean;
+}) {
   const [docs, setDocs] = useState<ModelDocs | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState("");
@@ -218,19 +361,48 @@ function DocPicker({ rowId, onRead, busy }: { rowId: string; onRead: () => void;
   };
   const picked = files.filter((f) => f.chosen).length;
   return (
-    <section style={{ border: `1px solid ${colors.border}`, borderRadius: 8, padding: space.sm, display: "grid", gap: 4 }}>
+    <section
+      style={{
+        border: `1px solid ${colors.border}`,
+        borderRadius: 8,
+        padding: space.sm,
+        display: "grid",
+        gap: 4,
+      }}
+    >
       <b>{L.docsTitle(files.length)}</b>
       {link}
-      <div style={{ display: "grid", gap: 2, maxHeight: 220, overflowY: "auto" }}>
+      <div
+        style={{ display: "grid", gap: 2, maxHeight: 220, overflowY: "auto" }}
+      >
         {files.map((f) => (
-          <label key={f.id} style={{ display: "flex", gap: 6, alignItems: "center", cursor: "pointer", fontSize: font.sm }}>
-            <input type="checkbox" checked={!!f.chosen} disabled={saving !== ""} onChange={() => void toggle(f.id, !f.chosen)} />
+          <label
+            key={f.id}
+            style={{
+              display: "flex",
+              gap: 6,
+              alignItems: "center",
+              cursor: "pointer",
+              fontSize: font.sm,
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={!!f.chosen}
+              disabled={saving !== ""}
+              onChange={() => void toggle(f.id, !f.chosen)}
+            />
             <span style={{ fontWeight: f.chosen ? 700 : 400 }}>{f.name}</span>
           </label>
         ))}
       </div>
       <div>
-        <Button variant="primary" small onClick={onRead} disabled={busy || picked === 0}>
+        <Button
+          variant="primary"
+          small
+          onClick={onRead}
+          disabled={busy || picked === 0}
+        >
           {busy ? L.reading : L.readPicked(picked)}
         </Button>
       </div>
@@ -312,9 +484,23 @@ export function LabelReadBox({
   if (autoRead)
     return (
       <div style={{ display: "grid", gap: space.sm }}>
-        <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
-          {showTitle && <b style={{ fontSize: font.lg }}>{L.modalTitle(model)}</b>}
-          <Button small onClick={read} disabled={busy} style={{ marginLeft: "auto" }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: space.sm,
+            flexWrap: "wrap",
+          }}
+        >
+          {showTitle && (
+            <b style={{ fontSize: font.lg }}>{L.modalTitle(model)}</b>
+          )}
+          <Button
+            small
+            onClick={read}
+            disabled={busy}
+            style={{ marginLeft: "auto" }}
+          >
             {busy ? L.reading : s ? L.reread : L.read}
           </Button>
         </div>
@@ -324,7 +510,15 @@ export function LabelReadBox({
       </div>
     );
   return (
-    <div style={{ marginTop: space.xs, borderTop: `1px solid ${colors.border}`, paddingTop: space.xs, display: "grid", gap: 4 }}>
+    <div
+      style={{
+        marginTop: space.xs,
+        borderTop: `1px solid ${colors.border}`,
+        paddingTop: space.xs,
+        display: "grid",
+        gap: 4,
+      }}
+    >
       <b>{L.title}</b>
       {error !== null && <ErrorLine error={error} />}
       <div style={{ fontSize: font.sm }}>
@@ -335,11 +529,31 @@ export function LabelReadBox({
           </button>
         )}
         {s && (
-          <button type="button" onClick={() => setOpen(true)} style={linkText} title={L.detail}>
-            <span style={{ color: s.model_confirmed ? colors.ok : colors.mismatch }}>{s.model_confirmed ? "✓" : "✗"}</span>{" "}
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            style={linkText}
+            title={L.detail}
+          >
+            {!s.model_optional || s.model_confirmed ? (
+              <span
+                style={{
+                  color: s.model_confirmed ? colors.ok : colors.mismatch,
+                }}
+              >
+                {s.model_confirmed ? "✓" : "✗"}
+              </span>
+            ) : null}{" "}
             {s.code_names.join(", ") || "-"}
-            {s.unknown.length > 0 && <span style={{ color: colors.needCheck }}> · ? {s.unknown.length}</span>}
-            {view?.label_warning && <span style={{ color: colors.mismatch }}> · ⚠ {L.differ}</span>}
+            {s.unknown.length > 0 && (
+              <span style={{ color: colors.needCheck }}>
+                {" "}
+                · ? {s.unknown.length}
+              </span>
+            )}
+            {view?.label_warning && (
+              <span style={{ color: colors.mismatch }}> · ⚠ {L.differ}</span>
+            )}
           </button>
         )}
       </div>
@@ -349,7 +563,11 @@ export function LabelReadBox({
         </Button>
       </div>
       {open && view && (
-        <Modal title={`${L.title} · ${model}`} onClose={() => setOpen(false)} width={560}>
+        <Modal
+          title={`${L.title} · ${model}`}
+          onClose={() => setOpen(false)}
+          width={560}
+        >
           {detail}
         </Modal>
       )}

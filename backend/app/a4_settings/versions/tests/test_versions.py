@@ -223,7 +223,12 @@ def test_snapshot_failure_keeps_settings(rules, supa, monkeypatch):
     monkeypatch.setattr(versions, "_snapshot", boom)
     change = _flip(rules)
     rec = _save(rules, change)
-    assert rec["status"] == versions.SNAPSHOT_FAILED and supa["calls"] == 0
+    # 12/09: 조회 오류여도 규칙 기록은 남기고 결과물은 비운 채 '조회 실패'로 표시(완료처럼 보이지 않게 안내)
+    assert rec["status"] == versions.SAVED and rec["result_missing"] == versions.SNAPSHOT_ERROR
+    assert "결과물은 기록하지 못함" in rec["message"]
+    posted = supa["posted"][-1]
+    assert posted["snapshot"]["empty_reason"] == versions.SNAPSHOT_ERROR
+    assert posted["snapshot"]["history"] is None and posted["changed"][0]["key"] == "color_check"
     assert get_rules("A", rules).model_dump()["color_check"] == change["color_check"]
 
 
@@ -274,15 +279,19 @@ def test_first_version_start_unknown_goes_to_core(rules, supa):
 
 
 def test_new_shipper_is_held_with_internal_id_and_no_name(rules, supa):
-    # 12/08: 새 화주는 미설정 시작. 처음 고른 저장도 규칙 변경이라 보관된다(신규 화주 + 시작일 미상)
+    # 12/08: 새 화주는 미설정 시작. 처음 고른 저장도 규칙 변경이라 보관된다(신규 화주)
+    # 12/09: 첫 기간의 시작 = 등록 시각 → '시작일 미상'이 아니다
     sid = shippers.create_shipper("TEST000000003", "C", rules)["settings"]["shipper_id"]
-    first = _save(rules, {k: shippers.default(rules).get(k) for k in shippers.unset_keys(sid)}, sid=sid)
-    assert first["status"] == versions.HELD  # 신규 화주 + 시작일 미상
+    created = overrides.entry(sid)["rules_since"]
+    first = _save(
+        rules, {k: shippers.default(rules).get(k) for k in shippers.unset_keys(sid)}, sid=sid
+    )
+    assert first["status"] == versions.HELD
     rec = _save(rules, _flip(rules, "merge_spare_parts", sid=sid), sid=sid)
     assert rec["status"] == versions.HELD and "새로 추가한 화주" in rec["message"]
     assert supa["calls"] == 0 and rule_versions.pending_count() == 0
     newest, oldest = held.for_shipper(sid)
-    assert oldest["reasons"] == [held.NEW_SHIPPER, held.START_UNKNOWN]
+    assert oldest["reasons"] == [held.NEW_SHIPPER] and oldest["started_at"] == created
     assert newest["reasons"] == [held.NEW_SHIPPER] and newest["shipper_id"] == sid != "C"
     assert newest["pseudonym"] == "C사"  # 내부 id와 표시 가명을 따로
     # 시작 시각은 시·분·초·시간대까지 그대로
@@ -339,9 +348,9 @@ def test_api_put_ignores_client_valid_to_and_records_auto_date(rules, supa, monk
     seen = []
     real_record = versions.record_change
 
-    def spy(sid, before, after, prev_since, token, valid_to=None):
+    def spy(sid, before, after, prev_since, token, valid_to=None, **unset):  # 미설정 목록(12/09)
         seen.append((prev_since, valid_to))
-        return real_record(sid, before, after, prev_since, token, valid_to)
+        return real_record(sid, before, after, prev_since, token, valid_to, **unset)
 
     monkeypatch.setattr(versions, "record_change", spy)
     change = _flip(rules)

@@ -125,8 +125,21 @@ def _headers() -> dict[str, str]:
 
 
 def _list(folder_id: str, h: dict[str, str]) -> list[dict]:
+    """폴더 목록. 드라이브 응답 상태로만 오류를 나눈다(12/09): 401 로그인 필요 · 403 권한 없음 · 그 밖 통신·드라이브 오류."""
     try:
         return drive.list_children(folder_id, h)
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code == 401:
+            raise AppError("google_login_required", "구글 로그인이 필요합니다.", 409) from None
+        if e.response.status_code == 403:
+            raise AppError(
+                "drive_permission_denied", "드라이브 폴더를 읽을 권한이 없습니다.", 409
+            ) from None
+        raise AppError(
+            "google_error",
+            f"드라이브 폴더 목록을 읽지 못했습니다(HTTP {e.response.status_code}).",
+            502,
+        ) from None
     except httpx.HTTPError as e:
         raise AppError(
             "google_error", f"드라이브 폴더 목록을 읽지 못했습니다({type(e).__name__}).", 502
@@ -261,11 +274,15 @@ def _remember(shipper_id: str, own: str, folder_id: str, rules_dir: Path) -> Non
             if own not in folder_labels(shipper_id, rules_dir):
                 raise AppError("not_found", "화주 설정이 없습니다.", 404)
             data = store.load()
+            old = data["folders"].get(shipper_id) or {}
             data["folders"][shipper_id] = {
                 "folder_id": folder_id,
                 "label": own,
                 "saved_at": datetime.now().isoformat(timespec="seconds"),
             }
+            # 같은 폴더(이름만 바뀜)면 기본 폴더 준비 기록을 이어받고, 다른 폴더로 바뀌면 다시 준비한다
+            if old.get("folder_id") == folder_id and old.get(BASE_KEY):
+                data["folders"][shipper_id][BASE_KEY] = old[BASE_KEY]
             store.save(data)
     except registry.LockTimeout:
         raise AppError(
@@ -353,20 +370,19 @@ def auto_folder(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
     """화주를 고르면 부르는 함수: 자기 가명 폴더 자동 연결 + 안의 항목(가린 이름·종류).
     응답: {status, label, items, truncated, names_hidden}. status = connected | not_found | ambiguous.
     로그인 없음·접수 폴더 미설정·드라이브 오류는 AppError(409·409·502)."""
-    labels = folder_labels(shipper_id, rules_dir)
     h = _headers()
-    inbox = [c for c in _inbox_folders(h) if c.get("id")]
-    kept, stale = _kept(shipper_id, labels, inbox, h)
-    found = kept or _search(labels, inbox)
+    found = resolve(shipper_id, h, rules_dir)
     if found[0] != CONNECTED:
-        if (
-            stale
-        ):  # 저장된 폴더가 유효하지 않음을 확인했고 새 후보도 하나가 아님 → 예전 연결을 지우고 안내
-            _drop(shipper_id, stale)
         return {"label": found[1], **_EMPTY, "status": found[0]}
     _, own, folder_id = found
     base = {"label": own, **_EMPTY}
-    _remember(shipper_id, own, folder_id, rules_dir)
+    # 신규 화주 기본 폴더(12/09): 처음 연결됐거나 다른 폴더로 바뀐 뒤 한 번, 실패했으면 BASE_RETRY_SECONDS 뒤 다시.
+    # 이미 준비됐으면 드라이브를 더 부르지 않는다(목록을 열 때마다 만들지 않음). 목록보다 먼저 해서 새 폴더도 보이게
+    base_folders = (
+        prepare_base_folders(shipper_id, rules_dir)
+        if _base_due(shipper_id, folder_id, rules_dir)
+        else base_status(shipper_id, rules_dir)
+    )
     entries, truncated, excluded = walk(folder_id, h)
     names = masking.screen_names()
     return {
@@ -380,7 +396,217 @@ def auto_folder(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
         "excluded": excluded,
         "truncated": truncated,
         "names_hidden": not names,
+        "base_folders": base_folders,
     }
+
+
+# ── 신규 화주 기본 폴더(12/09, 사용자 승인): 화주 폴더 바로 아래 '현품사진 및 한글표시 사항'·'결과물'·'처리완료' ──
+# A사·B사 드라이브와 같은 구조. 이름은 정확히(접두어 없이): 자료 검색·목록 분류·결과물 시트가 이 이름으로 찾는다.
+# 띄어쓰기만 다른 기존 폴더('처리 완료' — B사 실제 폴더)는 같은 폴더로 보고 새로 만들지 않는다(목록 분류와 같은 기준).
+BASE_FOLDERS = (PRODUCT_FOLDERS[0], EXCLUDED_FOLDERS[0], DONE_FOLDERS[0])
+BASE_KEY = "base_folders"  # store 항목 안 준비 기록 {state, folder_id, at, reason}
+BASE_READY = "ready"
+BASE_FAILED = "failed"
+BASE_NOT_APPLICABLE = "not_applicable"  # 기본 화주(A사·B사): 만들지 않음
+BASE_RETRY_SECONDS = 600  # 실패 뒤 자동 재시도 간격([다시 불러오기] 때만. 버튼으로는 바로)
+
+
+def _is_base_shipper(shipper_id: str, rules_dir: Path) -> bool:
+    return shipper_id in _seed(rules_dir)
+
+
+def _base_record(shipper_id: str) -> dict:
+    return (store.load()["folders"].get(shipper_id) or {}).get(BASE_KEY) or {}
+
+
+def base_status(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
+    """저장된 준비 기록만(드라이브 안 부름) → {state, created, reason}. 지금 연결 폴더 기록이 아니면 state=None."""
+    if _is_base_shipper(shipper_id, rules_dir):
+        return {"state": BASE_NOT_APPLICABLE, "created": [], "reason": ""}
+    rec = _base_record(shipper_id)
+    if not rec or rec.get("folder_id") != folder_id_for(shipper_id, rules_dir):
+        return {"state": None, "created": [], "reason": ""}
+    return {"state": rec.get("state"), "created": [], "reason": rec.get("reason", "")}
+
+
+def _base_due(shipper_id: str, folder_id: str, rules_dir: Path) -> bool:
+    if _is_base_shipper(shipper_id, rules_dir):
+        return False
+    rec = _base_record(shipper_id)
+    if rec.get("folder_id") != folder_id or not rec.get("state"):
+        return True
+    if rec["state"] == BASE_READY:
+        return False
+    try:
+        waited = (datetime.now() - datetime.fromisoformat(str(rec.get("at")))).total_seconds()
+    except ValueError:
+        return True
+    return waited >= BASE_RETRY_SECONDS
+
+
+def _save_base(shipper_id: str, folder_id: str, state: str, reason: str) -> None:
+    """준비 기록 저장(연결 폴더가 그사이 바뀌지 않았을 때만)."""
+    try:
+        with registry.locked():
+            data = store.load()
+            entry = data["folders"].get(shipper_id)
+            if entry and str(entry.get("folder_id")) == folder_id:
+                entry[BASE_KEY] = {
+                    "state": state,
+                    "folder_id": folder_id,
+                    "at": datetime.now().isoformat(timespec="seconds"),
+                    "reason": reason,
+                }
+                store.save(data)
+    except registry.LockTimeout:
+        pass  # 기록을 못 남기면 다음에 다시 확인(만들기는 있는 폴더를 다시 쓰므로 중복 없음)
+
+
+def _create_folder(name: str, parent: str, h: dict[str, str]) -> None:
+    """폴더 1개 만들기(core 드라이브 공용 요청 함수). 401·403·그 밖 오류를 AppError 코드로 나눈다."""
+    try:
+        r = drive.google_request(
+            "POST",
+            drive.API,
+            params={"fields": "id", "supportsAllDrives": "true"},
+            json={"name": name, "mimeType": drive.FOLDER_MIME, "parents": [parent]},
+            headers=h,
+            timeout=30,
+        )
+    except httpx.HTTPError as e:
+        raise AppError(
+            "google_error", f"드라이브 폴더를 만들지 못했습니다({type(e).__name__}).", 502
+        ) from None
+    if r.status_code == 401:
+        raise AppError("google_login_required", "구글 로그인이 필요합니다.", 409)
+    if r.status_code == 403:
+        raise AppError("drive_permission_denied", "드라이브에 폴더를 만들 권한이 없습니다.", 409)
+    if r.status_code >= 400:
+        raise AppError(
+            "google_error", f"드라이브 폴더를 만들지 못했습니다(HTTP {r.status_code}).", 502
+        )
+
+
+def _missing_base(kids: list[dict]) -> list[str]:
+    have = {_squash(str(c.get("name", ""))) for c in kids if _is_folder(c)}
+    return [n for n in BASE_FOLDERS if _squash(n) not in have]
+
+
+def prepare_base_folders(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
+    """신규 화주의 연결 폴더 바로 아래에 없는 기본 폴더만 만든다 → {state, created, reason}.
+    - 기본 화주(A사·B사)는 만들지 않음(not_applicable). 연결이 없으면 failed(folder_not_linked).
+    - 쓰기용 연습 드라이브(DRIVE_WRITE_FOLDER_ID)가 접수 폴더와 같을 때만 만든다(읽기 전용 드라이브 보호, core 11/30 기준).
+    - 있는 폴더(띄어쓰기 무시)는 그대로 쓰고, 만든 뒤 목록을 다시 읽어 세 폴더가 모두 있을 때만 ready.
+      로그인·권한·통신 오류는 failed + 이유 코드(준비됨으로 표시하지 않음). 지우기·옮기기·이름 바꾸기는 하지 않는다."""
+    if _is_base_shipper(shipper_id, rules_dir):
+        return {"state": BASE_NOT_APPLICABLE, "created": [], "reason": ""}
+    folder_id = folder_id_for(shipper_id, rules_dir)
+    if not folder_id:
+        return {"state": BASE_FAILED, "created": [], "reason": "folder_not_linked"}
+    s = get_settings()
+    if not s.drive_write_folder_id or s.drive_inbox_folder_id != s.drive_write_folder_id:
+        _save_base(shipper_id, folder_id, BASE_FAILED, "read_only_drive")
+        return {"state": BASE_FAILED, "created": [], "reason": "read_only_drive"}
+    created: list[str] = []
+    try:
+        h = _headers()
+        for name in _missing_base(_list(folder_id, h)):
+            _create_folder(name, folder_id, h)
+            created.append(name)
+        left = _missing_base(_list(folder_id, h))  # 만든 뒤 실제로 있는지 다시 확인
+    except AppError as e:
+        _save_base(shipper_id, folder_id, BASE_FAILED, e.code)
+        return {"state": BASE_FAILED, "created": created, "reason": e.code}
+    if left:
+        _save_base(shipper_id, folder_id, BASE_FAILED, "not_confirmed")
+        return {"state": BASE_FAILED, "created": created, "reason": "not_confirmed"}
+    _save_base(shipper_id, folder_id, BASE_READY, "")
+    return {"state": BASE_READY, "created": created, "reason": ""}
+
+
+# ── 결과물 저장·처리완료 이동 위치(12/09, 사용자 승인): 연결된 화주 폴더 안의 기본 폴더 ──
+def write_target(
+    shipper_id: str, h: dict[str, str], rules_dir: Path = RULES_DIR
+) -> tuple[str, str]:
+    """서버 안에서만: 쓰기(결과물 저장·처리완료 이동)에 쓸 화주 폴더 → (폴더 ID, 이름).
+    [다시 불러오기]·[검색 확인]과 같은 resolve(저장된 연결 우선, 없으면 A사 → A기업 → A)로 정한다.
+    - 접수 폴더가 쓰기용 연습 드라이브(DRIVE_WRITE_FOLDER_ID)와 같을 때만(읽기 전용 드라이브 보호): 아니면 read_only_drive.
+    - 화주 폴더 없음 shipper_folder_missing · 이름 겹침 shipper_folder_ambiguous(고르지 않음) — 다른 곳에 만들지 않는다.
+    - 로그인·권한·통신 오류는 resolve의 AppError 그대로."""
+    s = get_settings()
+    if not s.drive_write_folder_id or s.drive_inbox_folder_id != s.drive_write_folder_id:
+        raise AppError(
+            "read_only_drive",
+            "접수 폴더가 쓰기용 연습 드라이브가 아니어서 화주 폴더에 쓰지 않습니다.",
+            409,
+        )
+    found = resolve(shipper_id, h, rules_dir)
+    if found[0] == NOT_FOUND:
+        raise AppError(
+            "shipper_folder_missing", f"접수 폴더 아래에 화주 폴더({found[1]})가 없습니다.", 409
+        )
+    if found[0] == AMBIGUOUS:
+        raise AppError(
+            "shipper_folder_ambiguous",
+            f"'{found[1]}' 이름의 화주 폴더가 여러 개라 고르지 않았습니다.",
+            409,
+        )
+    return str(found[2]), str(found[1])  # type: ignore[misc]
+
+
+def base_child(shipper_id: str, name: str, h: dict[str, str], rules_dir: Path = RULES_DIR) -> str:
+    """서버 안에서만: 연결된 화주 폴더 바로 아래 기본 폴더(결과물·처리완료·현품사진 및 한글표시 사항) ID.
+    띄어쓰기만 다른 기존 폴더('처리 완료')를 그대로 쓰고, 없으면 정확한 이름으로 하나 만든다(write_target 조건 안에서만).
+    같은 이름이 여러 개면 base_folder_ambiguous(고르지 않음). A사·B사도 기존 폴더를 찾아 쓰기만 한다(있으면 만들지 않음)."""
+    if name not in BASE_FOLDERS:
+        raise ValueError(name)
+    folder_id, label = write_target(shipper_id, h, rules_dir)
+    hits = [
+        c
+        for c in _list(folder_id, h)
+        if _is_folder(c) and _squash(str(c.get("name", ""))) == _squash(name)
+    ]
+    if len(hits) > 1:
+        raise AppError(
+            "base_folder_ambiguous",
+            f"'{label}' 안에 '{name}' 폴더가 여러 개라 고르지 않았습니다.",
+            409,
+        )
+    if hits:
+        return str(hits[0]["id"])
+    _create_folder(name, folder_id, h)
+    made = [
+        c
+        for c in _list(folder_id, h)
+        if _is_folder(c) and _squash(str(c.get("name", ""))) == _squash(name)
+    ]
+    if len(made) != 1:  # 만든 뒤 다시 읽어 하나만 있는지 확인(동시에 만들어졌으면 고르지 않음)
+        raise AppError(
+            "base_folder_ambiguous", f"'{label}' 안 '{name}' 폴더를 확인하지 못했습니다.", 409
+        )
+    return str(made[0]["id"])
+
+
+def resolve(
+    shipper_id: str, h: dict[str, str], rules_dir: Path = RULES_DIR
+) -> tuple[str, str] | tuple[str, str, str]:
+    """이 화주의 드라이브 화주 폴더 정하기(서버 안에서만 쓰는 공개 함수, 12/09 — [다시 불러오기]·[검색 확인] 공용).
+    → (connected, 이름, 폴더 ID) | (not_found, 'A사·A기업·A') | (ambiguous, 이름).
+    저장된 연결이 유효하면 그대로(A사 폴더가 새로 생겨도 옮겨 가지 않음), 없거나 유효하지 않으면 A사 → A기업 → A로
+    다시 찾는다(여러 개면 고르지 않음). 찾으면 연결을 저장하고, 유효하지 않은 연결은 새 후보가 하나가 아닐 때 지운다.
+    로그인 없음·접수 폴더 미설정 409, 권한 없음 folder_check_denied 409, 드라이브 오류 502(AppError)."""
+    labels = folder_labels(shipper_id, rules_dir)
+    inbox = [c for c in _inbox_folders(h) if c.get("id")]
+    kept, stale = _kept(shipper_id, labels, inbox, h)
+    found = kept or _search(labels, inbox)
+    if found[0] != CONNECTED:
+        if (
+            stale
+        ):  # 저장된 폴더가 유효하지 않음을 확인했고 새 후보도 하나가 아님 → 예전 연결을 지우고 안내
+            _drop(shipper_id, stale)
+        return found
+    _remember(shipper_id, found[1], found[2], rules_dir)  # type: ignore[misc]
+    return found
 
 
 def _kept(
@@ -439,6 +665,24 @@ def _search(labels: list[str], inbox: list[dict]) -> tuple[str, str] | tuple[str
     return (NOT_FOUND, "·".join(labels))  # 화면: "접수 폴더 아래에 'A사·A기업·A' 폴더가 없습니다"
 
 
+def pick_folder(
+    shipper_id: str, inbox_items: list[dict], rules_dir: Path = RULES_DIR
+) -> tuple[str, str] | tuple[str, str, str]:
+    """서버 안에서만 쓰는 공개 함수(12/09, 자료 찾기 a3 model_docs용): 호출하는 쪽이 이미 읽은 접수 폴더 목록에서
+    이 화주 폴더를 고른다. 드라이브를 더 부르지 않고 연결도 저장하지 않는다.
+    → (connected, 이름, ID) | (not_found, 'A사·A기업·A') | (ambiguous, 이름). 화주가 없으면 AppError(404).
+    1) 저장된 연결이 목록에 허용된 이름(A사·A기업·A)으로 있으면 그 폴더(A사 폴더가 따로 있어도)
+    2) 아니면 [다시 불러오기]와 같은 순서로 찾기(A사 → A기업 → A, 여러 개면 고르지 않음).
+    저장된 폴더가 목록에 안 보일 때(목록 상한 등)의 확인·연결 정리는 [다시 불러오기]·[검색 확인](resolve)이 한다."""
+    labels = folder_labels(shipper_id, rules_dir)
+    folders = [c for c in inbox_items if c.get("id") and c.get("mimeType") == drive.FOLDER_MIME]
+    saved = folder_id_for(shipper_id, rules_dir)
+    listed = next((c for c in folders if str(c["id"]) == saved), None) if saved else None
+    if listed is not None and listed.get("name") in labels:
+        return (CONNECTED, str(listed["name"]), str(listed["id"]))
+    return _search(labels, folders)
+
+
 def folder_id_for(shipper_id: str, rules_dir: Path = RULES_DIR) -> str | None:
     """서버 안에서만 쓰는 공개 함수: 연결된 폴더 ID. API 응답으로 내보내지 않는다.
     화주가 없거나(삭제됨) 저장된 이름이 지금 이 화주의 후보(A사·A기업·A)가 아니면 None."""
@@ -457,3 +701,20 @@ def forget_locked(shipper_id: str) -> None:
     data = store.load()
     if data["folders"].pop(shipper_id, None) is not None:
         store.save(data)
+
+
+def place_reference_file(
+    shipper_id: str,
+    kind: str,
+    model: str,
+    record: str,
+    approved,  # datetime.date | None
+    name: str,
+    data: bytes,
+) -> dict:
+    """공개 함수(A2 등록 서류 사본용, 12/10): 서류 1개를 저장된 '자료 폴더 검색 기준' 자리에 사본으로 둔다.
+    {status: saved|already|pending|conflict|error, path, reason, file_id}. 연결 폴더 문제는 AppError(read_only_drive·
+    shipper_folder_missing·shipper_folder_ambiguous). 내용은 reference_upload.place_file."""
+    from app.a4_settings.drive_folders import reference_upload
+
+    return reference_upload.place_file(shipper_id, kind, model, record, approved, name, data)

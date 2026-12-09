@@ -14,6 +14,12 @@
   시작일 미상(버전 기록 전부터 쓰던 규칙 — 임의 날짜를 넣지 않음), 신규 화주(core가 A~Z 한 글자만 받음).
 - 실명 없음: 실제 화주명 목록(mask_names)·화주 이름(display_name)·내부 id(shipper_id)는 규칙 기록에서 뺀다.
   화주는 core가 가명(A사 등)으로 적고, 화주명·연락처를 한 번 더 가리고 민감한 값도 뺀다.
+- 미설정(12/09): 새 화주는 규칙이 '미설정'으로 시작한다. 미설정 키는 값이 None이라 '명시적으로 비움(None)'과 구분되지
+  않으므로 기록 규칙에 미설정 키 목록(UNSET_RECORD_KEY)을 함께 남기고, 비교도 이 목록을 포함한다(미설정 → 값 정함 = 규칙 변경).
+  미설정이 남아 처리 결과가 없는 기간(행 0개)은 결과물 대신 '결과물 없음' 표시(empty_reason=no_rows, 개수 0)를 남긴다.
+  기본값·가짜 결과물로 채우지 않는다. 행이 있는데 결과물을 못 만들면(미설정·조회 오류) 규칙은 기록하고 결과물 칸은 비운 채
+  '결과물 미기록'과 이유(settings_incomplete·snapshot_error)를 남긴다 — 버전 기록을 빠뜨리지 않고, 완료로도 보이지 않는다(12/09).
+- PC 보관 파일 쓰기 실패: 몇 번 더 쓰고, 그래도 못 쓰면 대기 파일에 두었다가 다음 저장 때 먼저 쓴다(held.py). 그동안은 '아직 기록 못 함(대기 중)'.
 - 행·확정 값(final_value)은 읽기만 한다. 설정 저장은 기존 행을 재계산하지 않는다(새 규칙은 새 행부터, router.py·engine 규칙 기간 함수).
 """
 
@@ -44,7 +50,7 @@ SAVED = "saved"  # Supabase에 추가됨
 QUEUED = "queued"  # 연결 문제 → core가 PC에 보관, 다음 저장 때 올림
 HELD = "held"  # core가 아직 못 받는 기록(시작일 미상·신규 화주) → PC에 보관(held.py)
 FAILED = "failed"  # 형식·크기 등으로 기록 못 함
-SNAPSHOT_FAILED = "snapshot_failed"  # 결과물을 받지 못해 기록 못 함
+SNAPSHOT_FAILED = "snapshot_failed"  # 지금 보기에서 결과물을 읽지 못함(기록 때는 규칙만 남기고 result_missing으로 알린다, 12/09)
 UNSUPPORTED_SHIPPER = "unsupported_shipper"  # (보기 전용) Supabase 기록을 읽을 수 없는 신규 화주
 
 SAVED_NOTE = "이 설정은 이미 저장·적용됐습니다."
@@ -56,12 +62,40 @@ MESSAGES = {
     UNCHANGED: "",
     SNAPSHOT_FAILED: "결과물을 읽지 못해 규칙 버전 기록을 남기지 못했습니다. " + SAVED_NOTE,
 }
+# 기록 규칙 안의 미설정 키 목록(미설정이 있을 때만 넣는다 → 기존 화주 기록 모양은 그대로, 12/09)
+UNSET_RECORD_KEY = "unset_keys"
+NO_ROWS = "no_rows"  # 결과물 없음: 이 화주에 처리한 검역이력 행이 없음(미설정이 남아 처리 전)
+# 결과물 미기록: 행은 있는데 미설정 때문에 결과물(검역이력·품목사항)을 만들 수 없음(12/09).
+# 규칙 버전은 그대로 남기고(기록 누락 방지) 결과물 칸은 비운 채 이유·정할 항목·행 수를 함께 적는다(가짜 값 없음).
+SETTINGS_INCOMPLETE = "settings_incomplete"
+SNAPSHOT_ERROR = (
+    "snapshot_error"  # 결과물 조회 오류(DB 읽기 실패 등) — 규칙만 기록하고 결과물은 비움(12/09)
+)
+SNAPSHOT_ERROR_TEXT = (
+    "결과물은 기록하지 못함: 저장할 때 검역이력 결과물을 읽지 못했습니다(조회 오류)"
+)
+HELD_PENDING_MESSAGE = (
+    "규칙 버전을 아직 기록하지 못했습니다: 이 PC 보관 파일에 쓰지 못해 대기 중입니다(대기 {n}건). "
+    "다음 저장 때 먼저 다시 씁니다. {kept} "
+)
+HELD_PENDING_KEPT = "대기 기록은 대기 파일에 남아 프로그램을 다시 켜도 유지됩니다."
+HELD_PENDING_MEMORY = "대기 파일에도 쓰지 못해 프로그램을 끄면 대기 기록이 사라집니다."
+RESULT_MISSING_TEXT = (
+    "결과물은 기록하지 못함: 미설정 항목이 남아 검역이력 {rows}행을 결과물로 만들 수 없었습니다"
+    "(정할 항목: {labels})"
+)
 
 
-def rules_of(settings: ShipperSettings) -> dict:
-    """순수 함수: 규칙 → 기록용 dict(JSON 값, 키 정렬, 기록하지 않는 키 제외)."""
+def rules_of(settings: ShipperSettings, unset: list[str] | set[str] | tuple[str, ...] = ()) -> dict:
+    """순수 함수: 규칙 → 기록용 dict(JSON 값, 키 정렬, 기록하지 않는 키 제외).
+    unset = 미설정 키(새 화주). 있으면 그 키 값은 None으로, 목록은 UNSET_RECORD_KEY로 함께 남긴다(12/09)."""
     data = settings.model_dump(mode="json")
-    return {k: data[k] for k in sorted(data) if k not in EXCLUDED_KEYS}
+    out = {k: data[k] for k in sorted(data) if k not in EXCLUDED_KEYS}
+    keys = sorted(str(k) for k in unset if str(k) not in EXCLUDED_KEYS)
+    if keys:
+        out.update({k: None for k in keys})
+        out[UNSET_RECORD_KEY] = keys
+    return out
 
 
 def changed_list(before: dict, after: dict) -> list[dict]:
@@ -87,19 +121,82 @@ def check_valid_to(valid_to: str | None, previous_rules_since: str | None) -> st
     return None
 
 
+def no_rows_snapshot(only_final: bool) -> dict:
+    """순수 함수: '결과물 없음' 표시(행 0개). 결과 칸(history·item_sheet)은 비우고 개수만 0 — 가짜 행을 만들지 않는다."""
+    counts: dict = {"rows": 0, "declarations": 0}
+    if only_final:
+        counts.update({"unconfirmed": 0, "only_final": True})
+    return {"empty_reason": NO_ROWS, "counts": counts, "history": None, "item_sheet": None}
+
+
+def incomplete_snapshot(
+    only_final: bool, total: int, unconfirmed_rows: int, labels: list[str]
+) -> dict:
+    """순수 함수: '결과물 미기록' 표시(행은 있는데 미설정 때문에 결과물을 못 만듦).
+    결과 칸은 비우고, 기록하지 못한 행 수·정할 항목을 남긴다(가짜 행·기본값을 만들지 않는다)."""
+    counts: dict = {"rows": 0, "declarations": 0, "not_recorded_rows": total}
+    if only_final:
+        counts.update({"unconfirmed": unconfirmed_rows, "only_final": True})
+    return {
+        "empty_reason": SETTINGS_INCOMPLETE,
+        "unset_labels": list(labels),
+        "counts": counts,
+        "history": None,
+        "item_sheet": None,
+    }
+
+
+def _guarded(shipper_id: str, only_final: bool) -> dict:
+    """A3 결과물(LSY snapshot). 미설정 때문에 못 만들면: 행이 없으면 '결과물 없음', 있으면 '결과물 미기록'.
+    그 밖의 오류(조회 실패 등)는 그대로 던진다(부르는 쪽이 snapshot_failed로 알림)."""
+    from app.a3_judge.snapshot.service import snapshot, unconfirmed
+    from app.a4_settings.engine.service import SettingsIncomplete, rule_labels, unset_keys
+
+    try:
+        return snapshot(shipper_id, only_final=only_final)
+    except SettingsIncomplete:
+        n = unconfirmed(shipper_id)  # 행 수 세기는 규칙 없이 된다
+        if n["total"] == 0:  # 행 0개 = 처리 결과 없음(조회 오류 아님)
+            return no_rows_snapshot(only_final)
+        labels = rule_labels(unset_keys(shipper_id))
+        return incomplete_snapshot(only_final, n["total"], n["count"], labels)
+
+
+def error_snapshot(only_final: bool, error: Exception) -> dict:
+    """순수 함수: '결과물 조회 실패' 표시. 결과 칸은 비우고 오류 종류(이름)만 남긴다(내용·서류 값은 넣지 않음)."""
+    counts: dict = {"rows": 0, "declarations": 0}
+    if only_final:
+        counts["only_final"] = True
+    return {
+        "empty_reason": SNAPSHOT_ERROR,
+        "error": type(error).__name__,
+        "counts": counts,
+        "history": None,
+        "item_sheet": None,
+    }
+
+
+def result_missing_text(snap: dict) -> str:
+    """'결과물 미기록'이면 화면·기록에 보일 한 줄, 아니면 빈 글자."""
+    if snap.get("empty_reason") == SNAPSHOT_ERROR:
+        return SNAPSHOT_ERROR_TEXT
+    if snap.get("empty_reason") != SETTINGS_INCOMPLETE:
+        return ""
+    rows = (snap.get("counts") or {}).get("not_recorded_rows", 0)
+    return RESULT_MISSING_TEXT.format(
+        rows=rows, labels=", ".join(snap.get("unset_labels") or []) or "-"
+    )
+
+
 def _snapshot(shipper_id: str) -> dict:
     """기록용 결과물(A3 공개 함수, LSY): 확인함·승인 행만, 나머지는 개수만(HS 결정 12/04 (가)).
     함수 안에서 불러 import 순환을 피한다."""
-    from app.a3_judge.snapshot.service import snapshot
-
-    return snapshot(shipper_id, only_final=True)
+    return _guarded(shipper_id, only_final=True)
 
 
 def _current_snapshot(shipper_id: str) -> dict:
     """지금 보기용 결과물(전체 행, 저장 없음)."""
-    from app.a3_judge.snapshot.service import snapshot
-
-    return snapshot(shipper_id)
+    return _guarded(shipper_id, only_final=False)
 
 
 def unconfirmed(shipper_id: str) -> dict:
@@ -132,10 +229,17 @@ def record_change(
     previous_rules_since: str | None,
     user_token: str | None,
     valid_to: str | None = None,
+    before_unset: list[str] | tuple[str, ...] = (),
+    after_unset: list[str] | tuple[str, ...] = (),
 ) -> dict:
     """설정 저장이 끝난 뒤, 재계산 전에 부른다. 예외를 던지지 않는다(설정 저장은 이미 끝남, 5-6).
-    응답: {status, message, version_no?, changed_keys?, held_key?}."""
-    old, new = rules_of(before), rules_of(after)
+    before_unset·after_unset = 저장 직전·직후 미설정 키(새 화주, 12/09). 기록 규칙·비교에 함께 넣는다.
+    응답: {status, message, version_no?, changed_keys?, held_key?, no_result?}."""
+    try:  # 앞서 못 쓴 PC 보관 기록이 있으면 먼저 쓴다(바뀐 설정이 없는 저장이어도)
+        held.flush_pending()
+    except Exception:
+        log.warning("held pending flush failed")
+    old, new = rules_of(before, before_unset), rules_of(after, after_unset)
     changed = changed_list(old, new)
     if not changed:
         return _status(UNCHANGED)
@@ -145,15 +249,22 @@ def record_change(
             shipper_id,
             started_at=previous_rules_since,
             ended_at=(overrides.entry(shipper_id) or {}).get("rules_since"),
-            rules=old,
+            rules=rules_of(before),  # 당시 규칙 조회용(미설정 목록 없이, 미설정 키는 None)
         )
     except Exception:
         log.warning("rule period ledger failed: %s", shipper_id)
     try:
         snap = _snapshot(shipper_id)  # 재계산 전 = 끝난 규칙 기간의 마지막 결과물
-    except Exception:
-        log.warning("rule version snapshot failed: %s", shipper_id)
-        return _status(SNAPSHOT_FAILED, changed_keys=keys)
+    except (
+        Exception
+    ) as e:  # 조회 오류여도 규칙 기록은 빠뜨리지 않는다(결과물은 비우고 '조회 실패' 표시, 12/09)
+        log.warning("rule version snapshot failed: %s (%s)", shipper_id, type(e).__name__)
+        snap = error_snapshot(True, e)
+    no_result = snap.get("empty_reason") == NO_ROWS
+    missing = result_missing_text(
+        snap
+    )  # 행은 있는데 결과물을 못 만듦 → 규칙만 기록하고 그 사실을 알린다
+    result_missing = snap.get("empty_reason") if (no_result or missing) else None
 
     # PC 보관은 core 형식이 없는 새 화주만(12/05). 기본 화주의 시작일 미상은 core가 받는다
     # (마이그레이션 20261204000000_rule_versions_v2: start_unknown, valid_from 비움) → core가 정한 번호가 그대로 이름에 쓰인다.
@@ -177,6 +288,19 @@ def record_change(
                 rules=old,
                 snapshot=snap,
             )
+        except held.PendingWrite as e:
+            log.warning("rule version hold pending: %s", shipper_id)
+            return _status(
+                FAILED,
+                HELD_PENDING_MESSAGE.format(
+                    n=e.count, kept=HELD_PENDING_KEPT if e.durable else HELD_PENDING_MEMORY
+                )
+                + SAVED_NOTE,
+                changed_keys=keys,
+                pending=e.count,
+                pending_kept=e.durable,
+                result_missing=result_missing,
+            )
         except Exception:
             log.warning("rule version hold failed: %s", shipper_id)
             return _status(
@@ -185,11 +309,26 @@ def record_change(
                 changed_keys=keys,
             )
         why = "·".join(HELD_REASON_TEXT[r] for r in reasons)
-        msg = f"{why}이라 Supabase 기록 형식이 아직 없어 이 PC에 보관했습니다(규칙·결과물 보관됨). {SAVED_NOTE}"
+        if missing:
+            kept = f"규칙만 보관됨. {missing}"
+        elif no_result:
+            kept = "규칙 보관됨, 처리한 행이 없어 결과물 없음"
+        else:
+            kept = "규칙·결과물 보관됨"
+        # 사유 뒤 조사를 붙이지 않는다('화주이라'처럼 어색해지지 않게, 12/09)
+        msg = f"{why}: Supabase 기록 형식이 아직 없어 이 PC에 보관했습니다({kept}). {SAVED_NOTE}"
         label = _held_named(shipper_id, _held_item(item))[
             "label"
         ]  # 버전 보기·엑셀 이름과 같다(12/05)
-        return _status(HELD, msg, changed_keys=keys, held_key=item["key"], label=label)
+        return _status(
+            HELD,
+            msg,
+            changed_keys=keys,
+            held_key=item["key"],
+            label=label,
+            no_result=no_result,
+            result_missing=result_missing,
+        )
 
     # core 표는 date: 날짜만(시각은 rules_since에). 시작일 미상이면 None → core가 start_unknown으로 올린다(임의 날짜 없음)
     valid_from = previous_rules_since[:10] if previous_rules_since else None
@@ -212,10 +351,28 @@ def record_change(
                 shipper_id,
                 {"version_no": no, "valid_from": valid_from, "valid_to": valid_to or None},
             )["label"]
-        return _status(SAVED, "", version_no=no, changed_keys=keys, label=label)
+        return _status(
+            SAVED,
+            missing,
+            version_no=no,
+            changed_keys=keys,
+            label=label,
+            result_missing=result_missing,
+        )
+    lead = f"{missing}. " if missing else ""  # 보관함·실패 안내에도 결과물 미기록을 함께(12/09)
     if res.get("queued"):
-        return _status(QUEUED, f"{reason} {SAVED_NOTE}".strip(), changed_keys=keys)
-    return _status(FAILED, f"{reason} {SAVED_NOTE}".strip(), changed_keys=keys)
+        return _status(
+            QUEUED,
+            f"{lead}{reason} {SAVED_NOTE}".strip(),
+            changed_keys=keys,
+            result_missing=result_missing,
+        )
+    return _status(
+        FAILED,
+        f"{lead}{reason} {SAVED_NOTE}".strip(),
+        changed_keys=keys,
+        result_missing=result_missing,
+    )
 
 
 # ── 버전 보기(읽기 전용, ⑤ 버전 선택 화면 12/03) ──
@@ -392,7 +549,10 @@ def current_view(shipper_id: str, rules: ShipperSettings, rules_since: str | Non
     """현재 보기: 지금 적용 중인 규칙 + 지금 결과물(A3 snapshot, 저장 없음). 결과물을 못 읽으면 snapshot=None."""
     try:
         snap: dict | None = _current_snapshot(shipper_id)
-        status, message = OK, ""
+        status, message = (
+            OK,
+            result_missing_text(snap),
+        )  # 미설정으로 결과물을 못 만들면 그 이유를 함께
     except Exception:
         log.warning("current snapshot failed: %s", shipper_id)
         snap, status, message = (

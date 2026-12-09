@@ -57,6 +57,8 @@ TAG_RECORD = "실적"
 TAG_MAKER = "제조사"
 TAG_SPEC = "재질 구분"
 TAG_MATERIAL_RULE = "재질 규칙"
+TAG_SPEC_TEXT_NUMBER = "성적서 깊이"  # 예전 비고 태그(지금은 실적 근거 '참고'로만, 12/09 LSY)
+TAG_MATERIAL_TYPO = "재질 오타"  # 예전 비고 태그(지금은 재질 근거 '참고'로만, 12/09 LSY)
 TAG_RECORD_RULE = "실적 규칙"
 TAG_PHOTO = "현품 사진"
 TAG_COLOR_PHOTO = "색상 사진"
@@ -526,9 +528,9 @@ def _law_or_rule_table(ctx: JudgeContext) -> dict | None:
     return law_spec_table() or None
 
 
-def _report_spec_candidates(row: HistoryRow, ctx: JudgeContext) -> list[str]:
-    """성적서 검체의 재질 구분 후보 '부위 → 구분'(하나로 못 좁힐 때 담당자가 고르게, 12/05)."""
-    out: list[str] = []
+def report_spec_pairs(row: HistoryRow, ctx: JudgeContext) -> list[tuple[str, str]]:
+    """성적서 검체의 (부위, 재질 구분) 목록 — 세트 행 나누기(spec_split)도 쓴다(12/09)."""
+    out: list[tuple[str, str]] = []
     for no in _row_record_nos(row, ctx):
         rec = next((r for r in ctx.records if r.record_no == no), None)
         for sp in rec.sample_parts if rec else []:
@@ -536,9 +538,18 @@ def _report_spec_candidates(row: HistoryRow, ctx: JudgeContext) -> list[str]:
             for c in spec_conditions(f"{sp.part} {sp.material}") or unit_conditions(
                 sp.part, [sp.material or "", *rec.materials], _law_or_rule_table(ctx)
             ):
-                item = f"{part or '검체'} {c}"
-                if item not in out:
-                    out.append(item)
+                if (part, c) not in out:
+                    out.append((part, c))
+    return out
+
+
+def _report_spec_candidates(row: HistoryRow, ctx: JudgeContext) -> list[str]:
+    """성적서 검체의 재질 구분 후보 '부위 → 구분'(하나로 못 좁힐 때 담당자가 고르게, 12/05)."""
+    out: list[str] = []
+    for part, c in report_spec_pairs(row, ctx):
+        item = f"{part or '검체'} {c}"
+        if item not in out:
+            out.append(item)
     return out
 
 
@@ -620,12 +631,10 @@ def unit_conditions(sample_text: str, materials: list[str], table: dict | None) 
     return [cond] if cond else []
 
 
-def _spec_from_reports(
+def _spec_items(
     row: HistoryRow, ctx: JudgeContext, table: dict | None = None
-) -> tuple[str, str] | None:
-    """이 행 실적(행 칸·이력·탭 2 실적 모델 목록)의 성적서 검체에서 재질 구분 찾기(12/04).
-    검체가 여러 구분이면 ① 검체 부위(볼·접시 / BOWL·PLATE)가 제품명에 든 것 ② 그래도 여럿이면 검체 색이
-    행 색상·제품명에 든 것(12/05 B사 성적서: 부위·색마다 검체). 하나로 안 좁혀지면 None(후보는 비고에)."""
+) -> tuple[str, str, list[tuple[str, str, str, str]]]:
+    """(제품 글자, 띄어쓰기 없앤 대문자, [(구분, 부위, 색, 실적번호)]) — 이 행 실적 성적서 검체."""
     # 모델 칸도 본다(12/08 LSY: B사는 모델 = 영문 품명인 행이 있음)
     text = " ".join([*(row.text(c) for c in (C_NAME_KO, C_NAME_EN, COLOR_COLUMN)), row.model or ""])
     up = re.sub(r"\s", "", text.upper())
@@ -647,6 +656,38 @@ def _spec_from_reports(
             )
             for c in conds:
                 items.append((c, part, sp.color or "", no))
+    return text, up, items
+
+
+def _named_items(
+    items: list[tuple[str, str, str, str]], text: str
+) -> list[tuple[str, str, str, str]]:
+    """제품명 속 이름(MERINGUE 등)·부위 낱말에 맞는 검체만."""
+    return [
+        x
+        for x in items
+        if _part_name_hits(x[1].split(" · ")[0], text)
+        or _part_word_hits(x[1].split(" · ")[0], text)
+    ]
+
+
+def set_spec_parts(row: HistoryRow, ctx: JudgeContext) -> list[tuple[str, str]]:
+    """세트 행(재질 구분이 여러 개로 나온 행)의 (부위, 구분) — 세트 행 나누기(spec_split, 12/09)용."""
+    text, _up, items = _spec_items(row, ctx, _law_or_rule_table(ctx))
+    out: list[tuple[str, str]] = []
+    for c, part, _color, _no in _named_items(items, text):
+        if (part, c) not in out:
+            out.append((part.split(" · ")[0], c))
+    return out
+
+
+def _spec_from_reports(
+    row: HistoryRow, ctx: JudgeContext, table: dict | None = None
+) -> tuple[str, str] | None:
+    """이 행 실적(행 칸·이력·탭 2 실적 모델 목록)의 성적서 검체에서 재질 구분 찾기(12/04).
+    검체가 여러 구분이면 ① 검체 부위(볼·접시 / BOWL·PLATE)가 제품명에 든 것 ② 그래도 여럿이면 검체 색이
+    행 색상·제품명에 든 것(12/05 B사 성적서: 부위·색마다 검체). 하나로 안 좁혀지면 None(후보는 비고에)."""
+    text, up, items = _spec_items(row, ctx, table)
     if not items:
         return None
 
@@ -673,12 +714,7 @@ def _spec_from_reports(
         else:
             # 제품명 속 이름(MERINGUE/CAMOMILLE …)에 맞는 검체가 여러 구분이면 그 구분을 모두 넣는다(12/08 LSY).
             # 세트 제품이면 구분이 여럿일 수 있다 — 노란 확인 칸, 어느 검체에서 왔는지 근거에
-            named = [
-                x
-                for x in items
-                if _part_name_hits(x[1].split(" · ")[0], text)
-                or _part_word_hits(x[1].split(" · ")[0], text)
-            ]
+            named = _named_items(items, text)
             if not named:
                 return None
             conds = list(dict.fromkeys(x[0] for x in named))
@@ -1506,7 +1542,7 @@ def _factory_cases(row: HistoryRow, ctx: JudgeContext, maker: dict) -> list[str]
     out = []
     for c in cands:
         choice = choose_record(
-            ctx.records,
+            _records_with_spec(ctx.records, row.text(C_SPEC), ctx),
             material_list(row.text(C_MATERIAL)),
             c["code"],
             c.get("address", ""),
@@ -1523,6 +1559,47 @@ def _factory_cases(row: HistoryRow, ctx: JudgeContext, maker: dict) -> list[str]
         else:
             out.append(f"공장이 {c['code']}면 유효 실적 없음 → 정밀검사 대상")
     return out
+
+
+def _records_with_spec(records: list, row_spec: str, ctx: JudgeContext | None = None) -> list:
+    """실적 재질 구분 칸이 비었으면 채운 사본으로 비교한다(저장하지 않음, 12/09 LSY).
+    계산은 탭 2 실적 표와 같은 spec_class/record_spec(성적서 우선: 설정 고정 → 성적서 깊이 글자 → 성적서 숫자
+    → 시험 단위 → 실적DB 규격 구분). 검체마다 구분이 다르면 이 행 구분과 같은 것이 있을 때 그것, 없으면
+    ' / '로 이어 붙인다(다름으로 비교됨)."""
+    if not row_spec:
+        return records
+    from app.a3_judge.spec_class.parse import same_spec
+    from app.a3_judge.spec_class.record_spec import sample_spec_info
+
+    settings = ctx.settings if ctx else None
+    law = _law_or_rule_table(ctx) if ctx else None  # 성적서 숫자 → 공전 표(record_spec 3단계)
+    out = []
+    for r in records:
+        if r.spec_class or not r.sample_parts:
+            out.append(r)
+            continue
+        infos = [sample_spec_info(r, sp, settings, "", law) for sp in r.sample_parts]
+        specs = list(dict.fromkeys(i.value for i in infos if i.value))
+        hit = next((x for x in specs if same_spec(x, row_spec)), "")
+        if not hit:
+            # 성적서 깊이 글자와 숫자가 다르고 숫자 쪽이 이 행과 같으면 인정(비고에만 적음, 12/09 LSY)
+            hit = next(
+                (i.numbers for i in infos if i.numbers and same_spec(i.numbers, row_spec)), ""
+            )
+        out.append(r.model_copy(update={"spec_class": hit or " / ".join(specs)}) if specs else r)
+    return out
+
+
+def _spec_text_number_note(rec, ctx: JudgeContext) -> str:
+    """고른 실적 성적서의 깊이 글자와 숫자가 다르면 비고 한 줄(확인 필요 아님, 12/09 LSY)."""
+    from app.a3_judge.spec_class.record_spec import sample_spec_info
+
+    law = _law_or_rule_table(ctx)
+    for sp in rec.sample_parts:
+        i = sample_spec_info(rec, sp, ctx.settings, "", law)
+        if i.source == "깊이 글자" and i.numbers and "성적서 숫자로는" in i.note:
+            return f"실적 {rec.record_no} 성적서 깊이 글자 {i.value} · 숫자로는 {i.numbers}"
+    return ""
 
 
 FOLDER_RECORD_NOTE = "드라이브 모델 폴더의 '정밀 실적' 폴더로 연결 — 공장·재질 확인 필요"
@@ -1566,7 +1643,7 @@ def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address
         row.set_note(TAG_RECORD, expiry_warning(rec, ctx.today, ctx.warn_days) or None)
         return detail
     choice = choose_record(
-        ctx.records,
+        _records_with_spec(ctx.records, row.text(C_SPEC), ctx),
         mats,
         code,
         address,
@@ -1587,11 +1664,17 @@ def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address
             choice = split
     if choice.value:
         rec = next(r for r in ctx.records if r.record_no == choice.record_no)
+        row.set_note(
+            TAG_SPEC_TEXT_NUMBER, None
+        )  # 비고 대신 근거 '참고'로(12/09 LSY) — 예전 비고 지움
         e = Evidence(source="RULE", ref=choice.record_no, note=f"정밀검사 면제: {choice.note}")
+        evs = [e]
+        if ref := _spec_text_number_note(rec, ctx):
+            evs.append(Evidence(source="TEST_REPORT", ref=choice.record_no, note=f"참고: {ref}"))
         row.set_ai(
             C_RECORD,
             choice.value,
-            [e],
+            evs,
             flag="need_check" if choice.need_check else "ok",
             memo=choice.note if choice.need_check else "",
         )
@@ -1805,7 +1888,13 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
             e.note += " — 부분품은 본품과 같은 재질(spare_same_as_model)"
     if not row.model and past and m.flag == "ok":
         m.flag, m.memo = "need_check", "모델 코드 없음: 영문명으로 찾은 이력 — 확인 필요"
+    typo = ", ".join(f"{a} → {b}" for a, b in m.typo_fixes.items())
+    if typo:  # 비고 대신 근거 '참고'로(12/09 LSY)
+        m.evidence.append(
+            Evidence(source="RULE", ref="material_typo", note=f"참고: 자료 재질 오타 맞춤: {typo}")
+        )
     row.set_ai(C_MATERIAL, m.value, m.evidence, flag=m.flag, memo=m.memo)
+    row.set_note(TAG_MATERIAL_TYPO, None)  # 예전 비고 지움
 
     _spec_report_first(row, ctx, past)  # 재질 구분만 성적서 → 같은 모델 이력 순서(HS 요청 12/08)
     maker_detail = _maker(row, past, ctx, product)

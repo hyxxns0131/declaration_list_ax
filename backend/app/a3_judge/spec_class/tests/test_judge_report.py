@@ -118,7 +118,7 @@ def test_3_2_over_limit_or_empty():
     over = judge_sample(_glass({"납": 8.0, "카드뮴": 0.7}, {"납": "9", "카드뮴": "0"}), TABLE)
     assert over.outcome == SUSPECT and "기준 초과" in over.memo and over.value  # 깊이는 그대로
     empty = judge_sample(_glass({"납": 8.0, "카드뮴": 0.7}), TABLE)
-    assert empty.outcome == SUSPECT and "측정값 없음" in empty.memo
+    assert empty.outcome != SUSPECT and "측정값 기록 없음" in empty.memo  # 기록 없음 ≠ 부적합(12/09)
 
 
 def test_3_3_history_differs_memo_only():

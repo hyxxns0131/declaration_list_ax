@@ -19,7 +19,7 @@ from app.core.masking import all_names, mask_text
 
 # 우리 칸 ← 라벨 항목 이름 후보(띄어쓰기 없앤 글자로 비교)
 KEEP: dict[str, tuple[str, ...]] = {
-    "product_name": ("제품명", "품명"),
+    "product_name": ("제품명", "품명", "통명"),  # 통명: '품명' OCR 오타(12/09 B사 라벨)
     "kind": ("종류",),
     "model": ("모델명", "모델"),
     "material": ("재질", "소재", "재료"),

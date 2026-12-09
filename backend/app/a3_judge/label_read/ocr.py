@@ -61,33 +61,43 @@ def quality(lines: list[str]) -> tuple[int, float]:
     return good - 3 * bad, (good / (good + bad) if good + bad else 0.0)
 
 
-def read_lines(image: bytes, rotate: bool = True) -> list[str] | None:
+LAST_ANGLE = {"value": 0}  # 마지막 read_lines가 고른 각도 → 같은 사진 조각도 그 각도로(12/09)
+
+
+def read_lines(image: bytes, rotate: bool = True, angle0: int = 0) -> list[str] | None:
     """사진 1장 → 글자 줄. OCR이 안 되면 None.
-    0°에서 읽을 만하면 끝. 아니면 90°·180°·270°도 읽어 글자 품질이 가장 좋은 쪽을 쓴다(12/09: 180° 추가)."""
-    best: tuple[int, list[str]] | None = None
-    for angle in (0, 90, 270, 180) if rotate else (0,):
+    0°에서 읽을 만하면 끝. 아니면 90°·180°·270°도 읽어 글자 품질이 가장 좋은 쪽을 쓴다(12/09: 180° 추가).
+    rotate=False면 angle0 하나만(조각은 통째 사진에서 고른 각도로 읽는다)."""
+    best: tuple[int, list[str], int] | None = None
+    for angle in (0, 90, 270, 180) if rotate else (angle0,):
         try:
             got = ocr_engine(prepare(image, angle))
         except Exception:
             got = None
         if got is None:
-            if angle == 0:
+            if angle == (0 if rotate else angle0):
                 return None  # OCR 자체가 안 되는 PC
             continue
         lines = [str(ln.get("text", "")).strip() for ln in got if str(ln.get("text", "")).strip()]
         score, ratio = quality(lines)
         if best is None or score > best[0]:
-            best = (score, lines)
+            best = (score, lines, angle)
         if len(lines) >= FEW_LINES and ratio >= GOOD_RATIO:
             break
-    return best[1] if best else None
+    if not best:
+        return None
+    LAST_ANGLE["value"] = best[2]
+    return best[1]
 
 
 TILE_GRID = 2  # 라벨이 큰 사진의 일부일 때(상자 사진 오른쪽 위 등) 나눠 읽는 칸 수(가로·세로)
 TILE_OVERLAP = 0.25  # 칸끼리 겹치는 비율 — 라벨이 칸 경계에 걸려도 한 칸에 통째로 들어오게
 
 
-def tiles(image: bytes) -> list[bytes]:
+FINE_GRID = 3  # 2×2로도 재질 줄을 못 읽으면 3×3(더 작게 잘라 크게 읽음, 12/09 B사 상자 귀퉁이 라벨)
+
+
+def tiles(image: bytes, grid: int = TILE_GRID) -> list[bytes]:
     """사진을 겹치게 나눈 조각들(2×2 + 가운데). 12/09 B사: 상자 사진 한 귀퉁이의 작은 라벨은
     통째로 읽으면 글자가 작아 깨진다 → 조각마다 키워서 다시 읽는다. 순서: 가운데 → 네 귀퉁이."""
     from PIL import Image
@@ -96,14 +106,15 @@ def tiles(image: bytes) -> list[bytes]:
         im = im.convert("RGB")
         w, h = im.size
         tw, th = (
-            round(w / TILE_GRID * (1 + TILE_OVERLAP)),
-            round(h / TILE_GRID * (1 + TILE_OVERLAP)),
+            round(w / grid * (1 + TILE_OVERLAP)),
+            round(h / grid * (1 + TILE_OVERLAP)),
         )
-        boxes = [((w - tw) // 2, (h - th) // 2)]
-        for gy in range(TILE_GRID):
-            for gx in range(TILE_GRID):
-                x = 0 if gx == 0 else w - tw
-                y = 0 if gy == 0 else h - th
+        boxes = [((w - tw) // 2, (h - th) // 2)] if grid % 2 == 0 else []
+        for gy in range(grid):
+            for gx in range(grid):
+                # 칸을 고르게 펼친다(첫 칸은 왼쪽·위 끝, 마지막 칸은 오른쪽·아래 끝)
+                x = round((w - tw) * gx / (grid - 1))
+                y = round((h - th) * gy / (grid - 1))
                 boxes.append((x, y))
         out = []
         for x, y in boxes:

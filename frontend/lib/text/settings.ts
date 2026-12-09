@@ -50,19 +50,9 @@ export const SETTINGS = {
   },
   // 저장만 되고 실제 동작에는 아직 연결되지 않은 칸(연결 전에는 '적용됨'으로 보이지 않게)
   notLinkedLabel: "연결 전:",
+  // 12/09: 모선·제조사 묶음(LSY grouping 연결)·재질 구분 3개·표의 구분 칸이 모두 실제 처리에 연결돼 비었다.
+  // 새로 '저장만 되고 처리에 쓰이지 않는' 항목이 생기면 여기에 다시 적는다(화면이 '적용됨'으로 보이지 않게).
   notLinked: {
-    group_by_vessel:
-      "해제 반영은 연결 전입니다(판단 담당이 신고 묶음 코드에서 이 값을 읽도록 연결해야 함). 지금 묶음은 해제해도 같은 모선끼리만 묶습니다.",
-    group_by_maker:
-      "해제 반영은 연결 전입니다(판단 담당이 신고 묶음 코드에서 이 값을 읽도록 연결해야 함). 지금 묶음은 해제해도 같은 제조업소끼리만 묶습니다.",
-    record_spec_overrides:
-      "판단 반영은 연결 전입니다(판단 담당이 재질 구분을 정할 때 이 표를 먼저 읽도록 연결해야 함). 지금은 표에 적어도 재질 구분 판단 결과가 바뀌지 않습니다.",
-    spec_from_test_limits:
-      "끄기 반영은 연결 전입니다(판단 담당이 이 값을 읽도록 연결해야 함). 지금 판단은 끄더라도 다른 근거가 없으면 성적서 기준 수치로 짐작하고 '확인 필요'로 둡니다.",
-    record_spec_match:
-      "실적 고르기 반영은 연결 전입니다(판단 담당이 실적 고르기에서 이 값을 읽도록 연결해야 함). 지금은 무엇을 골라도 '같은 실적을 쓰는 행은 재질 구분도 같게' 값으로 고릅니다(기존 규칙 따름과 같음).",
-    history_diff_column:
-      "표 반영은 연결 전입니다. 저장만 되고 아직 검역이력·판단 수정 표에는 쓰이지 않습니다. 지금 표는 이 값과 관계없이 기존 방식(자료 폴더 검색 기준이 모델번호면 한글 제품명(모델넘버), 실적번호면 영문 제품명)으로 보입니다(연결 작업 후 적용).",
   } as Record<string, string>,
   effects: {
     folder_search_basis:
@@ -83,11 +73,14 @@ export const SETTINGS = {
     color_check:
       "시험성적서 검체 색과 현품 색이 다르면 그 실적을 쓰지 않습니다.",
     material_source_order: "재질 근거를 찾는 순서가 바뀝니다.",
-    record_spec_overrides: "적어 둔 실적(·모델·재질)의 재질 구분은 이 표의 값을 먼저 씁니다(연결 후).",
+    record_spec_overrides:
+      "적어 둔 실적(·모델·재질)의 재질 구분은 이 표의 값을 먼저 씁니다. 공전 기준으로 정해지는 행은 법령 값을 쓰고 이 값은 메모로만 남깁니다(담당자가 고친 값은 그대로).",
     spec_from_test_limits:
-      "끄면 다른 근거가 없을 때 성적서 기준 수치로 짐작하지 않고 재질 구분을 '입력 필요'로 둡니다(연결 후).",
+      "켜면 다른 근거가 없을 때 성적서 기준 수치(단위)로 재질 구분을 짐작해 '확인 필요'로 두고, 끄면 짐작하지 않습니다.",
     record_spec_match:
-      "재질 구분이 같은 실적만: 구분이 다른 실적은 고르지 않습니다. 보지 않음: 구분이 달라도 고를 수 있습니다(연결 후).",
+      "재질 구분이 같은 실적만: 구분이 다른 실적은 고르지 않습니다. 보지 않음: 구분이 달라도 고를 수 있습니다. 기존 규칙 따름: '같은 실적이면 재질 구분도 같게' 값을 따릅니다.",
+    history_diff_column:
+      "판단 화면 수정 표의 '같은 신고건 안 차이' 칸에 고른 칸을 보입니다. 기본값이면 자료 폴더 검색 기준(모델번호 → 한글 제품명, 실적번호 → 영문 제품명)을 따르고, 그 기준도 없으면 자동으로 고릅니다.",
     group_by_vessel: "모선이 다른 행은 다른 신고건으로 나뉩니다. 끄면 모선이 달라도 함께 묶일 수 있습니다.",
     group_by_maker: "해외제조업소가 다른 행은 다른 신고건으로 나뉩니다. 끄면 제조업소가 달라도 함께 묶일 수 있습니다.",
     group_by_material: "재질이 다른 행은 다른 신고건으로 나뉩니다.",
@@ -133,6 +126,8 @@ export const SETTINGS = {
     held: (reason: string, label?: string | null) =>
       label ? `PC 보관('${label}'): ${reason}` : `PC 보관: ${reason}`,
     other: (reason: string) => `규칙 버전 기록: ${reason}`,
+    // 12/09: 규칙은 기록했지만 미설정 때문에 검역이력 결과물은 못 남김(자세한 이유·정할 항목은 서버 안내에)
+    resultMissing: "확인 필요: 이번 규칙 버전에는 결과물(검역이력·품목사항)이 기록되지 않았습니다.",
   },
   leaveConfirm: "저장하지 않은 변경이 있습니다. 화면을 떠날까요?",
   fixed: "고정",
@@ -151,6 +146,31 @@ export const SETTINGS = {
     title: "화주관리 — 화주 선택·추가·삭제와 규칙 설정",
   },
   // 왼쪽 사이드바 화주 세로 목록(12/03): 이름 = 작업 화주 바꾸기, ⚙ = 그 화주 설정 팝업(작업 화주는 그대로)
+  // 기업 설정 '자료 폴더 정리'(12/10 HS 1순위): PC에서 고른 참고자료 사본을 저장된 검색 기준 자리에 둔다
+  referenceUpload: {
+    open: "자료 폴더 정리",
+    close: "자료 폴더 정리 닫기",
+    legend: "자료 폴더 정리 — 참고자료 사본 배치",
+    scope:
+      "PC에서 고른 파일만 사본으로 둡니다(원본·선적서류는 그대로). 드라이브에 직접 올려 둔 파일은 찾거나 옮기지 않습니다.",
+    byModel:
+      "모델번호 기준: 한 모델의 '{실적번호} 수입신고서.json'·'{모델명}.xlsx'·'{실적번호} 시험성적서.json'을 고르세요. 시험성적서는 '정밀실적 {실적번호} (승인일)' 폴더에 둡니다.",
+    byRecord:
+      "실적번호 기준: 한 실적의 수입신고서·시험성적서 JSON과 제품 PDF·PNG·JPG·XLSX를 고르세요(모두 있을 필요 없음).",
+    unclear:
+      "모델명·실적번호·승인일은 원본 서류에서 확인한 값을 직접 넣으세요. 여러 모델·실적이 섞였으면 나눠서 올리세요.",
+    files: "파일",
+    model: "모델명",
+    record: "실적번호",
+    approved: "실적 승인일(원본 서류에서 확인)",
+    preview: "배치 경로 확인",
+    target: "대상",
+    paths: "배치 예정 경로",
+    save: "사본 저장",
+    busy: "Drive 확인 중…",
+    done: (saved: number, already: number) => `배치 ${saved}개 · 이미 배치됨 ${already}개`,
+    failed: "참고자료를 배치하지 못했습니다.",
+  },
   sidebar: {
     title: "화주",
     current: "작업 중",
@@ -162,6 +182,21 @@ export const SETTINGS = {
     settingsAria: (name: string) => `${name} 화주설정 열기`,
     settingsTitle: (name: string) => `${name} — 화주설정`,
     add: "＋ 화주 추가",
+    // 화주명 옆 [📁] = 그 화주에 연결된 드라이브 폴더를 새 탭으로(12/09). 주소(폴더 ID)는 화면에 보이지 않는다
+    drive: "📁",
+    driveAria: (name: string) => `${name} 드라이브 폴더 새 탭으로 열기`,
+    driveOpening: "폴더 주소 확인 중…",
+    driveErrors: {
+      folder_not_linked: "드라이브 폴더가 아직 연결되지 않았습니다. ⚙ 화주설정을 열면 폴더를 찾아 연결합니다.",
+      folder_unavailable:
+        "연결된 폴더를 열 수 없습니다(지워졌거나 이름이 바뀌었거나 권한이 없음). ⚙ 화주설정에서 [다시 불러오기]를 눌러 주세요.",
+      google_login_required: "구글 로그인이 필요합니다. 연결 상태에서 구글 로그인을 확인하세요.",
+      folder_not_configured: "드라이브 접수 폴더가 설정되지 않아 열 수 없습니다.",
+      google_error: "드라이브에서 폴더를 확인하지 못했습니다. 잠시 후 다시 눌러 주세요.",
+      network: "서버에 연결하지 못해 폴더를 열 수 없습니다.",
+    } as Record<string, string>,
+    driveErrorDefault: "폴더 열기 주소를 받지 못했습니다. ⚙ 화주설정에서 [다시 불러오기]를 눌러 주세요.",
+    drivePopupBlocked: "브라우저가 새 탭을 막았습니다. 팝업 허용 후 다시 눌러 주세요.",
   },
   // 화주를 고르면 자기 가명 폴더(예: A기업)를 자동으로 찾아 연결·표시(12/02). 고르기·연결 버튼 없음, 폴더 ID는 서버에만
   // 화주 메모·특이사항(서술형 참고 메모, 12/07). 설정 키 shipper_notes 하나만 쓴다
@@ -202,21 +237,69 @@ export const SETTINGS = {
     unchecked: "체크 안 함(비교함)",
   },
   // 자료 폴더 검색 기준 [검색 확인](12/07): 성공 문구는 실제 검색 응답(ok)일 때만
+  // 12/09: 실패하면 "검색 확인 실패: <이유>" — 이유는 응답 status로만 고른다(서버 메시지·폴더 ID는 보이지 않음)
   folderCheck: {
     button: "검색 확인",
     running: "검색 중…",
     done: "자료 폴더 검색이 완료되었습니다.",
     saveFirst: "저장하지 않은 변경이 있습니다. 저장한 뒤 확인하세요.",
     fail: "검색 확인 실패",
+    reasons: {
+      basis_not_set: () => "자료 폴더 검색 기준이 아직 정해지지 않았습니다. 기준을 고르고 저장한 뒤 확인하세요.",
+      folder_not_configured: () => "드라이브 접수 폴더가 설정되지 않았습니다.",
+      login_required: () => "구글 로그인이 필요합니다. 연결 설정에서 구글 로그인을 확인하세요.",
+      permission_denied: () => "드라이브 폴더를 읽을 권한이 없습니다. 이 계정에 폴더 보기 권한이 있는지 확인하세요.",
+      drive_error: () => "드라이브와 통신하지 못했습니다. 잠시 후 다시 확인하세요.",
+      busy: () => "다른 작업이 진행 중입니다. 잠시 후 다시 확인하세요.",
+      shipper_folder_missing: (d: { candidates: string | null }) =>
+        `접수 폴더 아래에 화주 폴더(${[...new Set((d.candidates ?? "").split("·"))].filter(Boolean).join("·")})가 없습니다.`,
+      shipper_folder_ambiguous: (d: { label: string | null }) =>
+        `'${d.label ?? ""}' 이름의 화주 폴더가 여러 개라 고르지 않았습니다. 하나만 남겨 주세요.`,
+      docs_folder_missing: (d: { label: string | null }) =>
+        `'${d.label ?? ""}' 폴더 안에 '현품사진 및 한글표시 사항' 폴더가 없습니다.`,
+      no_sample_folder: (d: { basis: "model" | "record" | null }) =>
+        `자료 폴더 안에 ${d.basis === "record" ? "실적번호" : "모델번호"} 이름의 폴더가 없습니다.`,
+      search_folder_differs: (d: { label: string | null }) =>
+        `자료 검색이 연결된 '${d.label ?? ""}' 폴더가 아닌 다른 폴더를 찾았거나 찾지 못했습니다.`,
+      not_found: (d: { basis: "model" | "record" | null }) =>
+        `연결된 폴더의 ${d.basis === "record" ? "실적번호" : "모델번호"} 폴더를 자료 검색이 찾지 못했습니다.`,
+      mismatch: () => "저장된 기준과 다른 기준으로 자료를 찾았습니다.",
+    } as Record<
+      string,
+      (d: { label: string | null; candidates: string | null; basis: "model" | "record" | null }) => string
+    >,
+    network: "서버에 연결하지 못했습니다.",
   },
   drive: {
     loading: "접수 폴더를 찾는 중…",
     connected: (label: string) => `${label} 폴더에 연결되어 있습니다.`,
     // 찾은 이름 목록(예: 'C사·C기업·C')은 화면 표기 규칙으로 'C기업'이 'C사'로 바뀌어 오므로 겹친 이름은 한 번만(12/09)
-    notFound: (label: string) =>
-      `접수 폴더 아래에 '${[...new Set(label.split("·"))].join("·")}' 폴더가 없습니다. 드라이브에 폴더를 만든 뒤 다시 불러오세요.`,
+    // 만들 이름은 첫 이름('C사') 하나로 안내: 자료 폴더 검색([검색 확인]·판단)은 'C사' 형식만 찾는다(12/08 팀 결정)
+    notFound: (label: string) => {
+      const names = [...new Set(label.split("·"))];
+      return `접수 폴더 아래에 '${names.join("·")}' 폴더가 없습니다. 드라이브 접수 폴더 바로 아래에 '${names[0]}' 이름으로 폴더를 만든 뒤 [다시 불러오기]를 눌러 주세요(자료 폴더 검색도 '${names[0]}' 폴더에서 찾습니다).`;
+    },
     ambiguous: (label: string) =>
       `'${label}' 이름의 폴더가 여러 개라 자동으로 연결하지 않았습니다. 하나만 남겨 주세요.`,
+    // 신규 화주 기본 폴더(12/09): 준비됨은 서버가 세 폴더를 다시 읽어 확인했을 때만
+    baseReady: (created: string[]) =>
+      created.length
+        ? `기본 폴더를 준비했습니다(새로 만듦: ${created.join(", ")}).`
+        : "기본 폴더(현품사진 및 한글표시 사항·결과물·처리완료)가 준비되어 있습니다.",
+    baseFailed: (reason: string) => `기본 폴더를 준비하지 못했습니다: ${reason}`,
+    basePartial: (created: string[]) => (created.length ? ` (이번에 만든 폴더: ${created.join(", ")})` : ""),
+    baseReasons: {
+      google_login_required: "구글 로그인이 필요합니다.",
+      drive_permission_denied: "드라이브에 폴더를 만들 권한이 없습니다.",
+      google_error: "드라이브와 통신하지 못했습니다.",
+      read_only_drive: "쓰기용 연습 드라이브가 아니어서 만들지 않았습니다.",
+      folder_not_linked: "화주 폴더가 아직 연결되지 않았습니다.",
+      not_confirmed: "만든 뒤 다시 확인했지만 폴더가 보이지 않습니다.",
+      busy: "다른 작업이 진행 중입니다.",
+    } as Record<string, string>,
+    baseReasonDefault: "알 수 없는 오류",
+    baseRetry: "기본 폴더 다시 준비",
+    baseRetrying: "준비 중…",
     itemsTitle: "폴더 안 항목",
     empty: "폴더가 비어 있습니다.",
     // 목록 분류(12/08): 화주 폴더 바로 아래 폴더 이름 기준, 하위 항목도 같은 분류
@@ -283,6 +366,7 @@ export const SETTINGS = {
       google_error: "드라이브 폴더 목록을 읽지 못했습니다.",
       // 12/09: 저장된 폴더를 확인할 권한이 없음(403). 연결은 지우거나 바꾸지 않는다
       folder_check_denied: "연결된 드라이브 폴더를 확인할 권한이 없습니다. 기존 연결은 그대로 두었습니다.",
+      drive_permission_denied: "드라이브 폴더를 읽을 권한이 없습니다. 이 계정에 폴더 보기 권한이 있는지 확인하세요.",
       no_alias: "이 화주의 별칭이 없어 폴더를 찾을 수 없습니다.",
       not_found: "화주 설정이 없습니다.",
       busy: "다른 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.",
@@ -521,8 +605,14 @@ export const SETTINGS = {
       start_unknown: "시작일 미상",
       new_shipper: "새로 추가한 화주",
     } as Record<string, string>,
-    heldNote:
-      "Supabase 기록 형식이 아직 이 기록을 받지 못해 이 PC에 보관했습니다(규칙·결과물 보관됨).",
+    // 12/09: 결과물이 실제로 기록됐을 때만 '규칙·결과물 보관됨'(규칙만 남은 기록을 완료처럼 보이지 않게)
+    heldNote: (emptyReason?: string) =>
+      "Supabase 기록 형식이 아직 이 기록을 받지 못해 이 PC에 보관했습니다" +
+      (!emptyReason
+        ? "(규칙·결과물 보관됨)."
+        : emptyReason === "no_rows"
+          ? "(규칙만 보관됨 · 처리한 행이 없어 결과물 없음)."
+          : "(규칙만 보관됨 · 결과물 미기록, 아래 안내 참고)."),
     startUnknown: "시작일 미상",
     periodFull: (from: string | null, to: string | null) =>
       `${from ?? "시작일 미상"} ~ ${to ?? "(마지막 날 미입력)"}`,

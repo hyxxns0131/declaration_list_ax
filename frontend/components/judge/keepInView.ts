@@ -1,7 +1,7 @@
 // 엑셀처럼: 방향키·Tab으로 옮긴 칸이 고정 머리글·고정 칸 밑에 숨지 않게 표를 같이 움직인다(12/08 LSY, 기업 피드백).
 // 검역이력·품목사항·실적 관리 표가 같이 쓴다. 칸 요소만 받는다(표 구조와 무관).
 
-function scrollParent(el: HTMLElement): HTMLElement | null {
+export function scrollParent(el: HTMLElement): HTMLElement | null {
   for (let p = el.parentElement; p; p = p.parentElement) {
     const s = getComputedStyle(p);
     if (/(auto|scroll)/.test(s.overflowY + s.overflowX) && (p.scrollHeight > p.clientHeight || p.scrollWidth > p.clientWidth)) return p;
@@ -10,7 +10,7 @@ function scrollParent(el: HTMLElement): HTMLElement | null {
 }
 
 /** 이 칸 앞(왼쪽)에 있는 고정(sticky) 칸들의 너비 합 */
-function stickyLeft(cell: HTMLElement): number {
+export function stickyLeft(cell: HTMLElement): number {
   let w = 0;
   for (let c = cell.previousElementSibling as HTMLElement | null; c; c = c.previousElementSibling as HTMLElement | null) {
     if (getComputedStyle(c).position === "sticky") w += c.offsetWidth;
@@ -19,7 +19,7 @@ function stickyLeft(cell: HTMLElement): number {
 }
 
 /** 표 머리글이 고정이면 그 높이 */
-function stickyTop(cell: HTMLElement): number {
+export function stickyTop(cell: HTMLElement): number {
   const head = cell.closest("table")?.querySelector("thead");
   const th = head?.querySelector("th");
   return th && getComputedStyle(th).position === "sticky" ? head!.offsetHeight : 0;
