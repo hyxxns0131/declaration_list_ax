@@ -55,6 +55,7 @@ export function DeclarationRowsTable({
   keyColumn,
   onDelete,
   req = null,
+  onChanged,
 }: {
   rows: HistoryRow[];
   activeId: string | null;
@@ -72,6 +73,8 @@ export function DeclarationRowsTable({
   onDelete?: (row: HistoryRow) => void;
   /** 칸 경고 2단계 기준(12/08 LSY, page에서 한 번만 받아 내려줌). 없으면 예전처럼 문제 칸 모두 빨강 */
   req?: RequiredColumns | null;
+  /** 색상 칸 [이 값으로 확인] 뒤 다시 불러오기(12/09) */
+  onChanged?: () => void;
 }) {
   const base = columns?.length ? columns : BASIC;
   // 맨 앞 = 기준 칸(A사 모델명 / B사 실적번호, 12/04). '구분' 열은 정신없어 뺌(12/04, 탭 5·드라이브 시트에만)
@@ -207,7 +210,7 @@ export function DeclarationRowsTable({
                         // 판단 수정은 ⚠️마다 한 줄, 누르면 전체(12/04 LSY: 행 높이가 길어져도 됨)
                         <NoteCell text={value} />
                       ) : column === COLOR_COLUMN ? (
-                        <ColorCell row={row} column={column} value={value} />
+                        <ColorCell row={row} column={column} value={value} req={req} onChanged={onChanged} />
                       ) : !EDITABLE.has(column) || (!value && specNotNeeded(row, column, req)) ? (
                         // 제품명은 줄을 바꿔 전부 보임(12/08 LSY: 영문 제품명이 '…'로 잘려 재질 구분 판단을 못 봄)
                         <span

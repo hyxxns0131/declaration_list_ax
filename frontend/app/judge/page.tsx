@@ -272,6 +272,10 @@ export default function JudgePage() {
                           onEdit={(row, column) => setEvidence({ row, column })}
                           attention={attention}
                           req={req}
+                          onChanged={() => {
+                            void load();
+                            scheduleHistorySync(shipperId);
+                          }}
                           decl={{ factoryCode: d.key.factory_code, material: d.key.material, recordNos: d.record_nos }}
                           columns={cols}
                           keyColumn={keyCol}
