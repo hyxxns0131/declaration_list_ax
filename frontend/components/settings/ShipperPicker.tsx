@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 
 import { NewShipperDialog } from "@/components/settings/NewShipperDialog";
+import { forget as forgetDriveFolder } from "@/components/settings/driveFolderCache";
 import { Button } from "@/components/ui/Button";
 import { SectionTitle } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
@@ -58,6 +59,7 @@ export function ShipperPicker({
     setError(null);
     try {
       await deleteShipper(removing.shipper_id);
+      forgetDriveFolder(removing.shipper_id); // 지운 화주의 드라이브 목록 캐시도 버린다
       const gone = removing;
       setRemoving(null);
       onDeleted(gone);

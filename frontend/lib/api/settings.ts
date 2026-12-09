@@ -90,12 +90,19 @@ export interface DriveItem {
   name: string | null;
   kind: "folder" | "pdf" | "excel" | "sheet" | "image" | "other";
   depth: number; // 화주 폴더 기준 1=바로 아래 … 3=건별 폴더 안 서류. 폴더 바로 다음에 그 안 항목이 온다
+  /** 처리완료 폴더와 그 안 항목(12/09, 조회용·재처리 대상 아님). 예전 응답에는 없을 수 있다 */
+  done?: boolean;
 }
 
 export interface DriveFolderAuto {
   status: "connected" | "not_found" | "ambiguous";
   label: string;
+  /** 접수 건: 선적 건 폴더·서류(화주 폴더 바로 아래의 그 밖 항목과 하위). 처리완료 폴더와 하위는 done=true로 끝에 */
   items: DriveItem[];
+  /** 제품 자료: '현품사진 및 한글표시 사항' 폴더와 하위(12/08). 접수 건과 겹치지 않는다 */
+  product_items: DriveItem[];
+  /** 목록에서 뺀 폴더의 기준 이름(결과물·처리완료). 하위 항목도 모두 빠진다 */
+  excluded: string[];
   truncated: boolean;
   names_hidden: boolean;
 }
@@ -130,6 +137,16 @@ export const checkFolderSearch = (id: string) =>
   });
 
 /** 화주를 고르면 부른다(조회만). 오류 코드: google_login_required·folder_not_configured(409) · google_error(502) · not_found(404) */
+/** [폴더 열기] 이 화주에 연결된 드라이브 폴더 열기 주소(12/09). 주소에는 폴더 ID가 들어 있으므로 새 탭 링크로만 쓰고
+ *  화면 글자·안내로 보이지 않는다. 연결 없음·폴더 없음·로그인 필요는 409(code로 구분) */
+export interface DriveFolderOpenUrl {
+  label: string;
+  url: string;
+}
+
+export const getDriveFolderOpenUrl = (id: string) =>
+  api<DriveFolderOpenUrl>(`/settings/shippers/${encodeURIComponent(id)}/drive-folder/open-url`);
+
 export const getDriveFolder = (id: string) =>
   api<DriveFolderAuto>(
     `/settings/shippers/${encodeURIComponent(id)}/drive-folder`,

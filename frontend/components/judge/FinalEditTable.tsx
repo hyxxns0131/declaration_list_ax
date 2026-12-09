@@ -22,7 +22,9 @@ import { toTsv } from "@/components/judge/useSheetGrid";
 import { Button } from "@/components/ui/Button";
 import { ErrorLine } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
-import { moveToGroup, patchCell, undoGroups } from "@/lib/api/history";
+import { getEditChecks, moveToGroup, patchCell, undoGroups } from "@/lib/api/history";
+import type { EditChecks, EditLevel } from "@/lib/api/history";
+import { getDeclarations } from "@/lib/api/judge";
 import type { HistorySheetOut } from "@/lib/api/judge";
 import { fmtCell, shown } from "@/lib/format";
 import { keepInView } from "@/components/judge/keepInView";
@@ -59,6 +61,24 @@ const stickyCol = (c: number, bg: string) =>
 // 고른 범위 칠(엑셀 선택 색처럼 연한 파랑)
 const SEL_BG = "#e6effc"; // 고른 범위 채움(연하게, 12/09)
 const SEL_EDGE = "#1a73e8"; // 고른 범위 바깥 선
+// 고친 칸 표시(HS 지시 12/09): 한 칸에 테두리 하나, 오류 > 참고 > 문제 없음. LSY 판단 배경색은 그대로 둔다
+// 오류 = 굵은 빨간 실선 + 오른쪽 위 빨간 세모 + ⛔, 참고 = 얇은 빨간 점선, 고쳤고 문제없음 = 초록
+const EDIT_RED = "#b3261e";
+const EDIT_GREEN = "#2e7d32";
+const editOutline = (level: EditLevel): CSSProperties =>
+  level === "error"
+    ? { outline: `2px solid ${EDIT_RED}`, outlineOffset: -2 }
+    : level === "note"
+      ? { outline: `1px dashed ${EDIT_RED}`, outlineOffset: -2 }
+      : { outline: `2px solid ${EDIT_GREEN}`, outlineOffset: -2 };
+const EditCorner = () => (
+  <span
+    aria-hidden
+    style={{ position: "absolute", top: 0, right: 0, width: 0, height: 0, borderTop: `9px solid ${EDIT_RED}`, borderLeft: "9px solid transparent" }}
+  />
+);
+const STOP_MARK = "⛔";
+const BL_COL = "B/L Number";
 const GROUP_KEY = "__group";
 const DIFF_KEY = "__diff";
 const GROUP_W = "var(--gw, 150px)";
@@ -128,6 +148,7 @@ type RowProps = {
   pickable: boolean; // 처음 고른 행과 같은 신고건일 때만(12/03 회의)
   onPick: (line: Line) => void;
   req: RequiredColumns | null; // 칸 경고 2단계 기준(12/08 LSY)
+  edits: Record<string, { level: EditLevel; reason: string }> | undefined; // 고친 칸 검사(12/09)
 };
 
 function diffTdOf(line: Line, lock: boolean) {
@@ -138,7 +159,7 @@ function diffTdOf(line: Line, lock: boolean) {
   );
 }
 
-const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, selTop, selBottom, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, picked, pickable, onPick, req }: RowProps) {
+const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, selTop, selBottom, curC, firstRow, editC, editText, onEditText, onSave, onCancel, onDown, onStart, picked, pickable, onPick, req, edits }: RowProps) {
   const lock = locked(line.row);
   // 확인할 칸 이름 — 가로로 넘기기 전에도 보이게 맨 앞(신고건 칸)에 ⚠ 표시(피드백 11월 '첫 열에 느낌표', 12/03)
   // 12/08 LSY: ⚠는 빨강(꼭 필요한 칸이 비었거나 서류끼리 다름) 칸만
@@ -167,6 +188,9 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, sel
       {line.vals.map((v, c) => {
         const field = c > 0 ? line.row.cells[columns[c - 1]] : undefined;
         const manual = field?.final_value != null;
+        // 고친 칸 검사(12/09): 고친 칸 + 같은 신고건 검사에 걸린 칸(합계·같은 B/L). LSY 배경색은 그대로, 테두리만
+        const ed = c > 0 ? edits?.[columns[c - 1]] : undefined;
+        const edLevel: EditLevel | null = ed?.level ?? (manual ? "ok" : null);
         const level = c > 0 && !manual ? cellLevel(line.row, columns[c - 1], req) : null;
         const check = level !== null;
         // 빨강·노랑 모두 칸 전체 칠함(12/08 LSY: 알약은 글자가 잘려 칸 색으로)
@@ -188,7 +212,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, sel
             }}
             onDoubleClick={() => onStart(r, c)}
             // 검역이력은 엑셀처럼 한 줄(12/04 LSY). 마우스를 올리면 전체 — 비고는 ⚠️마다 줄을 나눠 보임
-            title={c === 0 ? undefined : [columns[c - 1] === NOTE_COL ? String(v ?? "").replace(/\s*(?=⚠)/g, "\n").trim() : v, manual ? F.manual : "", check ? (level === "red" ? F.levelRed : F.levelYellow) : "", check && field?.memo ? field.memo : ""].filter(Boolean).join(" · ")}
+            title={c === 0 ? undefined : [columns[c - 1] === NOTE_COL ? String(v ?? "").replace(/\s*(?=⚠)/g, "\n").trim() : v, edLevel ? `${F.edit[edLevel]}${ed?.reason ? `: ${ed.reason}` : ""}` : "", check ? (level === "red" ? F.levelRed : F.levelYellow) : "", check && field?.memo ? field.memo : ""].filter(Boolean).join(" · ")}
             style={{
               ...tdBase,
               // 신고건 경계 굵은 선: tr 대신 칸에 그림(선이 칸과 같이 움직이게, 12/05 LSY)
@@ -201,7 +225,9 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, sel
               cursor: canEdit ? "cell" : "default",
               // 문제 칸(12/04): 빨간 굵은 글자로만 표시(LSY: 색·표시 중 하나만). 빈 칸은 '확인 필요'
               color: check ? ink : c === 0 ? colors.muted : colors.text, // 고칠 수 없는 칸도 진하게(12/04)
-              fontWeight: check || (c === 0 && line.newGroup) ? 700 : 400,
+              fontWeight: check || edLevel === "error" || (c === 0 && line.newGroup) ? 700 : 400,
+              ...(edLevel && curC !== c ? editOutline(edLevel) : {}),
+              ...(edLevel === "error" && c >= STICKY_LEFT.length ? { position: "relative" as const } : {}),
               // 끌어서 고른 범위는 엑셀처럼 연한 파랑으로 칠하고, 지금 칸만 테두리(12/08 LSY — 칸마다 테두리면 따로따로 골라진 것처럼 보였음)
               background: sel && curC !== c
                 ? SEL_BG
@@ -221,7 +247,6 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, sel
                 sel && selBottom ? `inset 0 -1px 0 ${SEL_EDGE}` : "",
                 sel && c === selFrom ? `inset 1px 0 0 ${SEL_EDGE}` : "",
                 sel && c === selTo ? `inset -1px 0 0 ${SEL_EDGE}` : "",
-                curC !== c && manual ? `inset 3px 0 0 ${colors.edited}` : "",
               ].filter(Boolean).join(", ") || "none",
               }}
           >
@@ -260,6 +285,11 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, sel
               </span>
             ) : check ? (
               <span>{String(v ?? "").trim() ? v : F.checkEmpty}</span>
+            ) : edLevel === "error" ? (
+              <>
+                {v} <span style={{ color: EDIT_RED }}>{STOP_MARK}</span>
+                <EditCorner />
+              </>
             ) : (
               v
             )}
@@ -356,6 +386,21 @@ export function FinalEditTable({
   }, [columns, widths]);
 
   useEffect(() => setData(rows), [rows]);
+  // 고친 칸 검사(HS 요청 12/09): 값이 바뀔 때마다 잠깐 뒤 다시 받기(실패하면 표시만 빠짐)
+  const [editChecks, setEditChecks] = useState<EditChecks>({});
+  useEffect(() => {
+    if (!shipperId) return;
+    let alive = true;
+    const t = window.setTimeout(() => {
+      getEditChecks(shipperId)
+        .then((got) => alive && setEditChecks(got))
+        .catch(() => alive && setEditChecks({}));
+    }, 300);
+    return () => {
+      alive = false;
+      window.clearTimeout(t);
+    };
+  }, [shipperId, data]);
 
   // 구분 칸(12/04 LSY): 화주 하나에 칸 1개로 통일 — 여러 행 신고건에서 값이 가장 자주 갈리는 칸(예: A사 모델, B사 영문 제품명)
   // 12/07: 화주 설정(folder_search_basis)이 있으면 그 칸으로 고정 — PC마다 달라지지 않게
@@ -566,10 +611,30 @@ export function FinalEditTable({
       const updated = await patchCell(line.row.row_id, body);
       setData((d) => d.map((x) => (x.row_id === updated.row_id ? updated : x)));
       schedule();
+      if (column === BL_COL) await askIfMoved(line);
     } catch (e) {
       setError(e);
     }
-  }, [columns, schedule]);
+  }, [columns, schedule]); // eslint-disable-line react-hooks/exhaustive-deps -- askIfMoved는 매번 새로 만들어도 동작이 같음
+  // B/L을 바꿔 행이 다른 신고건으로 옮겨 가면 확인 창(HS 지시 12/09). 취소 = B/L 수정 되돌리기
+  async function askIfMoved(line: Line) {
+    const id = line.row.row_id;
+    const prev = (line.row.cells[BL_COL]?.final_value ?? null) as CellValue | null;
+    const now = await getDeclarations(shipperId);
+    const idx = now.findIndex((d) => d.row_ids.includes(id));
+    const before = new Set(line.declRows.filter((x) => x !== id));
+    const after = new Set(idx >= 0 ? now[idx].row_ids.filter((x) => x !== id) : []);
+    const same = before.size === after.size && [...before].every((x) => after.has(x));
+    if (same) return;
+    const to = idx >= 0 ? F.group(idx + 1) : F.edit.newGroup;
+    if (window.confirm(F.edit.moved(line.group, to))) {
+      onGroupsChanged?.();
+      return;
+    }
+    const back = await patchCell(id, prev == null ? { column: BL_COL, clear: true } : { column: BL_COL, value: prev });
+    setData((d) => d.map((x) => (x.row_id === back.row_id ? back : x)));
+    schedule();
+  }
   const onCancel = useCallback(() => {
     editRef.current = null;
     setEditing(null);
@@ -975,6 +1040,7 @@ export function FinalEditTable({
                   r={r}
                   columns={columns}
                   req={req}
+                  edits={editChecks[l.row.row_id]}
                   selFrom={inSel && range ? range.c1 : -1}
                   selTo={inSel && range ? range.c2 : -2}
                   selTop={!!range && r === range.r1}
@@ -999,6 +1065,15 @@ export function FinalEditTable({
       </div>
       <div style={{ fontSize: font.sm, color: colors.muted, display: "flex", gap: space.sm, alignItems: "center" }}>
         <InfoTip lines={JUDGE.info.history} up />
+        <span style={{ display: "inline-flex", gap: space.sm, alignItems: "center" }}>
+          {F.edit.legend}
+          {(["ok", "note", "error"] as const).map((lv) => (
+            <span key={lv} style={{ ...editOutline(lv), position: "relative", padding: "1px 8px", color: lv === "ok" ? EDIT_GREEN : EDIT_RED, fontWeight: lv === "error" ? 700 : 400 }}>
+              {F.edit[lv].split(" —")[0]}
+              {lv === "error" && <> {STOP_MARK}<EditCorner /></>}
+            </span>
+          ))}
+        </span>
         {copied ? JUDGE.page.gridCopied : pasteNote}
       </div>
     </div>
