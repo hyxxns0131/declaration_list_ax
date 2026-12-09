@@ -150,3 +150,18 @@ def test_setting_read_failure_keeps_old_order(fake, monkeypatch):
     monkeypatch.setattr(engine, "folder_search_basis", boom)
     out = service.find_model_docs("A", MODEL, REC)
     assert out["ok"] and out["basis"] == "model"
+
+
+def test_found_docs_remembered(monkeypatch):
+    """12/09: 한 번 찾은 자료 목록은 잠깐 기억 → 같은 행을 다시 열 때 드라이브를 다시 안 묻는다."""
+    calls = []
+
+    def fake(shipper_id, model, record_no="", name_en=""):
+        calls.append(model)
+        return {"ok": True, "basis": "model", "files": []}
+
+    monkeypatch.setattr(service, "_find_model_docs", fake)
+    service.find_model_docs("T", "M1")
+    service.find_model_docs("T", "M1")
+    service.find_model_docs("T", "M1", fresh=True)
+    assert calls == ["M1", "M1"]
