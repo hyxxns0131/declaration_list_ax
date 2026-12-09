@@ -30,3 +30,17 @@ def test_note_when_chosen_record_has_no_spec():
     out = choose_record(recs, ["유리제"], "F1", "", "볼", date(2026, 12, 9), spec="깊이 2.5cm 이상")
     assert out.record_no == "R2"
     assert "재질 구분 기록 없음" in out.note and out.need_check
+
+
+def test_record_spec_from_samples(monkeypatch):
+    from app.a2_registry.records_sheet import service as sheet
+    from app.a3_judge.pipeline.judge_row import _records_with_spec
+    from app.core.schema.record import SamplePart
+
+    monkeypatch.setattr(
+        sheet, "sample_spec", lambda r, sp, s=None: {"BOWL": "깊이 2.5cm 이상"}.get(sp.part, "")
+    )
+    r = _rec("R1", ["유리제"], "", "2023-12-12")
+    r.sample_parts = [SamplePart(material="유리제", part="BOWL")]
+    got = _records_with_spec([r], "깊이 2.5cm 이상", None)[0]
+    assert got.spec_class == "깊이 2.5cm 이상" and r.spec_class == ""

@@ -1540,7 +1540,7 @@ def _factory_cases(row: HistoryRow, ctx: JudgeContext, maker: dict) -> list[str]
     out = []
     for c in cands:
         choice = choose_record(
-            ctx.records,
+            _records_with_spec(ctx.records, row.text(C_SPEC), ctx.settings),
             material_list(row.text(C_MATERIAL)),
             c["code"],
             c.get("address", ""),
@@ -1556,6 +1556,29 @@ def _factory_cases(row: HistoryRow, ctx: JudgeContext, maker: dict) -> list[str]
             out.append(f"공장이 {c['code']}면 실적 {choice.value} 사용 가능")
         else:
             out.append(f"공장이 {c['code']}면 유효 실적 없음 → 정밀검사 대상")
+    return out
+
+
+def _records_with_spec(records: list, row_spec: str, settings) -> list:
+    """실적 재질 구분 칸이 비었으면 탭 2 실적 표와 같은 계산(a2 records_sheet.sample_spec: 기업 설정 고정 →
+    성적서 깊이 글자 → 공전 시험 단위 → 실적DB 규격 구분)으로 채운 사본(12/09 LSY: 화면엔 구분이 보이는데
+    판단은 빈 칸으로 보고 '실적 쪽 재질 구분 기록 없음'을 띄우던 것). 저장하지 않는다.
+    검체마다 구분이 다르면 이 행 구분과 같은 것이 있을 때 그것, 없으면 ' / '로 이어 붙인다(다름으로 비교됨)."""
+    if not row_spec:
+        return records
+    from app.a2_registry.records_sheet.service import sample_spec
+    from app.a3_judge.spec_class.parse import same_spec
+
+    out = []
+    for r in records:
+        if r.spec_class or not r.sample_parts:
+            out.append(r)
+            continue
+        specs = list(
+            dict.fromkeys(x for sp in r.sample_parts if (x := sample_spec(r, sp, settings)))
+        )
+        hit = next((x for x in specs if same_spec(x, row_spec)), "")
+        out.append(r.model_copy(update={"spec_class": hit or " / ".join(specs)}) if specs else r)
     return out
 
 
@@ -1600,7 +1623,7 @@ def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address
         row.set_note(TAG_RECORD, expiry_warning(rec, ctx.today, ctx.warn_days) or None)
         return detail
     choice = choose_record(
-        ctx.records,
+        _records_with_spec(ctx.records, row.text(C_SPEC), ctx.settings),
         mats,
         code,
         address,
