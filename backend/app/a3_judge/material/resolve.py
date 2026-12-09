@@ -49,6 +49,8 @@ def resolve_material(
             hit = from_import_decl(product)
         elif src == "TEST_REPORT":
             hit = from_test_report(model, records or [])
+            if hit:
+                hit = (to_code_names(hit[0], aliases, known), hit[1])
         else:
             photo = from_label_photo(docs or [])
             hit = None
@@ -118,3 +120,28 @@ def _report_overlaps(mine: set[str], report: set[str], aliases, known) -> bool:
         return True
     names = set(known) if known else None
     return any(compare(r, m, aliases, names) == "same" for r in report for m in mine)
+
+
+def to_code_names(text: str, aliases: dict[str, str], known) -> str:
+    """성적서 검체 재질 → 식약처 재질 코드명(12/09 담당자: 최종은 코드명 기준).
+    '금속제' + '불소수지' → '금속제(불소수지도장)'처럼, 공식 코드명과 같은 재질(equiv 'same')이면 그 이름으로 바꾸고,
+    더 자세한 코드명에 이미 들어간 바탕 이름('금속제')은 뺀다. 코드명 목록이 없으면 그대로."""
+    from app.a3_judge.material.codes import split_materials
+    from app.a3_judge.material.equiv import compare, split_code_name
+
+    names = sorted(set(known or ()))
+    if not names:
+        return text
+    lower = {k.lower(): v for k, v in aliases.items()}
+    out: list[str] = []
+    for raw in split_materials(text):
+        name = lower.get(raw.lower(), raw)
+        if name not in names:
+            hits = [n for n in names if compare(name, n, aliases, set(names)) == "same"]
+            if len(hits) == 1:  # 하나로 정해질 때만 바꾼다(여럿이면 그대로 두고 담당자가 봄)
+                name = hits[0]
+        if name not in out:
+            out.append(name)
+    bases = {split_code_name(n)[0] for n in out if split_code_name(n)[1]}
+    out = [n for n in out if split_code_name(n)[1] or n not in bases]
+    return ", ".join(sorted(out))

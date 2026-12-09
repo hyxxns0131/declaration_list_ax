@@ -95,3 +95,13 @@ def test_report_coarse_names_not_conflict():
     rep = {"고무제", "금속제", "불소수지", "폴리프로필렌"}
     assert _report_overlaps(mine, rep, {}, None)
     assert not _report_overlaps({"유리제"}, {"폴리프로필렌"}, {}, None)
+
+
+def test_report_to_code_names():
+    from app.a3_judge.material.resolve import to_code_names
+
+    known = {"고무제", "금속제(불소수지도장)", "폴리프로필렌", "스테인레스"}
+    assert to_code_names("고무제, 금속제, 불소수지, 폴리프로필렌", {}, known) == (
+        "고무제, 금속제(불소수지도장), 폴리프로필렌"
+    )
+    assert to_code_names("불소수지", {}, None) == "불소수지"
