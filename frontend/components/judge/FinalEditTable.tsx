@@ -482,9 +482,8 @@ export function FinalEditTable({
     });
     data.filter((r) => !used.has(r.row_id)).forEach((r) => out.push({ row: r, group: F.noGroup, declId: "", declRows: [], diff: diffValue(r, diffCol) }));
     // 구분 칸은 좁아서 앞부분이 같으면(예: 'STONEWARE (…') 다 똑같아 보임 → 같은 신고건 안에서 공통 앞부분을 빼고 다른 부분만 보임(12/08 LSY). 전체는 마우스를 올리면
-    const byDecl = new Map<string, typeof out>();
-    out.forEach((l) => byDecl.set(l.declId || l.row.row_id, [...(byDecl.get(l.declId || l.row.row_id) ?? []), l]));
-    for (const ls of byDecl.values()) {
+    // 12/09 LSY: 신고건 안만 보면 1행 신고건·다른 신고건은 그대로 잘려 보임 → 화주 표 전체 행끼리 비교
+    for (const ls of [out]) {
       const vals = ls.map((l) => l.diff ?? "").filter(Boolean);
       if (vals.length < 2 || new Set(vals).size < 2) continue;
       // 행마다: 다른 행과 가장 길게 같은 앞부분을 뺀다(12/09 LSY: SET 행 하나만 달라도 전부 'STONEWARE (…'로 보이던 것)
