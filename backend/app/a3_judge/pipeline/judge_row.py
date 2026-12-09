@@ -526,9 +526,9 @@ def _law_or_rule_table(ctx: JudgeContext) -> dict | None:
     return law_spec_table() or None
 
 
-def _report_spec_candidates(row: HistoryRow, ctx: JudgeContext) -> list[str]:
-    """성적서 검체의 재질 구분 후보 '부위 → 구분'(하나로 못 좁힐 때 담당자가 고르게, 12/05)."""
-    out: list[str] = []
+def report_spec_pairs(row: HistoryRow, ctx: JudgeContext) -> list[tuple[str, str]]:
+    """성적서 검체의 (부위, 재질 구분) 목록 — 세트 행 나누기(spec_split)도 쓴다(12/09)."""
+    out: list[tuple[str, str]] = []
     for no in _row_record_nos(row, ctx):
         rec = next((r for r in ctx.records if r.record_no == no), None)
         for sp in rec.sample_parts if rec else []:
@@ -536,9 +536,18 @@ def _report_spec_candidates(row: HistoryRow, ctx: JudgeContext) -> list[str]:
             for c in spec_conditions(f"{sp.part} {sp.material}") or unit_conditions(
                 sp.part, [sp.material or "", *rec.materials], _law_or_rule_table(ctx)
             ):
-                item = f"{part or '검체'} {c}"
-                if item not in out:
-                    out.append(item)
+                if (part, c) not in out:
+                    out.append((part, c))
+    return out
+
+
+def _report_spec_candidates(row: HistoryRow, ctx: JudgeContext) -> list[str]:
+    """성적서 검체의 재질 구분 후보 '부위 → 구분'(하나로 못 좁힐 때 담당자가 고르게, 12/05)."""
+    out: list[str] = []
+    for part, c in report_spec_pairs(row, ctx):
+        item = f"{part or '검체'} {c}"
+        if item not in out:
+            out.append(item)
     return out
 
 
@@ -620,12 +629,10 @@ def unit_conditions(sample_text: str, materials: list[str], table: dict | None) 
     return [cond] if cond else []
 
 
-def _spec_from_reports(
+def _spec_items(
     row: HistoryRow, ctx: JudgeContext, table: dict | None = None
-) -> tuple[str, str] | None:
-    """이 행 실적(행 칸·이력·탭 2 실적 모델 목록)의 성적서 검체에서 재질 구분 찾기(12/04).
-    검체가 여러 구분이면 ① 검체 부위(볼·접시 / BOWL·PLATE)가 제품명에 든 것 ② 그래도 여럿이면 검체 색이
-    행 색상·제품명에 든 것(12/05 B사 성적서: 부위·색마다 검체). 하나로 안 좁혀지면 None(후보는 비고에)."""
+) -> tuple[str, str, list[tuple[str, str, str, str]]]:
+    """(제품 글자, 띄어쓰기 없앤 대문자, [(구분, 부위, 색, 실적번호)]) — 이 행 실적 성적서 검체."""
     # 모델 칸도 본다(12/08 LSY: B사는 모델 = 영문 품명인 행이 있음)
     text = " ".join([*(row.text(c) for c in (C_NAME_KO, C_NAME_EN, COLOR_COLUMN)), row.model or ""])
     up = re.sub(r"\s", "", text.upper())
@@ -647,6 +654,38 @@ def _spec_from_reports(
             )
             for c in conds:
                 items.append((c, part, sp.color or "", no))
+    return text, up, items
+
+
+def _named_items(
+    items: list[tuple[str, str, str, str]], text: str
+) -> list[tuple[str, str, str, str]]:
+    """제품명 속 이름(MERINGUE 등)·부위 낱말에 맞는 검체만."""
+    return [
+        x
+        for x in items
+        if _part_name_hits(x[1].split(" · ")[0], text)
+        or _part_word_hits(x[1].split(" · ")[0], text)
+    ]
+
+
+def set_spec_parts(row: HistoryRow, ctx: JudgeContext) -> list[tuple[str, str]]:
+    """세트 행(재질 구분이 여러 개로 나온 행)의 (부위, 구분) — 세트 행 나누기(spec_split, 12/09)용."""
+    text, _up, items = _spec_items(row, ctx, _law_or_rule_table(ctx))
+    out: list[tuple[str, str]] = []
+    for c, part, _color, _no in _named_items(items, text):
+        if (part, c) not in out:
+            out.append((part.split(" · ")[0], c))
+    return out
+
+
+def _spec_from_reports(
+    row: HistoryRow, ctx: JudgeContext, table: dict | None = None
+) -> tuple[str, str] | None:
+    """이 행 실적(행 칸·이력·탭 2 실적 모델 목록)의 성적서 검체에서 재질 구분 찾기(12/04).
+    검체가 여러 구분이면 ① 검체 부위(볼·접시 / BOWL·PLATE)가 제품명에 든 것 ② 그래도 여럿이면 검체 색이
+    행 색상·제품명에 든 것(12/05 B사 성적서: 부위·색마다 검체). 하나로 안 좁혀지면 None(후보는 비고에)."""
+    text, up, items = _spec_items(row, ctx, table)
     if not items:
         return None
 
@@ -673,12 +712,7 @@ def _spec_from_reports(
         else:
             # 제품명 속 이름(MERINGUE/CAMOMILLE …)에 맞는 검체가 여러 구분이면 그 구분을 모두 넣는다(12/08 LSY).
             # 세트 제품이면 구분이 여럿일 수 있다 — 노란 확인 칸, 어느 검체에서 왔는지 근거에
-            named = [
-                x
-                for x in items
-                if _part_name_hits(x[1].split(" · ")[0], text)
-                or _part_word_hits(x[1].split(" · ")[0], text)
-            ]
+            named = _named_items(items, text)
             if not named:
                 return None
             conds = list(dict.fromkeys(x[0] for x in named))

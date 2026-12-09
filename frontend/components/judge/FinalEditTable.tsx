@@ -276,7 +276,15 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, sel
               // 칸 자리 고정(12/03 '밤티' 피드백): [체크][신고건 N][⚠][⬇] — 같은 신고건 아래 행은 이름·⬇ 자리만 비움
               <span style={{ display: "grid", gridTemplateColumns: "16px 62px 16px 26px", alignItems: "center", gap: 4 }}>
                 {box}
-                <span style={{ whiteSpace: "nowrap" }}>{line.newGroup ? v : ""}</span>
+                <span style={{ whiteSpace: "nowrap" }}>
+                  {line.newGroup ? v : ""}
+                  {/* 세트 나눔 짝 행(12/09): └ = 위 행과 한 세트 */}
+                  {line.row.parent_row_id && (
+                    <span title={JUDGE.specSet.childMark} style={{ color: colors.muted, marginLeft: 4 }}>
+                      └
+                    </span>
+                  )}
+                </span>
                 <span title={warn ? tip : undefined} style={{ textAlign: "center", display: "block", padding: "6px 0", margin: "-6px 0" }}>{warn}</span>
                 <span>
                   {line.newGroup && line.declId ? (

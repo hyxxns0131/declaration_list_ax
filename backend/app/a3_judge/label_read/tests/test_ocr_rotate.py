@@ -157,4 +157,6 @@ def test_tiles_use_angle_of_whole_photo(monkeypatch):
     assert ocr.read_lines(_png(1600, 1200)) == ["식품표시"]  # 90° 돌려 세로 → 읽힘
     angle = ocr.LAST_ANGLE["value"]
     assert angle in (90, 270)
-    assert ocr.read_lines(ocr.tiles(_png(1600, 1200))[1], rotate=False, angle0=angle) == ["식품표시"]
+    assert ocr.read_lines(ocr.tiles(_png(1600, 1200))[1], rotate=False, angle0=angle) == [
+        "식품표시"
+    ]

@@ -18,6 +18,7 @@ import { InfoTip } from "@/components/judge/InfoTip";
 import { scheduleHistorySync } from "@/components/judge/historySync";
 import { useSheetGrid } from "@/components/judge/useSheetGrid";
 import { hasRed, useRequiredColumns } from "@/components/judge/cellLevel";
+import { SpecSetDialog, specSetSize } from "@/components/judge/SpecSetDialog";
 import { JudgeEvidence } from "@/components/judge/JudgeEvidence";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -57,6 +58,7 @@ export default function JudgePage() {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [evidence, setEvidence] = useState<{ row: HistoryRow; column: string } | null>(null);
+  const [specSet, setSpecSet] = useState<{ row: HistoryRow; size: number } | null>(null); // 세트 나눔 행 X(12/09)
   // 행이 많을 때(화주당 100~400행) 기본은 '확인할 것만'·승인 안 된 것만(12/01)
   // 12/03 회의: 판단·수정에도 검역이력의 모든 행(승인 안 된 것), 칸은 검역이력 시트 순서
   const [filter, setFilter] = useState<RowFilterState>(emptyFilter("active"));
@@ -280,6 +282,11 @@ export default function JudgePage() {
                           columns={cols}
                           keyColumn={keyCol}
                           onDelete={(row) => {
+                            const size = specSetSize(row, rows);
+                            if (size) {
+                              setSpecSet({ row, size });
+                              return;
+                            }
                             if (window.confirm(P.deleteConfirm(row.model || P.noModel))) {
                               void deleteRow(row.row_id).then(load).catch(setError);
                             }
@@ -323,6 +330,17 @@ export default function JudgePage() {
         />
       )}
 
+      {specSet && (
+        <SpecSetDialog
+          row={specSet.row}
+          size={specSet.size}
+          onClose={() => setSpecSet(null)}
+          onDone={() => {
+            void load();
+            scheduleHistorySync(shipperId);
+          }}
+        />
+      )}
       {evidence && (
         <JudgeEvidence
           row={evidence.row}
