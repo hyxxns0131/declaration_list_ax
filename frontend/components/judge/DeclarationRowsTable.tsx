@@ -170,7 +170,7 @@ export function DeclarationRowsTable({
                       {column === MODEL_COLUMN && !onOpen ? (
                         <>
                           <span style={{ fontWeight: 700, whiteSpace: "nowrap" }}>{value}</span>
-                          {row.is_part && <Badge>{P.part}</Badge>}
+                          {row.is_part && <Badge tone="info">{P.part}</Badge>}
                         </>
                       ) : column === MODEL_COLUMN && onOpen ? (
                         <>
@@ -190,7 +190,7 @@ export function DeclarationRowsTable({
                           >
                             {value}
                           </button>
-                          {row.is_part && <Badge>{P.part}</Badge>}
+                          {row.is_part && <Badge tone="info">{P.part}</Badge>}
                           {activeId === row.row_id && (
                             <Badge tone="info">
                               {P.viewing}
