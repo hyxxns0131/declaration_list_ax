@@ -192,7 +192,16 @@ def judge_sample(s: SampleTest, table: dict | None, history_spec: str = "") -> S
         if len({(r.get("volume_min_ml"), r.get("volume_max_ml")) for r in cand}) > 1:
             lack.append("용량")
         out.memo = f"{fam}: 깊이는 확정, 세부({'·'.join(lack) or '구분'}) 정보 없음 — 세부만 확인"
-    if not_in_report:
+    # 12/09 LSY: 맞춘 줄(가열조리용 등)이 요구하는 항목이 성적서에 없으면 확정하지 않고 사람 확인(값은 후보로 남김)
+    req_missing = sorted({k for r in cand for k in (r.get("limits") or {}) if k not in s.limits})
+    if req_missing:
+        out.outcome, out.step = HUMAN, "3-1"
+        extra = (
+            f"{fam}: 이 구분({out.value}) 기준에 있는 {', '.join(req_missing)}이(가) 성적서에 없음"
+            " — 사람 확인(개정 전 성적서일 수 있음)"
+        )
+        out.memo = f"{out.memo} / {extra}" if out.memo else extra
+    elif not_in_report:
         ref = f"참고: 성적서에 {', '.join(not_in_report)} 기준 없음(지금 공전 표에는 있음 — 개정 전 성적서일 수 있음)"
         out.memo = f"{out.memo} / {ref}" if out.memo else ref
     # 3-2. 측정값이 기준 안인가?

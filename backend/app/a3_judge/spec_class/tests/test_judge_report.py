@@ -143,7 +143,7 @@ def test_0_each_material_separately():
 
 
 def test_item_only_in_one_row_does_not_stop():
-    """도자기제 가열조리용 줄에만 비소가 있어도, 비소 없는 성적서가 2단계에서 멈추지 않는다(12/09)."""
+    """가열조리용 줄에만 비소: 2단계에서 멈추지 않되, 그 줄로 맞으면 비소 없음 → 사람 확인(12/09)."""
     table = {
         "도자기제": [
             {
@@ -177,5 +177,6 @@ def test_item_only_in_one_row_does_not_stop():
         record_no="R1",
     )
     r = judge_sample(s, table)
-    assert r.outcome == OK and "2.5cm 이상" in r.value
-    assert "비소 기준 없음" in r.memo
+    # 2단계에서 멈추지 않고 줄은 찾지만, 맞춘 줄이 요구하는 비소가 없으니 확정하지 않는다(12/09 LSY)
+    assert r.outcome == HUMAN and r.step == "3-1" and "2.5cm 이상" in r.value
+    assert "비소" in r.memo
