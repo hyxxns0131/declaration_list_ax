@@ -12,7 +12,7 @@
 import re
 from datetime import date
 
-from app.a3_judge.material.equiv import compare_sets
+from app.a3_judge.material.equiv import compare_sets, typo_of
 
 TAG_SOURCE_REVIEW = "자료 확인"
 PART_RE = re.compile(r"^\s*([^:=]+?)\s*[:=]\s*(.+)$")
@@ -50,6 +50,10 @@ def review(
 ) -> dict:
     """{lines: [...], warnings: [...], note: 비고 한 줄 | None}. 자료가 하나도 없으면 빈 결과."""
     decl_mats = list(decl[1]) if decl else []
+    # 신고서 재질의 뚜렷한 오타는 공식 코드명으로 맞춰 비교한다(12/09 LSY: '불수지도장'·'가열조용' 때문에 같은 재질이
+    # 라벨과 다르다고 나오던 것). 원래 글자는 줄에 함께 보인다
+    fixed = {m: f for m in decl_mats if known and (f := typo_of(m, known))}
+    decl_mats = [fixed.get(m, m) for m in decl_mats]
     parts = [split_part(t) for t in label_terms]
     label_mats = _uniq([m for _, m in parts])
     if not decl_mats and not label_mats:
@@ -60,6 +64,8 @@ def review(
     lines = [head + ")"]
     if decl:
         lines.append(f"수입신고서({decl[0]}): {', '.join(decl_mats) or '재질 없음'}")
+        if fixed:
+            lines.append("오타로 보고 맞춤: " + ", ".join(f"{a} → {b}" for a, b in fixed.items()))
     if parts:
         shown = "; ".join(f"{p}={m}" if p else m for p, m in parts)
         lines.append(f"현품사진·라벨: {shown}")

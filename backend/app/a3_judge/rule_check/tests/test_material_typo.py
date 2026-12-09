@@ -53,3 +53,22 @@ def test_meaning_changing_edits_not_fixed():
     assert typo_of("강유리제", MORE | {"유리제"}) == ""  # 유리제+강 일 수도
     assert typo_of("무색유리제(가열조리용)", MORE) == ""  # 착색→무색 일 수도
     assert typo_of("유리제(가열조리용외)", MORE) == ""  # 가열조리용+외 일 수도
+
+
+def test_source_review_uses_typo_fix():
+    from datetime import date
+
+    from app.a3_judge.material.source_review import review
+
+    known = MORE | {"스테인레스", "고무제"}
+    out = review(
+        date(2026, 12, 9),
+        "M1",
+        "",
+        ("R1", ["고무제", "금속제(불수지도장)", "무착색유리제(가열조용)", "스테인레스"]),
+        ["스테인레스", "불소수지", "고무제", "무착색유리제(가열조리용)"],
+        ["고무제", "금속제(불소수지도장)", "무착색유리제(가열조리용)", "스테인레스"],
+        {},
+        known,
+    )
+    assert not out["warnings"], out["warnings"]
