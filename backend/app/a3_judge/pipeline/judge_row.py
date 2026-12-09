@@ -730,6 +730,15 @@ def _spec_from_reports(
     return c, f"{SPEC_REPORT_NOTE}: 실적 {no}{detail}"
 
 
+def _multi_spec_note(value: str, note: str) -> str | None:
+    """재질 구분이 여러 개(' / ')로 들어간 행의 비고 한 줄(12/09 LSY): 무엇이 문제인지 비고에서 바로 보이게."""
+    vals = [v for v in value.split(" / ") if v.strip()]
+    if len(vals) < 2:
+        return None
+    parts = note.split("검체 ", 1)[1] if "검체 " in note else " / ".join(vals)
+    return f"재질 구분 {len(vals)}가지 동시 해당({parts}) — 세트면 행 나누기, 아니면 하나 고르기"
+
+
 FILE_SPEC_NOTE = "드라이브 사진·라벨 파일 이름의 깊이(예: '…(MARINE+BOWL)+2.5미만') — 확인 필요"
 
 
@@ -1086,7 +1095,7 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
             flag="need_check",
             memo=got[1],
         )
-        row.set_note(TAG_SPEC, None)
+        row.set_note(TAG_SPEC, _multi_spec_note(got[0], got[1]))
         return
     if not (cell and cell.value):
         # 12/04 LSY: 재질이 유리제·도자기제·법랑·옹기류면 재질 구분은 필수 → 입력 필요(비고 ⚠️, 품목사항 막음).
