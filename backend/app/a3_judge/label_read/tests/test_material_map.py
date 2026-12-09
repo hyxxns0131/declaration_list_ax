@@ -85,3 +85,12 @@ def test_bare_base_alone_stays_unknown():
 
     got = map_label_materials("금속제, 고무제", {"금속제(불소수지도장)", "고무제"}, {})
     assert got.unknown == ["금속제"]
+
+
+def test_ocr_last_char_typo():
+    """12/09 B사 라벨: '도자기4' → 도자기제(OCR 오타 추정, 확인 필요)."""
+    from app.a3_judge.label_read.material_map import map_label_materials
+
+    m = map_label_materials("도자기4", {"도자기제", "유리제"}, {})
+    assert m.code_names == ["도자기제"] and "OCR 오타" in m.terms[0].how
+    assert map_label_materials("토기4", {"도자기제", "유리제"}, {}).code_names == []

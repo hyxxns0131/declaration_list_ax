@@ -120,7 +120,20 @@ def _map_term(term: str, known: set[str], al: dict[str, str]) -> MappedTerm:
                 name, how = d_name, f"세부({detail})로 맞춤"
             elif not how:
                 how = d_how
+    if not name:
+        name, how = _ocr_last_char(term, known) or (name, how)
     return MappedTerm(raw=term, code_name=name, how=how or "못 맞춤")
+
+
+def _ocr_last_char(term: str, known: set[str]) -> tuple[str, str] | None:
+    """OCR이 끝 글자 '제'를 숫자·다른 한 글자로 읽은 경우('도자기4' → '도자기제', 12/09 B사 라벨).
+    끝 한 글자만 '제'로 바꿔 공식 코드명과 똑같을 때만. 재질 칸에 저절로 넣지 않는다(담당자가 누를 때만)."""
+    if len(term) < 3 or term.endswith("제"):
+        return None
+    guess = term[:-1] + "제"
+    if guess in known:
+        return guess, f"OCR 오타 추정('{term}' → '{guess}') → 확인 필요"
+    return None
 
 
 def _ocr_split(term: str, known: set[str], al: dict[str, str]) -> list[MappedTerm]:
