@@ -86,3 +86,12 @@ def test_report_superset_whole_flow():
     r = resolve_material("DEMO-M01", None, ALIASES, product=prod, records=[REC])
     assert r.value == "금속제" and r.flag == "ok"
     assert "고무제, 금속제" in r.candidates
+
+
+def test_report_coarse_names_not_conflict():
+    from app.a3_judge.material.resolve import _report_overlaps
+
+    mine = {"고무제", "금속제(불소수지도장)", "스테인레스", "폴리프로필렌"}
+    rep = {"고무제", "금속제", "불소수지", "폴리프로필렌"}
+    assert _report_overlaps(mine, rep, {}, None)
+    assert not _report_overlaps({"유리제"}, {"폴리프로필렌"}, {}, None)

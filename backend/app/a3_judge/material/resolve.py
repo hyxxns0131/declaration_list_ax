@@ -83,7 +83,11 @@ def resolve_material(
             others.append(v)
             # 시험성적서는 실적 단위(여러 모델을 함께 검사)라 제품 재질보다 많을 수 있다 →
             # 성적서 재질이 이 값을 모두 포함하면 다름으로 보지 않는다(12/07 LSY). 후보에는 남김.
-            covered = ev.source == "TEST_REPORT" and mine and mine <= _mat_set(v)
+            covered = (
+                ev.source == "TEST_REPORT"
+                and mine
+                and _report_overlaps(mine, _mat_set(v), aliases, known)
+            )
             conflict = conflict or not covered
     flag: Flag = "ok"
     memo = ""
@@ -102,3 +106,15 @@ def resolve_material(
 def _mat_set(value: str | None) -> set[str]:
     """'고무제, 스테인레스' → {'고무제', '스테인레스'}(재질 비교용)."""
     return {m.strip() for m in str(value or "").split(",") if m.strip()}
+
+
+def _report_overlaps(mine: set[str], report: set[str], aliases, known) -> bool:
+    """시험성적서는 실적 단위·검체 표기라 이름이 거칠다('금속제'+'불소수지' ↔ '금속제(불소수지도장)').
+    같은 재질(equiv.compare='same')이 하나라도 있으면 다름으로 보지 않는다(12/09 A사 노랑 과다).
+    겹치는 재질이 전혀 없을 때만 '근거마다 다름'. 후보에는 그대로 남긴다."""
+    from app.a3_judge.material.equiv import compare
+
+    if mine <= report:
+        return True
+    names = set(known) if known else None
+    return any(compare(r, m, aliases, names) == "same" for r in report for m in mine)
