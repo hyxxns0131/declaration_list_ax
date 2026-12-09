@@ -1559,52 +1559,29 @@ def _factory_cases(row: HistoryRow, ctx: JudgeContext, maker: dict) -> list[str]
     return out
 
 
-def _record_specs_from_report(r, law: dict | None) -> list[str]:
-    """실적 성적서 검체의 시험 기준 수치(납 8·카드뮴 0.7 µg/cm² 등) → 공전 표로 정한 재질 구분.
-    행 재질 구분과 같은 계산(spec_class/judge_report, '성적서 우선'). 숫자가 없으면 빈 목록."""
-    from app.a3_judge.spec_class.judge_report import OK, SampleTest, judge_report, parse_tag
-
-    tests = []
-    for sp in r.sample_parts:
-        unit, limits, results = parse_tag(sp.part)
-        if unit or limits:
-            tests.append(
-                SampleTest(
-                    material=sp.material,
-                    part=_UNIT_TAG.sub("", sp.part or "").strip(),
-                    unit=unit,
-                    limits=limits,
-                    results=results,
-                    record_no=r.record_no,
-                )
-            )
-    if not tests:
-        return []
-    return list(
-        dict.fromkeys(x.value for x in judge_report(tests, law) if x.outcome == OK and x.value)
-    )
-
-
 def _records_with_spec(records: list, row_spec: str, ctx: JudgeContext | None = None) -> list:
     """실적 재질 구분 칸이 비었으면 채운 사본으로 비교한다(저장하지 않음, 12/09 LSY).
-    순서는 '성적서 우선': ① 성적서 시험 기준 수치 → 공전 표(행 재질 구분과 같은 계산)
-    ② 탭 2 실적 표와 같은 계산(a2 records_sheet.sample_spec: 기업 설정 고정 → 성적서 깊이 글자 → 공전 시험 단위
-    → 실적DB 규격 구분). ①이 있으면 ②는 쓰지 않는다(12/09: ②의 실적DB '이상'이 성적서 숫자 '미만'을 이기던 것).
-    검체마다 구분이 다르면 이 행 구분과 같은 것이 있을 때 그것, 없으면 ' / '로 이어 붙인다(다름으로 비교됨)."""
+    계산은 탭 2 실적 표와 같은 spec_class/record_spec(성적서 우선: 설정 고정 → 성적서 깊이 글자 → 성적서 숫자
+    → 시험 단위 → 실적DB 규격 구분). 검체마다 구분이 다르면 이 행 구분과 같은 것이 있을 때 그것, 없으면
+    ' / '로 이어 붙인다(다름으로 비교됨)."""
     if not row_spec:
         return records
-    from app.a2_registry.records_sheet.service import sample_spec
     from app.a3_judge.spec_class.parse import same_spec
+    from app.a3_judge.spec_class.record_spec import sample_spec_info
 
     settings = ctx.settings if ctx else None
-    law = _law_or_rule_table(ctx) if ctx else None
+    law = _law_or_rule_table(ctx) if ctx else None  # 성적서 숫자 → 공전 표(record_spec 3단계)
     out = []
     for r in records:
         if r.spec_class or not r.sample_parts:
             out.append(r)
             continue
-        specs = _record_specs_from_report(r, law) or list(
-            dict.fromkeys(x for sp in r.sample_parts if (x := sample_spec(r, sp, settings)))
+        specs = list(
+            dict.fromkeys(
+                x
+                for sp in r.sample_parts
+                if (x := sample_spec_info(r, sp, settings, "", law).value)
+            )
         )
         hit = next((x for x in specs if same_spec(x, row_spec)), "")
         out.append(r.model_copy(update={"spec_class": hit or " / ".join(specs)}) if specs else r)

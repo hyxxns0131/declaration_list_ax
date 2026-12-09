@@ -32,35 +32,54 @@ def test_note_when_chosen_record_has_no_spec():
     assert "재질 구분 기록 없음" in out.note and out.need_check
 
 
-def test_record_spec_from_samples(monkeypatch):
-    from app.a2_registry.records_sheet import service as sheet
-    from app.a3_judge.pipeline.judge_row import _records_with_spec
+def _glass_part(tag: str):
     from app.core.schema.record import SamplePart
 
-    monkeypatch.setattr(
-        sheet, "sample_spec", lambda r, sp, s=None: {"BOWL": "깊이 2.5cm 이상"}.get(sp.part, "")
-    )
-    r = _rec("R1", ["유리제"], "", "2023-12-12")
-    r.sample_parts = [SamplePart(material="유리제", part="BOWL")]
-    got = _records_with_spec([r], "깊이 2.5cm 이상", None)[0]
-    assert got.spec_class == "깊이 2.5cm 이상" and r.spec_class == ""
+    return SamplePart(material="무착색유리제(가열조리용)", part=tag, spec="깊이 2.5cm 이상")
 
 
-def test_record_spec_report_numbers_beat_sheet(monkeypatch):
-    """성적서 기준 수치(납 8·카드뮴 0.7 µg/cm²)로 정한 구분이 실적DB 규격 구분보다 먼저(12/09)."""
-    from app.a2_registry.records_sheet import service as sheet
-    from app.a3_judge.pipeline import judge_row
-    from app.a3_judge.spec_class.parse import same_spec
+def test_report_numbers_beat_sheet_record():
+    """성적서 숫자(납 8·카드뮴 0.7 µg/cm²)가 실적DB 규격 구분('이상')보다 먼저, 다름은 note로(12/09)."""
+    from app.a3_judge.spec_class.record_spec import sample_spec_info
     from app.a3_judge.spec_class.tests.test_judge_report import TABLE
-    from app.core.schema.record import SamplePart
 
-    monkeypatch.setattr(sheet, "sample_spec", lambda r, sp, s=None: "깊이 2.5cm 이상")
     r = _rec("R1", ["무착색유리제(가열조리용)"], "", "2023-12-12")
-    r.sample_parts = [
-        SamplePart(
-            material="무착색유리제(가열조리용)",
-            part="바스켓 [단위 µg/cm2 | 납 8 → 0 | 카드뮴 0.7 → 불검출]",
-        )
-    ]
-    specs = judge_row._record_specs_from_report(r, TABLE)
-    assert specs and not same_spec(specs[0], "깊이 2.5cm 이상")
+    sp = _glass_part("바스켓 [단위 µg/cm2 | 납 8 → 0 | 카드뮴 0.7 → 불검출]")
+    info = sample_spec_info(r, sp, None, "", TABLE)
+    assert info.source == "성적서 숫자" and "미만" in info.value
+    assert "실적DB 기록" in info.note
+
+
+def test_depth_text_first_numbers_note():
+    from app.a3_judge.spec_class.record_spec import sample_spec_info
+    from app.a3_judge.spec_class.tests.test_judge_report import TABLE
+
+    r = _rec("R1", ["무착색유리제(가열조리용)"], "", "2023-12-12")
+    sp = _glass_part("볼 *2.5cm이상 [단위 µg/cm2 | 납 8 → 0 | 카드뮴 0.7 → 불검출]")
+    info = sample_spec_info(r, sp, None, "", TABLE)
+    assert info.source == "깊이 글자" and "이상" in info.value
+    assert "성적서 숫자로는" in info.note
+
+
+def test_old_record_without_numbers_unchanged():
+    from app.a3_judge.spec_class.record_spec import sample_spec_info
+
+    r = _rec("R1", ["무착색유리제(가열조리용)"], "", "2023-12-12")
+    info = sample_spec_info(r, _glass_part("바스켓"), None, "", None)
+    assert info.value == "깊이 2.5cm 이상" and info.source == "실적DB" and not info.note
+
+
+def test_records_with_spec_uses_report():
+    from app.a3_judge.pipeline.judge_row import _records_with_spec
+    from app.a3_judge.spec_class.parse import same_spec
+
+    r = _rec("R1", ["무착색유리제(가열조리용)"], "", "2023-12-12")
+    r.sample_parts = [_glass_part("바스켓 [단위 µg/cm2 | 납 8 → 0 | 카드뮴 0.7 → 불검출]")]
+    from types import SimpleNamespace
+
+    from app.a3_judge.spec_class.tests.test_judge_report import TABLE
+
+    ctx = SimpleNamespace(settings=None, rule=lambda k, d=None: TABLE)
+    got = _records_with_spec([r], "깊이 2.5cm 미만, 가열조리용", ctx)[0]  # type: ignore[arg-type]
+    assert r.spec_class == ""  # 원본은 그대로
+    assert got.spec_class and not same_spec(got.spec_class, "깊이 2.5cm 이상")
