@@ -128,6 +128,7 @@ export const JUDGE = {
       readPicked: (n: number) => `고른 파일 ${n}개로 라벨 읽기`,
       change: "바꾸기",
       changeHint: "이 표기를 다른 재질 코드명으로 고쳐 두기(다음 라벨부터 그 값으로 보임, 재질 칸은 안 바뀜)",
+      covered: "세부 재질에 포함(따로 고를 필요 없음)",
       title: "라벨 읽기",
       button: "라벨",
       buttonHint: "이 모델 현품 라벨에서 재질 표기 읽기(참고용 — 재질 칸은 누를 때만 바뀜)",

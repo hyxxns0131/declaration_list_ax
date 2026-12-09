@@ -100,6 +100,8 @@ function LabelDetail({
                               {L.change}
                             </Button>
                           </span>
+                        ) : t.covered ? (
+                          <span style={{ color: colors.muted, fontSize: font.sm }}>{L.covered}</span>
                         ) : (
                           <UnknownTermPicker shipperId={shipperId} term={t.raw} matched={t.code_name ?? ""} onSaved={onSaved} />
                         )}

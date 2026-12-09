@@ -264,7 +264,9 @@ def _with_memory(shipper_id: str, stored: dict) -> dict:
     terms = apply_memory(shipper_id, stored.get("terms") or [])
     stored = {**stored, "terms": terms}
     stored["code_names"] = sorted({t["code_name"] for t in terms if t.get("code_name")})
-    stored["unknown"] = [t.get("raw", "") for t in terms if not t.get("code_name")]
+    stored["unknown"] = [
+        t.get("raw", "") for t in terms if not t.get("code_name") and not t.get("covered")
+    ]
     return stored
 
 

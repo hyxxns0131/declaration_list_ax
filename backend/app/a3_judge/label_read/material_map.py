@@ -32,6 +32,7 @@ class MappedTerm(BaseModel):
     raw: str  # 라벨 글자(다듬은 것)
     code_name: str = ""  # 맞춘 재질 코드명(없으면 빈 글자)
     how: str = ""  # 코드명 그대로 · 약어표 · 표기 차이 · 세부 · 후보 여러 개
+    covered: bool = False  # 맨 바탕 이름('금속제')이 같이 맞춘 세부 코드명에 이미 들어감(12/09)
 
 
 class MaterialMap(BaseModel):
@@ -44,7 +45,7 @@ class MaterialMap(BaseModel):
 
     @property
     def unknown(self) -> list[str]:
-        return [t.raw for t in self.terms if not t.code_name]
+        return [t.raw for t in self.terms if not t.code_name and not t.covered]
 
 
 def split_label_materials(text: str) -> list[str]:
@@ -90,7 +91,21 @@ def map_label_materials(
                 out.terms += parts
                 continue
         out.terms.append(mapped)
+    _mark_covered(out.terms)
     return out
+
+
+def _mark_covered(terms: list[MappedTerm]) -> None:
+    """못 맞춘 맨 바탕 이름('금속제')이 같이 맞춘 코드명 '금속제(…)'의 바탕이면 '세부 재질에 포함'으로(12/09 LSY).
+    공식 코드명에 맨 '금속제'는 없다(12/09 확인) — 성적서 쪽 material/resolve.to_code_names와 같은 규칙."""
+    for t in terms:
+        if t.code_name:
+            continue
+        inner = [
+            m.code_name for m in terms if m.code_name and split_code_name(m.code_name)[0] == t.raw
+        ]
+        if inner:
+            t.covered, t.how = True, f"세부 재질에 포함({', '.join(sorted(set(inner)))})"
 
 
 def _map_term(term: str, known: set[str], al: dict[str, str]) -> MappedTerm:

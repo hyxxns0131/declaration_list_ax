@@ -148,6 +148,7 @@ export async function downloadItemReview(
 export interface LabelTerm {
   raw: string;
   code_name: string;
+  covered?: boolean; // 맨 바탕 이름('금속제')이 세부 코드명에 이미 들어감(12/09)
   how: string;
 }
 export interface StoredLabel {
