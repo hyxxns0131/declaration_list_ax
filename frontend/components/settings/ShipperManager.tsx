@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { changeRows, type ChangeRow } from "@/components/settings/changeRows";
+import { forget as forgetDriveFolder } from "@/components/settings/driveFolderCache";
 import { DryRunCompare } from "@/components/settings/DryRunCompare";
 import { NewShipperDialog } from "@/components/settings/NewShipperDialog";
 import { RuleGroups } from "@/components/settings/RuleGroups";
@@ -266,6 +267,7 @@ export function ShipperManager({
     setRemoveError(null);
     try {
       await deleteShipper(gone);
+      forgetDriveFolder(gone); // 지운 화주의 드라이브 목록 캐시도 버린다
       setRemoving(false);
       if (window.localStorage.getItem(SHIPPER_KEY) === gone) forgetShipper(); // 작업 중이던 화주면 선택을 지운다
       else notifyShippersChanged(); // 사이드바 등 공통 화주 목록을 바로 다시 읽게

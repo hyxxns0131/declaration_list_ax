@@ -17,6 +17,7 @@ GET  /settings/shippers/{id}/unconfirmed       저장 전 경고: 확정(확인�
 GET  /settings/shippers/{id}/rule-versions/{vid|current|held/{key}}/history.xlsx  검역이력 엑셀(파일 이름 = 버전 이름, 12/05)
 POST /settings/shippers/{id}/rule-versions/{vid}/valid-to  마지막 날 수정 줄 추가(지우기·고치기 없음, HS 결정 12/04)
 GET  /settings/shippers/{id}/drive-folder 드라이브 접수 폴더 자동 연결·안의 항목(가명·가린 이름만, ID 없음, 조회만) — 12/02
+GET  /settings/shippers/{id}/drive-folder/open-url [폴더 열기] 연결 폴더 열기 주소(주소에만 폴더 ID, 읽기만) — 12/09
 POST /settings/shippers/{id}/folder-search-check  자료 폴더 검색 기준 [검색 확인]: 저장된 기준의 실제 폴더 1개로 실제 검색(읽기만) — 12/07
 """
 
@@ -131,7 +132,9 @@ def rule_versions_list(shipper_id: str, request: Request) -> dict:
 def rule_versions_current(shipper_id: str) -> dict:
     service.get_shipper(shipper_id)
     since = (overrides.entry(shipper_id) or {}).get("rules_since")
-    return versions.current_view(shipper_id, view_rules(shipper_id), since)  # 보기 전용(미설정 = 빈 값)
+    return versions.current_view(
+        shipper_id, view_rules(shipper_id), since
+    )  # 보기 전용(미설정 = 빈 값)
 
 
 @router.get("/shippers/{shipper_id}/rule-versions/held/{key}")
@@ -199,6 +202,12 @@ def rule_versions_one(shipper_id: str, version_id: int, request: Request) -> dic
 @router.get("/shippers/{shipper_id}/drive-folder")
 def drive_folder(shipper_id: str) -> dict:
     return drive_folders.auto_folder(shipper_id)
+
+
+@router.get("/shippers/{shipper_id}/drive-folder/open-url")
+def drive_folder_open_url(shipper_id: str) -> dict:
+    """[폴더 열기]: 이 화주에 연결된 드라이브 폴더 열기 주소(주소에 폴더 ID 포함 — 이 응답만 예외, 새 탭 링크로만 씀)."""
+    return drive_folders.open_url(shipper_id)
 
 
 @router.post("/shippers/{shipper_id}/folder-search-check")
