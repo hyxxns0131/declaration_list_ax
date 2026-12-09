@@ -50,21 +50,24 @@ def pick(
             mine.append(s)
     dropped = sorted({s.model for s in others})
     if not mine:
-        if others and len(dropped) > 1:
+        # 검체 모델이 하나도 행 모델과 안 맞으면 표기 차이(제품명 등)일 수 있어 막지 않는다.
+        # 세트 행(영문명에 set)일 때만 '행 나누기 필요'(12/09 오류 증가 보고로 좁힘)
+        if "set" in words(name_en) and len(dropped) > 1:
             return Picked(
                 dropped_models=dropped,
                 note="행 나누기 필요: 실적 검체가 다른 제품들 것 — 후보 " + ", ".join(dropped),
             )
-        # 모델 짝이 하나도 안 맞으면 예전처럼 모두 쓴다(검체 모델 표기만 다른 경우)
-        mine, others, dropped = list(samples), [], []
+        mine, dropped = list(samples), []
     if is_part and part_lines:
         key = set().union(*(words(x) for x in part_lines))
         hit = [s for s in mine if words(getattr(s, "part", "")) & key]
         if hit:
             return Picked(samples=hit, dropped_models=dropped, by_part=True)
+        # 못 찾으면 막지 않고 예전처럼 모든 검체로 판정(메모만)
         return Picked(
+            samples=mine,
             dropped_models=dropped,
-            note="부분품 검체를 찾지 못함 — 실적 검체 부위를 확인",
+            note="부분품 검체를 따로 찾지 못해 전체 검체로 판정",
         )
     return Picked(samples=mine, dropped_models=dropped)
 

@@ -24,7 +24,12 @@ def test_part_row_uses_part_samples_only():
 
 def test_part_row_no_match_needs_input():
     p = pick([s("본체")], "AB-100", True, ["패킹"], "")
-    assert not p.samples and p.note
+    assert p.samples and p.note
+
+
+def test_non_set_row_other_models_kept():
+    p = pick([s("컵", "밥솥"), s("접시", "주전자")], "AB-100", False, [], "RICE COOKER")
+    assert len(p.samples) == 2 and not p.note
 
 
 def test_set_row_all_other_models():

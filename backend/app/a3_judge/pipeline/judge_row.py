@@ -844,6 +844,8 @@ def _spec_from_law(row: HistoryRow, ctx: JudgeContext, law: dict | None) -> bool
         )
     if picked.by_part:
         evs.append(ev("RULE", "spec_class", "부분품 행: 부분품 줄과 부위가 겹치는 검체만 사용"))
+    if picked.note:
+        memos.append(picked.note)
     if by_part:
         memos.append("부위마다 재질 구분이 다름 — 부위별로 확인")
     if isinstance(ctx.rule(RULE_KEY_SPEC), dict) and ctx.rule(RULE_KEY_SPEC):
