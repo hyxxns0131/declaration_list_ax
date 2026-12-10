@@ -59,7 +59,7 @@ export const fixRuleVersionEnd = (id: string, versionId: number, validTo: string
 /** 신규 화주 미리 검사 결과(형식·중복). 서버는 통관고유부호를 되돌려주지 않는다. A4-1 개편 11/26 */
 export interface NewShipperField {
   ok: boolean;
-  reason: string | null; // required · format · too_long · duplicate · deleted_code · prod_test_blocked · prod_not_ready
+  reason: string | null; // required · format · too_long · duplicate(사용 중인 화주와 같음) · prod_test_blocked · prod_not_ready
   message: string;
 }
 

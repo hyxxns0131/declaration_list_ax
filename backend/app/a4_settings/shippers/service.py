@@ -47,8 +47,9 @@ ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,20}$")
 DEFAULT_SHIPPERS = frozenset({"A", "B"})  # 기본 화주: 삭제 불가 (HS 요청 11/25)
 
 # 중복·삭제 사유 코드 (형식 사유는 identity.py)
-DUPLICATE = "duplicate"
-DELETED_CODE = "deleted_code"  # 삭제된 화주의 부호: 재등록 정책 확정 전까지 막음(PM·SAMC 확인 필요)
+DUPLICATE = "duplicate"  # 지금 쓰는 화주(등록 중 포함)의 부호·화주명과 같음
+# 삭제된 화주의 부호는 막지 않는다(12/10): 새 id·새 내부 가명으로 따로 만들고, 삭제 전 설정·실적·확정값·
+# 드라이브 연결·버전 기록은 가져오거나 잇지 않는다(모두 id·가명 기준이라 새 화주와 섞이지 않음). 삭제된 쪽 기록은 그대로 둔다.
 
 # 서버 문구. 입력값(특히 통관고유부호)은 넣지 않는다.
 CODE_MESSAGES = {
@@ -56,8 +57,7 @@ CODE_MESSAGES = {
     identity.FORMAT: "통관고유부호 형식이 맞지 않습니다.",
     identity.PROD_TEST_BLOCKED: "운영 환경에서는 가상(TEST) 부호를 등록할 수 없습니다.",
     identity.PROD_NOT_READY: "실제 통관고유부호 형식이 확정되기 전이라 운영 환경에서는 등록할 수 없습니다.",
-    DUPLICATE: "이미 등록된 통관고유부호입니다.",
-    DELETED_CODE: "삭제된 화주의 통관고유부호입니다. 관리자 확인이 필요합니다.",
+    DUPLICATE: "현재 사용 중인 화주의 통관고유부호입니다.",
 }
 # 화주명(2차 기업 미팅 12/08: '화주 별칭' → '화주명', 실제 화주명 허용). 응답·오류 문구에 입력값을 넣지 않는다.
 NAME_MESSAGES = {
@@ -416,11 +416,10 @@ def _used_seqs(data: dict, rules_dir: Path, prefix: str) -> list[int]:
     return [*seqs, int(data.get("last_seq", 0))]
 
 
-def _taken(data: dict, cfg: dict, dev: bool, rules_dir: Path) -> tuple[set, set, set, set]:
-    """(쓰는 중인 부호, 삭제된 화주의 부호, 다시 쓰지 않을 내부 가명, 쓰는 중인 화주명 비교 키)."""
+def _taken(data: dict, cfg: dict, dev: bool, rules_dir: Path) -> tuple[set, set, set]:
+    """(쓰는 중인 부호, 다시 쓰지 않을 내부 가명, 쓰는 중인 화주명 비교 키). 삭제·중단된 화주의 부호·화주명은 넣지 않는다."""
     shippers_dir = rules_dir / "shippers"
     codes: set[str] = set()
-    deleted: set[str] = set()
     aliases: set[str] = set()
     names: set[str] = set()
     reg = data["shippers"]
@@ -442,8 +441,6 @@ def _taken(data: dict, cfg: dict, dev: bool, rules_dir: Path) -> tuple[set, set,
                     e.get("shipper_name") or identity.display_name(e.get("alias", ""))
                 )
             )
-        elif status == registry.DELETED:
-            deleted.add(e["customs_code"])
     # 기본 화주 가상 부호(seed). 등록부에 같은 id가 있으면 등록부가 우선(실제 부호 전환 대비, 전환 기능은 범위 밖)
     for sid, s in cfg.get("seed", {}).items():
         if sid in reg:
@@ -461,21 +458,19 @@ def _taken(data: dict, cfg: dict, dev: bool, rules_dir: Path) -> tuple[set, set,
         name = json.loads(p.read_text(encoding="utf-8")).get("display_name", "")
         aliases.add(str(name).strip().upper())
         names.add(identity.name_key(str(name)))
-    return codes, deleted, aliases, names
+    return codes, aliases, names
 
 
 def _judge(
     code: str, name: str, data: dict, cfg: dict, dev: bool, rules_dir: Path
 ) -> tuple[str | None, str | None]:
-    """형식 → 중복 순서로 (부호, 화주명) 사유 코드를 돌려준다(문제 없으면 None)."""
+    """형식 → 중복 순서로 (부호, 화주명) 사유 코드를 돌려준다(문제 없으면 None).
+    화면 미리 검사(check_new_shipper)와 실제 등록(create_shipper)이 이 함수 하나로 같은 기준을 쓴다."""
     code_reason = identity.check_code_format(code, dev, cfg)
     name_reason = identity.check_name_format(name, cfg)
-    codes, deleted, _aliases, names = _taken(data, cfg, dev, rules_dir)
-    if code_reason is None:
-        if code in codes:
-            code_reason = DUPLICATE
-        elif code in deleted:
-            code_reason = DELETED_CODE
+    codes, _aliases, names = _taken(data, cfg, dev, rules_dir)
+    if code_reason is None and code in codes:
+        code_reason = DUPLICATE
     if name_reason is None and identity.name_key(name) in names:
         name_reason = DUPLICATE
     return code_reason, name_reason
@@ -515,8 +510,7 @@ def check_new_shipper(customs_code: str, shipper_name: str, rules_dir: Path = RU
 def _raise_reasons(cr: str | None, ar: str | None) -> None:
     if cr is None and ar is None:
         return
-    duplicate = {DUPLICATE, DELETED_CODE}
-    status = 409 if (cr in duplicate or ar in duplicate) else 400
+    status = 409 if DUPLICATE in (cr, ar) else 400
     msgs = [m for m in (CODE_MESSAGES.get(cr or ""), NAME_MESSAGES.get(ar or "")) if m]
     raise AppError("exists" if status == 409 else "invalid_input", " ".join(msgs), status)
 
@@ -543,7 +537,7 @@ def create_shipper(customs_code: str, shipper_name: str, rules_dir: Path = RULES
                 registry.save(data)
             _raise_reasons(*_judge(code, name, data, cfg, dev, rules_dir))
             # 내부 가명(C·D…)은 서버가 정한다. 화면 밖(규칙 버전·드라이브·품목사항)은 이 가명만 쓴다(AGENTS 0-3)
-            al = identity.next_alias(_taken(data, cfg, dev, rules_dir)[2])
+            al = identity.next_alias(_taken(data, cfg, dev, rules_dir)[1])
 
             sid = identity.next_shipper_id(
                 _used_seqs(data, rules_dir, prefix), prefix, int(cfg.get("id_digits", 4))
@@ -620,7 +614,7 @@ def delete_shipper(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
     """화주 삭제(팀 협의 11/30). 기본 화주 A·B는 거절.
     - 저장소 rules 파일은 지우거나 옮기지 않는다. DATA_DIR 설정에 삭제 표시(deleted)만 남긴다.
     - 되살릴 수 있게 그 화주의 설정(저장소 파일 내용 + DATA_DIR 항목)을 DATA_DIR/deleted_shippers/<id>-<시각>.json에 복사해 둔다.
-    - 등록부 항목은 지우지 않고 deleted로 표시한다(부호 재등록 정책은 PM·SAMC 확인 필요).
+    - 등록부 항목은 지우지 않고 deleted로 표시한다(과거 기록 보존). 같은 부호는 새 화주로 다시 등록할 수 있다(12/10).
     - 순서: 백업 복사 → 설정 삭제 표시 → 등록부 deleted. 등록부 저장이 실패하면 설정 표시를 되돌린다."""
     if shipper_id.upper() in DEFAULT_SHIPPERS:
         raise AppError("default_shipper", "기본 화주(A사·B사)는 삭제할 수 없습니다.", 409)
