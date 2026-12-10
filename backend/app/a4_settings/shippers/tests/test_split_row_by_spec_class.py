@@ -28,7 +28,7 @@ from app.core.schema.history import C_MATERIAL, C_NAME_EN, C_RECORD, C_SPEC, His
 from app.core.schema.record import Record, SamplePart
 
 KEY = "split_row_by_spec_class"
-LABEL = "재질 구분이 2개 이상인 세트 상품은 구분별로 행 나누기"
+LABEL = "세트 상품 재질 구분별 행 나누기"
 
 
 @pytest.fixture()
@@ -79,22 +79,26 @@ def test_catalog_definition_and_default(rules):
     idx = service.rule_index(service.catalog(rules))
     r = idx[KEY]
     assert r["type"] == "bool" and r["label"] == LABEL
-    assert "끄면 지금처럼 한 행을 유지하고 확인 표시를 남겨요" in r["description"]
+    assert r["description"] == (
+        "한 제품에 깊이·용도가 다른 구성품(볼·접시 등)이 있으면 재질 구분마다 한 행으로 나눕니다."
+    )
     group = next(
         g for g in service.catalog(rules)["groups"] if any(x["key"] == KEY for x in g["rules"])
     )
-    assert group["id"] == "material"  # 재질·실적 영역
+    assert group["id"] == "grouping"  # 신고 묶음 규칙 근처(LSY 요청 12/10)
+    assert group["rules"][-1]["key"] == KEY  # 신고 묶음 규칙 끝
     assert service.default(rules)[KEY] is False
     assert spec_split.SETTING_KEY == KEY  # LSY 행 나누기 로직과 같은 키
 
 
-def test_a_and_b_are_off(rules):
-    for sid in ("A", "B"):
+def test_a_off_b_on(rules):
+    """A사 false, B사 true(LSY 요청 12/10: B사 세트 상품). 파일에 명시."""
+    for sid, want in (("A", False), ("B", True)):
         s = engine.get_rules(sid, rules)
-        assert getattr(s, KEY) is False
-        assert _values(sid, rules)[KEY] is False
+        assert getattr(s, KEY) is want
+        assert _values(sid, rules)[KEY] is want
         raw = json.loads((rules / "shippers" / f"{sid}.json").read_text(encoding="utf-8"))
-        assert raw[KEY] is False  # SAMC 답변 전까지 켜지 않음(파일에 명시)
+        assert raw[KEY] is want
 
 
 # ── 저장·재조회·거절 ───────────────────────────────────────────────
@@ -249,9 +253,9 @@ def test_cleanup_keeps_explicit_saved_value(rules):
 
 # ── 규칙 변경 비교·버전 기록 ───────────────────────────────────────
 def test_version_compare_includes_switch(rules):
-    v = _values("B", rules)
+    v = _values("A", rules)
     v[KEY] = True
-    t = service.save_shipper_tracked("B", v, rules)
+    t = service.save_shipper_tracked("A", v, rules)
     changed = versions.changed_list(versions.rules_of(t.before), versions.rules_of(t.after))
     assert {"key": KEY, "before": False, "after": True} in changed
     assert versions.rules_of(t.after)[KEY] is True  # 버전 기록 rules에 그대로 들어간다
@@ -268,11 +272,11 @@ def test_unrelated_save_does_not_list_switch(rules):
 
 # ── false = 기존 동작, true = LSY 로직 연결 ──────────────────────────
 def test_off_keeps_existing_row_behavior(rules):
-    """A사·B사 설정(false)과 키가 아예 없는 설정의 판단 결과가 같다: 한 행 + 재질 구분 여럿 확인 표시."""
+    """A사 설정(false)과 키가 아예 없는 설정의 판단 결과가 같다: 한 행 + 재질 구분 여럿 확인 표시."""
     no_key = engine.merge_rules({}, {}, "T")
     assert not hasattr(no_key, KEY) or getattr(no_key, KEY) is False
     want = _shape(_judge(no_key))
-    for sid in ("A", "B"):
+    for sid in ("A",):
         out = _judge(engine.get_rules(sid, rules))
         assert _shape(out) == want
         assert len(out) == 1 and " / " in out[0].text(C_SPEC)
@@ -297,7 +301,7 @@ def test_dry_run_shows_switch_state(rules, monkeypatch):
     monkeypatch.setattr(dry, "validate", lambda data: service.validate(data, rules))
     monkeypatch.setattr(dry, "catalog", lambda: service.catalog(rules))
 
-    out = dry.dry_run("B", {KEY: True})
+    out = dry.dry_run("A", {KEY: True})
     sw = next(s for s in out["switches"] if s["key"] == KEY)
     assert sw == {
         "key": KEY,
@@ -310,7 +314,7 @@ def test_dry_run_shows_switch_state(rules, monkeypatch):
     assert any(c["key"] == KEY for c in out["changed"])
     after_rows = [x for d in out["after"] for x in d["rows"]]
     assert any(x.startswith("└ ") and "깊이 2.5cm 미만" in x for x in after_rows)
-    assert _values("B", rules)[KEY] is False  # 시험 실행은 저장하지 않는다
+    assert _values("A", rules)[KEY] is False  # 시험 실행은 저장하지 않는다
 
     same = dry.dry_run("A", {})  # 바꾸지 않아도 상태는 보인다
     sw = next(s for s in same["switches"] if s["key"] == KEY)
@@ -319,3 +323,6 @@ def test_dry_run_shows_switch_state(rules, monkeypatch):
         False,
         {"before": 0, "after": 0},
     )
+    on = dry.dry_run("B", {})  # B사는 켜진 상태가 그대로 보이고 세트 행이 나뉜다
+    sw = next(s for s in on["switches"] if s["key"] == KEY)
+    assert (sw["before"], sw["after"], sw["split_rows"]) == (True, True, {"before": 1, "after": 1})
