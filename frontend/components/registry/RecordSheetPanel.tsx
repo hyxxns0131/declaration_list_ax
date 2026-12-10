@@ -4,10 +4,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { RecordGrid, toTsv } from "@/components/registry/RecordGrid";
-import { WithDownload } from "@/components/judge/DownloadIcon";
 import { LawWatchButton } from "@/components/registry/LawWatchButton";
 import { SpecLawButton } from "@/components/registry/SpecLawButton";
 import { Button } from "@/components/ui/Button";
+import { PillButton } from "@/components/ui/PillButton";
 import { EmptyState, ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors } from "@/components/ui/tokens";
 import {
@@ -150,34 +150,54 @@ export function RecordSheetPanel({
     <div>
       {/* 배치(HS 12/10): ① 숫자 칩 + 오른쪽 도구 버튼 한 묶음 ② 거르기 상자 ③ 시트 상태 한 줄 + 사용법 접기 */}
       <div className="rs-top">
-        <div className="rs-stats">
-          {[
-            { label: REGISTRY.stats.all, value: table?.counts.all, color: colors.primary },
-            { label: REGISTRY.stats.valid, value: table?.counts["유효"], color: colors.ok },
-            { label: REGISTRY.stats.soon, value: table?.counts["만료 임박"], color: colors.edited },
-            { label: REGISTRY.stats.expired, value: table?.counts["만료"], color: colors.expired },
-          ].map((x) => (
-            <span key={x.label} className="rs-stat">
-              <i style={{ background: x.color }} aria-hidden />
-              {x.label}
-              <b style={{ color: x.color }}>{x.value ?? "…"}</b>
-            </span>
-          ))}
+        <div className="rs-left">
+          <span
+            role="status"
+            className="rs-sheet"
+            style={{ color: sheet && !sheet.ok ? colors.needInputText : colors.muted }}
+          >
+            {sheetLine && (
+              <i
+                aria-hidden
+                style={{ background: sheetBusy ? colors.primary : sheet && !sheet.ok ? colors.edited : colors.ok }}
+              />
+            )}
+            {sheetLine}
+            {sheet?.ok && sheet.url && (
+              <a href={sheet.url} target="_blank" rel="noopener noreferrer">
+                {S.sheetOpen} ↗
+              </a>
+            )}
+          </span>
+          <details className="rs-help">
+            <summary>ⓘ {S.helpToggle}</summary>
+            <div className="rs-help-body">
+              <p>{S.helpOrder}</p>
+              <ul>
+                {S.helpTips.map((t) => (
+                  <li key={t}>{t}</li>
+                ))}
+              </ul>
+              <ul className="rs-legend">
+                {S.legend.map((l) => (
+                  <li key={l.text}>
+                    <i style={{ background: legendColor[l.tone] }} aria-hidden />
+                    {l.text}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </details>
         </div>
         <div className="rs-tools">
-          <span className="rs-tool-group">
-            <SpecLawButton />
-            <LawWatchButton />
-          </span>
-          <span className="rs-tool-sep" aria-hidden />
-          <span className="rs-tool-group">
-            <Button small variant="ghost" disabled={!table?.counts.all} onClick={copyAll}>
-              ⧉ {S.copy}
-            </Button>
-            <Button small variant="soft" disabled={!table?.counts.all} onClick={download}>
-              <WithDownload>{S.download}</WithDownload>
-            </Button>
-          </span>
+          <SpecLawButton />
+          <LawWatchButton />
+          <PillButton icon="copy" disabled={!table?.counts.all} onClick={copyAll}>
+            {S.copy}
+          </PillButton>
+          <PillButton icon="download" disabled={!table?.counts.all} onClick={download}>
+            {S.download}
+          </PillButton>
         </div>
       </div>
 
@@ -210,45 +230,6 @@ export function RecordSheetPanel({
         )}
       </div>
 
-      <div className="rs-status">
-        <span
-          role="status"
-          className="rs-sheet"
-          style={{ color: sheet && !sheet.ok ? colors.needInputText : colors.muted }}
-        >
-          {sheetLine && (
-            <i
-              aria-hidden
-              style={{ background: sheetBusy ? colors.primary : sheet && !sheet.ok ? colors.edited : colors.ok }}
-            />
-          )}
-          {sheetLine}
-          {sheet?.ok && sheet.url && (
-            <a href={sheet.url} target="_blank" rel="noopener noreferrer">
-              {S.sheetOpen} ↗
-            </a>
-          )}
-        </span>
-        <details className="rs-help">
-          <summary>ⓘ {S.helpToggle}</summary>
-          <div className="rs-help-body">
-            <p>{S.helpOrder}</p>
-            <ul>
-              {S.helpTips.map((t) => (
-                <li key={t}>{t}</li>
-              ))}
-            </ul>
-            <ul className="rs-legend">
-              {S.legend.map((l) => (
-                <li key={l.text}>
-                  <i style={{ background: legendColor[l.tone] }} aria-hidden />
-                  {l.text}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </details>
-      </div>
       {msg && <Notice>{msg}</Notice>}
       {error !== null && <ErrorLine error={error} onRetry={load} />}
       {table === null && error === null && <Skeleton lines={5} />}

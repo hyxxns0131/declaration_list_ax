@@ -348,3 +348,15 @@ main table { font-variant-numeric: tabular-nums; }
 
 /* 규칙 타임라인 버튼(HS 12/10): 키보드 포커스 표시 */
 .rule-timeline-btn:focus-visible { outline: 2px solid #2463d6; outline-offset: 2px; }
+
+/* 파란 알약 버튼(HS 12/10 참고 그림): 파랑 그라데이션 + 흰 글씨 + 오른쪽 흰 동그라미 아이콘 + 아래로 퍼지는 그림자 */
+.pill-btn { display: inline-flex; align-items: center; gap: 10px; padding: 4px 4px 4px 16px; border-radius: 999px; border: 1px solid #2b5fd6; background: linear-gradient(175deg, #2f5bf0 0%, #3f74f2 50%, #6b9bf7 100%); color: #fff; font-size: 13px; font-weight: 600; letter-spacing: -0.1px; white-space: nowrap; cursor: pointer; box-shadow: 0 8px 18px rgba(47, 91, 240, 0.22), 0 2px 4px rgba(30, 42, 68, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.25); transition: transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease; }
+.pill-btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.05); box-shadow: 0 12px 24px rgba(47, 91, 240, 0.3), 0 3px 6px rgba(30, 42, 68, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.3); }
+.pill-btn:active:not(:disabled) { transform: translateY(0); box-shadow: 0 4px 10px rgba(47, 91, 240, 0.25); }
+.pill-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.pill-btn:focus-visible { outline: 2px solid #2875db; outline-offset: 3px; }
+.pill-btn-ico { width: 26px; height: 26px; border-radius: 50%; background: #fff; color: #1f2937; display: inline-grid; place-items: center; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.28); flex: none; }
+.pill-btn-badge { margin-left: 6px; background: #e54560; color: #fff; border-radius: 9px; padding: 0 6px; font-size: 11px; font-weight: 700; }
+.rs-top .rs-tools { background: transparent; border: none; box-shadow: none; padding: 0; gap: 8px; }
+.rs-top .rs-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+.rs-top .rs-help[open] { order: 10; flex-basis: 100%; }

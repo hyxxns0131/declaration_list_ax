@@ -20,8 +20,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from app.a4_settings.engine.service import UNSET, never_unset_keys
+from app.a4_settings.engine.service import UNSET, blank_unset, never_unset_keys, preview_rules
 from app.a4_settings.shippers import identity, overrides, registry
+from app.a4_settings.versions import ledger
 from app.core.errors import AppError
 from app.core.storage import local_db, public_db
 
@@ -183,6 +184,7 @@ def _apply(rows: list[dict], token: str) -> dict:
                         entry.pop(unset_key, None)
                     # 다른 PC가 규칙을 바꿈 → 이 PC의 새 규칙 기간 시작 = 공유 표 저장 시각
                     if st.get("updated_at") and not first_sync:
+                        _close_period(sid, entry, local_values, str(st["updated_at"]))
                         entry["rules_since"] = str(st["updated_at"])
                     updated += 1
                 entry[REV] = remote_rev
@@ -202,6 +204,24 @@ def _apply(rows: list[dict], token: str) -> dict:
             "shipper_shared_pull", "", f"added={added},updated={updated},pushed={pushed}"
         )
     return {"added": added, "updated": updated, "pushed": pushed}
+
+
+def _close_period(sid: str, entry: dict, old_values: dict, new_since: str) -> None:
+    """끝나는 규칙 기간을 PC 장부(ledger)에 남긴다 — 이 PC에서 저장할 때(versions.record_change)와 같은 줄.
+    없으면 그 기간 행의 품목사항이 '당시 규칙 확인 필요: 이 규칙 기간의 기록이 없습니다'로 막힌다(HS 12/10)."""
+    from app.a4_settings.versions.service import rules_of
+
+    try:
+        old_unset = sorted(set(entry.get(UNSET) or []) - never_unset_keys())
+        before = blank_unset(preview_rules(sid, old_values), old_unset)
+        ledger.append(
+            sid,
+            started_at=entry.get("rules_since") or None,
+            ended_at=new_since,
+            rules=rules_of(before),
+        )
+    except Exception:
+        log.warning("rule period ledger failed on shared pull: %s", sid)
 
 
 def check_before_save(shipper_id: str, user_token: str | None) -> None:
