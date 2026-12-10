@@ -3,7 +3,7 @@
 // 기업 설정 = 사이드바 화주 목록(⚙·＋), 연결 설정 = 사용자 이름에 마우스를 올리면 뜨는 창. 옛 주소는 새 자리로 넘긴다.
 import { createElement, type ReactNode } from "react";
 
-import { DownloadIcon } from "@/components/judge/DownloadIcon";
+import { BellRingIcon, ClipboardListIcon, FileClockIcon, FileSpreadsheetIcon } from "@/components/ui/NavIcons";
 import { T } from "@/lib/text/common";
 
 export interface SideItem {
@@ -34,8 +34,8 @@ export const TABS: readonly Tab[] = [
     label: T.tabs.alerts,
     // 실적 관리(HS 요청 12/07): 실적을 엑셀처럼 보고 고침 + 복사·엑셀·구글 시트
     side: [
-      { href: "/", label: T.side.alerts.home, icon: "⏰" },
-      { href: "/registry/", label: T.side.alerts.records, icon: "▤" },
+      { href: "/", label: T.side.alerts.home, icon: createElement(BellRingIcon) },
+      { href: "/registry/", label: T.side.alerts.records, icon: createElement(ClipboardListIcon) },
     ],
   },
   {
@@ -45,9 +45,9 @@ export const TABS: readonly Tab[] = [
     label: T.tabs.judge,
     side: [
       { href: "/judge/", label: T.side.judge.all, icon: "▦" },
-      { href: "/judge/item-sheet/", label: T.side.itemSheet.all, icon: "▤" },
+      { href: "/judge/item-sheet/", label: T.side.itemSheet.all, icon: createElement(FileClockIcon) },
       // 검역이력에서 체크한 같은 신고건 행 → 품목사항(유니패스 양식)
-      { href: "/judge/items/", label: T.side.judge.items, icon: createElement(DownloadIcon, { size: 18 }) },
+      { href: "/judge/items/", label: T.side.judge.items, icon: createElement(FileSpreadsheetIcon) },
     ],
   },
 ];

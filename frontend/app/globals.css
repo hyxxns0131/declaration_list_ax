@@ -324,3 +324,6 @@ main table { font-variant-numeric: tabular-nums; }
 .rs-legend li { display: flex; gap: 6px; align-items: baseline; }
 .rs-legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; flex: none; transform: translateY(-1px); }
 @media (max-width: 900px) { .rs-help-body { grid-template-columns: 1fr; } }
+
+/* 사이드바 선 아이콘(HS 12/10): 다른 메뉴는 회청색, 선택 메뉴는 글자색(파랑) 그대로 */
+.shell-sidebar > div > nav a:not([aria-current="page"]) .nav-line-icon { color: #6b7f9e; }
