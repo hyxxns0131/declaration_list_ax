@@ -226,8 +226,8 @@ export const SETTINGS = {
     settingsAria: (name: string) => `${name} 화주설정 열기`,
     settingsTitle: (name: string) => `${name} — 화주설정`,
     add: "＋ 화주 추가",
-    // 화주명 옆 [📁] = 그 화주에 연결된 드라이브 폴더를 새 탭으로(12/09). 주소(폴더 ID)는 화면에 보이지 않는다
-    drive: "📁",
+    // 화주설정 창 상단 화주명 옆 버튼 = 그 화주에 연결된 드라이브 폴더를 새 탭으로(12/10, 예전 사이드바 📁). 주소(폴더 ID)는 화면에 보이지 않는다
+    drive: "구글 드라이브로 이동하기",
     driveAria: (name: string) => `${name} 드라이브 폴더 새 탭으로 열기`,
     driveOpening: "폴더 주소 확인 중…",
     driveErrors: {
