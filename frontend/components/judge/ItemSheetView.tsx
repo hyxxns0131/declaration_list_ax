@@ -6,7 +6,7 @@
 // - [신고용: 신고건별 ZIP]: 검사를 통과한 모든 신고건 → ZIP(신고건마다 xlsx + 검토용 전체 + 제외됨.txt)
 // - [검토용 전체 엑셀]: 시트 1장, 신고건 사이 빈 행, 막힌 건도 이유와 함께(신고용 아님)
 // - [같은 품목끼리 내려받기](접어 둠): 재질·제조업소·품목·실적번호로 묶어 고른 묶음만 ZIP. 신고건을 합치지는 않는다
-import { WithDownload } from "@/components/judge/DownloadIcon";
+import { DownloadIcon } from "@/components/judge/DownloadIcon";
 import { useCallback, useEffect, useState } from "react";
 
 import { FinalEditTable } from "@/components/judge/FinalEditTable";
@@ -33,6 +33,8 @@ export function ItemSheetView({ embedded = false }: { embedded?: boolean } = {})
   const { shipperId, shipperName, error: shipperError } = useShipper();
   const [decls, setDecls] = useState<Declaration[] | null>(null);
   const [busy, setBusy] = useState(false);
+  // 어느 버튼이 받는 중인지(표시용). 중복 방지는 그대로 busy 하나로 두 버튼을 함께 막는다
+  const [pending, setPending] = useState<"review" | "zip" | null>(null);
   const [result, setResult] = useState<ItemBulkOut | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [rows, setRows] = useState<HistoryRow[] | null>(null);
@@ -63,6 +65,7 @@ export function ItemSheetView({ embedded = false }: { embedded?: boolean } = {})
 
   const run = async (opts: Parameters<typeof createItemBulk>[1]) => {
     setBusy(true);
+    setPending("zip");
     setError(null);
     setResult(null);
     try {
@@ -80,11 +83,13 @@ export function ItemSheetView({ embedded = false }: { embedded?: boolean } = {})
       setError(e);
     } finally {
       setBusy(false);
+      setPending(null);
     }
   };
 
   const review = async () => {
     setBusy(true);
+    setPending("review");
     setError(null);
     try {
       await downloadItemReview(shipperId, I.reviewFile(shipperId));
@@ -92,6 +97,7 @@ export function ItemSheetView({ embedded = false }: { embedded?: boolean } = {})
       setError(e);
     } finally {
       setBusy(false);
+      setPending(null);
     }
   };
 
@@ -106,11 +112,13 @@ export function ItemSheetView({ embedded = false }: { embedded?: boolean } = {})
                 {T.shipperPick.current}: {shipperName}
               </span>
             )}
-            <Button variant="soft" disabled={!shipperId || busy || !decls?.length} onClick={review} title={I.reviewHint}>
-              <WithDownload>{I.review}</WithDownload>
+            <Button variant="soft" className="btn-download-pill" aria-busy={pending === "review"} style={PILL} disabled={!shipperId || busy || !decls?.length} onClick={review} title={I.reviewHint}>
+              <PillIcon loading={pending === "review"} />
+              {I.review}
             </Button>
-            <Button variant="soft" disabled={!shipperId || busy || !decls?.length} onClick={() => run({})} title={I.allHint}>
-              <WithDownload>{busy ? I.making : I.all}</WithDownload>
+            <Button variant="soft" className="btn-download-pill" aria-busy={pending === "zip"} style={PILL} disabled={!shipperId || busy || !decls?.length} onClick={() => run({})} title={I.allHint}>
+              <PillIcon loading={pending === "zip"} />
+              {pending === "zip" ? I.making : I.all}
             </Button>
           </>
         );
@@ -153,4 +161,12 @@ export function ItemSheetView({ embedded = false }: { embedded?: boolean } = {})
 
     </div>
   );
+}
+
+// 내려받기 버튼 2개(HS 12/10): 흰 캡슐·연회색 테두리·남색 글자(시안). 색·그림자·마우스·포커스·비활성은 globals.css .btn-download-pill(이 두 버튼만)
+const PILL = { display: "inline-flex", alignItems: "center", gap: 8, minHeight: 38, padding: "0 18px", borderRadius: 999, color: "#1f2b46", opacity: 1 } as const;
+
+/** 받는 중이면 도는 원, 아니면 내려받기 화살표(16px) */
+function PillIcon({ loading }: { loading: boolean }) {
+  return loading ? <span className="btn-pill-spinner" aria-hidden="true" /> : <DownloadIcon size={16} />;
 }

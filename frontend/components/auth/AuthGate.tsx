@@ -259,7 +259,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
                         fontWeight: on ? 700 : 500,
                       }}
                     >
-                      <span aria-hidden style={{ width: 20, textAlign: "center", fontSize: font.lg }}>
+                      <span aria-hidden style={{ width: 20, height: 20, flex: "none", display: "inline-flex", alignItems: "center", justifyContent: "center", fontSize: font.lg }}>
                         {s.icon}
                       </span>
                       {open && s.label}
