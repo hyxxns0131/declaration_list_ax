@@ -31,6 +31,8 @@ export const T = {
   },
   // 사이드바 접기 버튼 (☰). 상태는 브라우저 localStorage "dl_sidebar_open"
   sidebar: { open: "사이드바 열기", close: "사이드바 닫기", versions: "규칙 버전 보기" },
+  // 오른쪽 위 연결 배지와 이름 사이 버튼(HS 12/10: 사이드바 아래 작은 링크에서 옮김)
+  ruleTimeline: { label: "규칙 타임라인", hint: "규칙 버전 보기: 지금 규칙·결과물과 지난 규칙 기간 기록" },
   // 사용자 이름에 마우스를 올리면 뜨는 연결 상태 창(예전 탭 5, 12/06)
   conn: {
     title: (ok: number, total: number) => `연결 상태 · ${ok}/${total} 연결됨`,
