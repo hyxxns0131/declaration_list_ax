@@ -133,7 +133,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
           <Link
             href={MAIN_PATH}
             style={{
-              width: SIDE_W - 56,
+              width: 292,
               flexShrink: 0,
               color: onBand,
               textDecoration: "none",
@@ -145,23 +145,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
               gap: space.sm,
             }}
           >
-            <span
-              aria-hidden
-              style={{
-                width: 30,
-                height: 30,
-                borderRadius: 9,
-                background: home ? "#fff" : colors.primary,
-                color: home ? colors.homeAccent : "#fff",
-                display: "grid",
-                placeItems: "center",
-                fontSize: 15,
-                flexShrink: 0,
-              }}
-            >
-              ✓
-            </span>
-            {T.appName}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/samc-logo.png" alt="관세법인 에스에이엠씨" className="samc-logo" />
+
           </Link>
           <nav role="tablist" style={{ display: "flex", gap: space.xs, alignSelf: "stretch", overflowX: "auto" }}>
             {TABS.map((m) => {

@@ -89,7 +89,16 @@ export function ExpiryGrid({ reloadKey }: { reloadKey: number }) {
   const total = items?.length ?? 0;
   const count = (n: number) => items === null ? "–" : Math.round(n * entrance);
   const [period, setPeriod] = useState<"near" | "later">("near");
-  const list = period === "near" ? near : later;
+  // 왼쪽 판 4칸 = 기간(1개월 이내·1~3개월 사이) × 종류(해외제조업소 코드·정밀검사 실적). 누르면 오른쪽 목록이 그 칸만(HS 12/10)
+  const [kind, setKind] = useState<Item["kind"] | null>(null);
+  const byPeriod = period === "near" ? near : later;
+  const list = kind ? byPeriod.filter((a) => a.kind === kind) : byPeriod;
+  const cells = (["near", "later"] as const).flatMap((p) =>
+    (["factory_code", "record"] as const).map((k) => ({
+      p, k,
+      value: (p === "near" ? near : later).filter((a) => a.kind === k).length,
+    })),
+  );
   const rows = (entries: Item[]) => entries.map((a) => {
     const k = `${a.shipperId}:${a.kind}:${a.record_no}`;
     return (
@@ -108,47 +117,49 @@ export function ExpiryGrid({ reloadKey }: { reloadKey: number }) {
   return (
     <div className="expiry-dashboard">
       {error !== null && <ErrorLine error={error} onRetry={() => void load()} />}
-      <div className="expiry-summary">
-        <section className="expiry-overview">
-          <div className="expiry-donut expiry-donut-animated">
-            <svg viewBox="0 0 120 120" aria-hidden>
-              <circle className="donut-track" cx="60" cy="60" r="52" />
-              <circle cx="60" cy="60" r="52" pathLength="100" stroke={colors.brand} strokeDasharray={`${entrance * (total ? 100 : 0)} 100`} />
-              <circle cx="60" cy="60" r="52" pathLength="100" stroke={colors.mismatch} strokeDasharray={`${total ? near.length / total * 100 * entrance : 0} 100`} />
-            </svg>
-            <div><span>알림 대상</span><strong aria-label={items === null ? "불러오는 중" : `${total}건`}>{count(total)}<small>건</small></strong></div>
+      <div className="samc-summary">
+        <section className="samc-total" aria-label="전체 만료 알림">
+          <div className="samc-total-value">
+            <h2>전체 만료 알림</h2>
+            <strong>{count(total)}<small>건</small></strong>
+            <p>조회된 만료 대상</p>
           </div>
-          <div className="expiry-legend">
-            <div><i className="urgent" />1개월 이내 <strong>{count(near.length)}건</strong></div>
-            <div><i />1~3개월 사이 <strong>{count(later.length)}건</strong></div>
-            <p>전체 화주 · 조회된 만료 알림</p>
+          <div className="samc-periods samc-periods-4">
+            {cells.map((c) => {
+              const on = period === c.p && kind === c.k;
+              return <button type="button" key={`${c.p}:${c.k}`} className={c.p} aria-pressed={on} onClick={() => { setPeriod(c.p); setKind(on ? null : c.k); }}>
+                <span>{c.p === "near" ? "1개월 이내" : "1~3개월 사이"}</span>
+                <em>{H.boxTitle[c.k]}</em>
+                <strong>{count(c.value)}<small>건</small></strong>
+              </button>;
+            })}
           </div>
         </section>
-        <button type="button" className="expiry-period urgent" aria-pressed={period === "near"} onClick={() => setPeriod("near")}>
-          <span className="expiry-calendar" aria-hidden><ExpiryIcon kind="calendar" /></span>
-          <span><b>1개월 이내 알림 <small>(D-30 이하)</small></b><strong>{count(near.length)}<small>건</small></strong></span><span className="expiry-arrow" aria-hidden>›</span>
-        </button>
-        <button type="button" className="expiry-period" aria-pressed={period === "later"} onClick={() => setPeriod("later")}>
-          <span className="expiry-calendar" aria-hidden><ExpiryIcon kind="calendar" /></span>
-          <span><b>1~3개월 사이 알림 <small>(D-31 ~ D-90)</small></b><strong>{count(later.length)}<small>건</small></strong></span><span className="expiry-arrow" aria-hidden>›</span>
-        </button>
-      </div>
-      <div className={`expiry-workspace ${selected ? "has-detail" : ""}`}>
-      <section key={period} className={`expiry-list ${period === "near" ? "urgent" : ""}`}>
-        <div className="expiry-list-heading"><span className="expiry-calendar" aria-hidden><ExpiryIcon kind="clock" /></span><div><h2>{period === "near" ? "임박 만료 코드" : "만료 예정 코드"}</h2><p>{period === "near" ? "(D-30 이하)" : "(D-31 ~ D-90)"}</p><strong>{count(list.length)}<small>건</small></strong></div></div>
-        <div className="expiry-table-wrap" aria-live="polite" aria-atomic="false">
-          <table><thead><tr><th>구분</th><th>코드 / 실적</th><th>{H.cols.shipper}</th><th>{H.cols.expires}</th><th>{H.cols.days}</th></tr></thead><tbody>{rows(list)}</tbody></table>
-          {items === null && <p className="expiry-empty">{error === null ? "알림을 불러오는 중…" : "알림을 불러오지 못했습니다"}</p>}
-          {items !== null && list.length === 0 && <p className="expiry-empty">{H.none}</p>}
+        {/* 오른쪽 반: 만료 예정 목록(HS 12/10: 중복 카드 4칸 대신 목록을 위로, 반반) */}
+        <div className={`expiry-workspace ${selected ? "has-detail" : ""}`}>
+        <section key={period} className={`expiry-list ${period === "near" ? "urgent" : ""}`}>
+          <div className="expiry-list-heading">
+            <h2>만료 예정 목록</h2>
+            <div className="samc-list-filters" role="group" aria-label="만료 기간">
+              <button type="button" aria-pressed={period === "near" && !kind} onClick={() => { setPeriod("near"); setKind(null); }}>1개월 이내</button>
+              <button type="button" aria-pressed={period === "later" && !kind} onClick={() => { setPeriod("later"); setKind(null); }}>1~3개월 사이</button>
+              {kind && <button type="button" aria-pressed onClick={() => setKind(null)} title="종류 거르기 풀기">{period === "near" ? "1개월 이내" : "1~3개월 사이"} · {H.boxTitle[kind]} ×</button>}
+            </div>
+          </div>
+          <div className="expiry-table-wrap" aria-live="polite" aria-atomic="false">
+            <table><thead><tr><th>구분</th><th>코드 / 실적</th><th>{H.cols.shipper}</th><th>{H.cols.expires}</th><th>{H.cols.days}</th></tr></thead><tbody>{rows(list)}</tbody></table>
+            {items === null && <p className="expiry-empty">{error === null ? "알림을 불러오는 중…" : "알림을 불러오지 못했습니다"}</p>}
+            {items !== null && list.length === 0 && <p className="expiry-empty">{H.none}</p>}
+          </div>
+        </section>
+        {selected && <aside id="expiry-detail-panel" className="expiry-detail-panel" aria-labelledby="expiry-detail-title">
+          <div className="expiry-detail-header"><h2 id="expiry-detail-title">만료 상세</h2><button ref={closeButton} type="button" onClick={closeDetail} aria-label="상세 닫기">×</button></div>
+          <div className="expiry-detail-identity"><ExpiryIcon kind={selected.kind} /><strong>{selected.record_no}</strong><span className={`expiry-days ${selected.days_left <= ONE_MONTH ? "urgent" : ""}`}>{A.days(selected.days_left)}</span></div>
+          <h3>기본 정보</h3>
+          <dl><div><dt>작업 화주</dt><dd>{selected.shipperName}</dd></div><div><dt>구분</dt><dd>{H.boxTitle[selected.kind]}</dd></div><div><dt>만료일</dt><dd>{fmtDate(selected.expires_on)}</dd></div></dl>
+          <h3>확인할 사항</h3><Detail a={selected} shipper={selected.shipperName} />
+        </aside>}
         </div>
-      </section>
-      {selected && <aside id="expiry-detail-panel" className="expiry-detail-panel" aria-labelledby="expiry-detail-title">
-        <div className="expiry-detail-header"><h2 id="expiry-detail-title">만료 상세</h2><button ref={closeButton} type="button" onClick={closeDetail} aria-label="상세 닫기">×</button></div>
-        <div className="expiry-detail-identity"><ExpiryIcon kind={selected.kind} /><strong>{selected.record_no}</strong><span className={`expiry-days ${selected.days_left <= ONE_MONTH ? "urgent" : ""}`}>{A.days(selected.days_left)}</span></div>
-        <h3>기본 정보</h3>
-        <dl><div><dt>작업 화주</dt><dd>{selected.shipperName}</dd></div><div><dt>구분</dt><dd>{H.boxTitle[selected.kind]}</dd></div><div><dt>만료일</dt><dd>{fmtDate(selected.expires_on)}</dd></div></dl>
-        <h3>확인할 사항</h3><Detail a={selected} shipper={selected.shipperName} />
-      </aside>}
       </div>
       {expired.length > 0 && (
         <details style={{ marginTop: space.sm }}>
