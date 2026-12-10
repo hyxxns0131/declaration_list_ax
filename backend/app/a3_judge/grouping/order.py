@@ -36,7 +36,25 @@ def effective_sort_by(sort_by: list[str] | None, basis: object) -> list[str]:
 
 def sort_rows(rows: list[HistoryRow], sort_by: list[str] | None) -> list[HistoryRow]:
     keys = [SORT_KEYS[k] for k in (sort_by or []) if k in SORT_KEYS]
-    if not keys:
-        return list(rows)
-    # 빈 값은 뒤로 (값이 있는 행이 먼저)
-    return sorted(rows, key=lambda r: tuple((f(r) == "", f(r)) for f in keys))
+    out = (
+        sorted(rows, key=lambda r: tuple((f(r) == "", f(r)) for f in keys)) if keys else list(rows)
+    )  # 빈 값은 뒤로 (값이 있는 행이 먼저)
+    return _children_after_parent(out)
+
+
+def _children_after_parent(rows: list[HistoryRow]) -> list[HistoryRow]:
+    """세트 나눔 짝 행(parent_row_id)은 원래 행 바로 아래에(12/10 LSY: 영문명 '- SPOON' 정렬로 떨어지던 것)."""
+    ids = {r.row_id for r in rows}
+    kids: dict[str, list[HistoryRow]] = {}
+    for r in rows:
+        if r.parent_row_id and r.parent_row_id in ids:
+            kids.setdefault(r.parent_row_id, []).append(r)
+    if not kids:
+        return rows
+    out: list[HistoryRow] = []
+    for r in rows:
+        if r.parent_row_id and r.parent_row_id in ids:
+            continue
+        out.append(r)
+        out.extend(kids.get(r.row_id, []))
+    return out

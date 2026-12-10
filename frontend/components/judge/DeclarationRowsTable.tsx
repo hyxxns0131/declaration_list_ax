@@ -167,6 +167,8 @@ export function DeclarationRowsTable({
         </thead>
         <tbody>
           {rows.map((row, r) => {
+            const rowIds = new Set(rows.map((x) => x.row_id));
+            const setParents = new Set(rows.map((x) => x.parent_row_id).filter((x): x is string => !!x));
             const why = attention(row);
             // 표에 안 보이는 칸(반입일 등) 때문에 ⚠가 뜰 수도 있어서 행의 모든 칸을 본다(12/09 LSY)
             const allCols = [
@@ -209,7 +211,7 @@ export function DeclarationRowsTable({
                       style={{
                         color: colors.mismatch,
                         fontWeight: 700,
-                        marginLeft: 4,
+                        marginLeft: 4, // 짝 행은 연결선 오른쪽으로
                       }}
                     >
                       ⚠
@@ -239,6 +241,11 @@ export function DeclarationRowsTable({
                       {...grid.cellProps(r, c)}
                       style={{
                         ...td,
+                        // 세트 나눔(12/10 LSY): 첫 칸에 연결선 자리, 짝 행은 들여쓰고 글자 조금 작게
+                        ...(c === 0 && (row.parent_row_id || setParents.has(row.row_id))
+                          ? { position: "relative" as const, paddingLeft: row.parent_row_id ? 30 : undefined }
+                          : {}),
+                        ...(row.parent_row_id ? { fontSize: font.sm } : {}),
                         outline: "none",
                         // 탭 4는 선택 테두리 없음(12/01). 빨강 칸만 왼쪽 굵은 줄
                         boxShadow:
@@ -266,16 +273,13 @@ export function DeclarationRowsTable({
                             : undefined
                       }
                     >
+                      {c === 0 && (
+                        <SetLine
+                          parent={setParents.has(row.row_id)}
+                          child={!!row.parent_row_id && rowIds.has(row.parent_row_id)}
+                        />
+                      )}
                       <span>
-                        {/* 세트 나눔 짝 행(12/09): 맨 앞 칸에 └ — 위 행과 한 세트 */}
-                        {c === 0 && row.parent_row_id && (
-                          <span
-                            title={JUDGE.specSet.childMark}
-                            style={{ color: colors.muted, marginRight: 4 }}
-                          >
-                            └
-                          </span>
-                        )}
                         {column === MODEL_COLUMN && !onOpen ? (
                           <>
                             <span
@@ -433,5 +437,33 @@ export function DeclarationRowsTable({
         </div>
       )}
     </div>
+  );
+}
+
+
+/** 세트 나눔 연결선(12/10 LSY): 원래 행 첫 칸 글자 아래에서 내려와 짝 행 글자 앞으로 둥글게 꺾이는 굵은 선 */
+const SET_LINE = `3px solid ${colors.primary}55`; // 웹 강조색(tokens)을 연하게(12/10 LSY)
+const SET_X = 10;
+function SetLine({ parent, child }: { parent: boolean; child: boolean }) {
+  const base = { position: "absolute" as const, left: SET_X, pointerEvents: "none" as const };
+  return (
+    <>
+      {parent && <span aria-hidden style={{ ...base, top: 30, bottom: -1, borderLeft: SET_LINE }} />}
+      {child && (
+        <span
+          aria-hidden
+          title={JUDGE.specSet.childMark}
+          style={{
+            ...base,
+            top: -1,
+            height: 16,
+            width: 14,
+            borderLeft: SET_LINE,
+            borderBottom: SET_LINE,
+            borderBottomLeftRadius: 9,
+          }}
+        />
+      )}
+    </>
   );
 }
