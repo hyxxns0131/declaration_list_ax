@@ -544,9 +544,9 @@ export const SETTINGS = {
   orderDown: "↓",
   // ⑤ 규칙 버전 보기(읽기 전용, AGENTS 5-6). 과거 기록은 현재 설정·검역이력에 쓰지 않는다
   versions: {
-    title: "규칙 버전 보기",
+    title: "규칙 타임라인",
     sub: "지금 규칙과 결과물, 지난 규칙 기간의 기록을 봅니다. 과거 기록은 읽기 전용이며 지금 작업에 반영되지 않습니다.",
-    open: "규칙 버전 보기 →",
+    open: "규칙 타임라인 →",
     backToRules: "← 규칙 설정",
     pickLabel: "보기",
     current: "지금 보기 (적용 중인 규칙)",

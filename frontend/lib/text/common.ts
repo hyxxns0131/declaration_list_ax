@@ -18,7 +18,7 @@ export const T = {
     list: { upload: "서류 올리기·추출", review: "서류 대조·검수", table: "완성된 검역 리스트" },
     judge: { all: "전체 등록 사항", groups: "판단·수정", evidence: "판단 근거", items: "품목사항" },
     itemSheet: { all: "검역이력" },
-    settings: { shippers: "화주 선택·관리", rules: "규칙 설정", versions: "규칙 버전 보기" },
+    settings: { shippers: "화주 선택·관리", rules: "규칙 설정", versions: "규칙 타임라인" },
     connections: { all: "전체 연결", ai: "AI 모델" },
   },
   // 작업 화주 (탭 1 기업 설정 첫 화면에서 고름, 모든 탭 공용. HS 요청 11/25)
@@ -30,9 +30,9 @@ export const T = {
     needFirst: "왼쪽 사이드바 화주 목록에서 화주를 먼저 고르세요. 고른 화주의 자료만 이 화면에 보입니다.",
   },
   // 사이드바 접기 버튼 (☰). 상태는 브라우저 localStorage "dl_sidebar_open"
-  sidebar: { open: "사이드바 열기", close: "사이드바 닫기", versions: "규칙 버전 보기" },
+  sidebar: { open: "사이드바 열기", close: "사이드바 닫기", versions: "규칙 타임라인" },
   // 오른쪽 위 연결 배지와 이름 사이 버튼(HS 12/10: 사이드바 아래 작은 링크에서 옮김)
-  ruleTimeline: { label: "규칙 타임라인", hint: "규칙 버전 보기: 지금 규칙·결과물과 지난 규칙 기간 기록" },
+  ruleTimeline: { label: "규칙 타임라인", hint: "지금 규칙·결과물과 지난 규칙 기간 기록 보기" },
   // 사용자 이름에 마우스를 올리면 뜨는 연결 상태 창(예전 탭 5, 12/06)
   conn: {
     title: (ok: number, total: number) => `연결 상태 · ${ok}/${total} 연결됨`,
