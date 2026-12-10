@@ -90,6 +90,8 @@ class Settings(BaseSettings):
     # 6. Supabase (읽기만. 쓰기는 PM 스크립트)
     supabase_url: str = ""
     supabase_anon_key: str = ""
+    # 통관고유부호 HMAC 키(화주 공유 표 shippers.code_hmac, 마이그레이션 20261210000000). 팀 공유·저장소 제외
+    shipper_code_pepper: str = ""
 
     # 업무 수치 (법령·실무 규칙. 코드에 숫자를 박지 않는다, AGENTS 0-5)
     # 정밀검사 실적 유효기간: 승인일 + 5년 (SAMC 실무 규칙) — 근거 조항 최신본 확인 필요
