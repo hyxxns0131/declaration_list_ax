@@ -127,7 +127,8 @@ def split_row(row: HistoryRow, ctx: JudgeContext) -> list[HistoryRow]:
                         target.cells[col] = cell.model_copy(deep=True)
         suffix = "·".join(names)
         note = f"세트 나눔: 성적서 검체 {suffix} → {cond}"
-        target.set_ai(C_SPEC, cond, [ev("TEST_REPORT", TAG, note)], flag="need_check", memo=note)
+        # 나눈 칸은 성적서 검체 그대로라 노란 확인 칸으로 두지 않음 — 확인은 비고 한 줄로(12/10 LSY: 칸마다 노랑이 너무 많음)
+        target.set_ai(C_SPEC, cond, [ev("TEST_REPORT", TAG, note)], flag="ok", memo=note)
         if base:
             name_cell = target.cells.get(C_NAME_EN)
             if not (name_cell and name_cell.final_value is not None):
@@ -135,9 +136,9 @@ def split_row(row: HistoryRow, ctx: JudgeContext) -> list[HistoryRow]:
                     C_NAME_EN,
                     f"{base}{SUFFIX_SEP}{suffix}" if suffix else base,
                     [ev("RULE", TAG, "세트 나눔: 영문명 뒤에 구성품")],
-                    flag="need_check",
+                    flag="ok",
                 )
-        warn = f"세트를 재질 구분별 {len(groups)}행으로 나눔 — 확인 필요"
+        warn = f"세트를 재질 구분별 {len(groups)}행으로 나눔"
         if _part_materials_differ(row, ctx):
             warn += " · 구성품마다 성적서 재질이 다름(재질은 그대로 둠)"
         target.set_note(TAG, warn)

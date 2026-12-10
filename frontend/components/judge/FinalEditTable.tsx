@@ -6,6 +6,7 @@
 // - 승인된 행·계산 칸(가격(USD)·환율)은 고치지 않는다.
 // - 행이 많을 때(화주당 100~400행): 거르기(찾기·확인할 것만·승인 행), 머리글·왼쪽 두 칸 고정, 줄마다 따로 그림
 //   (칸을 옮길 때 바뀐 줄만 다시 그린다 — 400행에서 방향키가 느리던 것, 12/01). 담당: LSY
+import { SetConnector } from "@/components/judge/SetConnector";
 import { useRouter } from "next/navigation";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ClipboardEvent, CSSProperties, DragEvent, KeyboardEvent, MouseEvent } from "react";
@@ -310,11 +311,9 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, sel
                 {box}
                 <span style={{ whiteSpace: "nowrap" }}>
                   {line.newGroup ? v : ""}
-                  {/* 세트 나눔 짝 행(12/09): └ = 위 행과 한 세트 */}
+                  {/* 세트 나눔 짝 행(12/09): 연결선 = 위 행과 한 세트 */}
                   {line.row.parent_row_id && (
-                    <span title={JUDGE.specSet.childMark} style={{ color: colors.muted, marginLeft: 4 }}>
-                      └
-                    </span>
+<SetConnector />
                   )}
                 </span>
                 <span title={warn ? tip : undefined} style={{ textAlign: "center", display: "block", padding: "6px 0", margin: "-6px 0" }}>{warn}</span>
