@@ -148,7 +148,7 @@ export function DeclarationRowsTable({
         aria-label={P.gridLabel}
       >
         <colgroup>
-          <col style={{ width: rows.some((x) => x.parent_row_id) ? 44 : 28 }} />
+          <col style={{ width: 28 }} />
           {COLS.map((c) => (
             <col key={c} style={{ width: colWidth(c) }} />
           ))}
@@ -156,7 +156,7 @@ export function DeclarationRowsTable({
         </colgroup>
         <thead>
           <tr>
-            <th style={{ ...th, width: rows.some((x) => x.parent_row_id) ? 44 : 28 }} />
+            <th style={{ ...th, width: 28 }} />
             {COLS.map((c) => (
               <th key={c} style={{ ...th, whiteSpace: "nowrap" }} title={c}>
                 {c.split(" (")[0]}
@@ -202,13 +202,8 @@ export function DeclarationRowsTable({
                 {/* 마우스 올림 범위 = 칸 전체(12/09 LSY: ⚠ 글자만으로는 너무 작아 잘 안 잡힘) */}
                 <td
                   title={why || hasYellow(row, COLS, req) ? tip : undefined}
-                  style={{ ...td, whiteSpace: "nowrap", position: "relative" }}
+                  style={{ ...td, whiteSpace: "nowrap" }}
                 >
-                  {/* 세트 나눔(12/10 LSY): 원래 행 ⚠ 아래에서 짝 행까지 이어지는 선 + 짝 행 들여쓰기 */}
-                  <SetLine
-                    parent={setParents.has(row.row_id)}
-                    child={!!row.parent_row_id && rowIds.has(row.parent_row_id)}
-                  />
                   {why ? (
                     <span
                       title={tip}
@@ -216,7 +211,7 @@ export function DeclarationRowsTable({
                       style={{
                         color: colors.mismatch,
                         fontWeight: 700,
-                        marginLeft: row.parent_row_id ? 20 : 4, // 짝 행은 연결선 오른쪽으로
+                        marginLeft: 4, // 짝 행은 연결선 오른쪽으로
                       }}
                     >
                       ⚠
@@ -229,7 +224,7 @@ export function DeclarationRowsTable({
                         style={{
                           color: YELLOW_MARK,
                           fontWeight: 700,
-                          marginLeft: row.parent_row_id ? 20 : 4,
+                          marginLeft: 4,
                         }}
                       >
                         ⚠
@@ -246,7 +241,11 @@ export function DeclarationRowsTable({
                       {...grid.cellProps(r, c)}
                       style={{
                         ...td,
-                        ...(c === 0 && row.parent_row_id ? { paddingLeft: 18 } : {}), // 짝 행 들여쓰기
+                        // 세트 나눔(12/10 LSY): 첫 칸에 연결선 자리, 짝 행은 들여쓰고 글자 조금 작게
+                        ...(c === 0 && (row.parent_row_id || setParents.has(row.row_id))
+                          ? { position: "relative" as const, paddingLeft: row.parent_row_id ? 30 : undefined }
+                          : {}),
+                        ...(row.parent_row_id ? { fontSize: font.sm } : {}),
                         outline: "none",
                         // 탭 4는 선택 테두리 없음(12/01). 빨강 칸만 왼쪽 굵은 줄
                         boxShadow:
@@ -274,6 +273,12 @@ export function DeclarationRowsTable({
                             : undefined
                       }
                     >
+                      {c === 0 && (
+                        <SetLine
+                          parent={setParents.has(row.row_id)}
+                          child={!!row.parent_row_id && rowIds.has(row.parent_row_id)}
+                        />
+                      )}
                       <span>
                         {column === MODEL_COLUMN && !onOpen ? (
                           <>
@@ -436,29 +441,26 @@ export function DeclarationRowsTable({
 }
 
 
-/** 세트 나눔 연결선(12/10 LSY): 원래 행은 ⚠ 아래부터 칸 끝까지 세로선, 짝 행은 위에서 내려와 오른쪽(들여쓴 값)으로 꺾임 */
+/** 세트 나눔 연결선(12/10 LSY): 원래 행 첫 칸 글자 아래에서 내려와 짝 행 글자 앞으로 둥글게 꺾이는 굵은 선 */
+const SET_LINE = `3px solid #5b7fb0`;
+const SET_X = 10;
 function SetLine({ parent, child }: { parent: boolean; child: boolean }) {
-  const line = `2px solid ${colors.muted}`;
+  const base = { position: "absolute" as const, left: SET_X, pointerEvents: "none" as const };
   return (
     <>
-      {parent && (
-        <span aria-hidden style={{ position: "absolute", left: 9, top: 30, bottom: -1, borderLeft: line }} />
-      )}
+      {parent && <span aria-hidden style={{ ...base, top: 30, bottom: -1, borderLeft: SET_LINE }} />}
       {child && (
         <span
           aria-hidden
           title={JUDGE.specSet.childMark}
           style={{
-            position: "absolute",
-            left: 9,
+            ...base,
             top: -1,
-            height: 19,
-            width: 12,
-            borderLeft: line,
-            borderBottom: line,
-            borderBottomLeftRadius: 8,
-            zIndex: 1,
-            pointerEvents: "none",
+            height: 16,
+            width: 14,
+            borderLeft: SET_LINE,
+            borderBottom: SET_LINE,
+            borderBottomLeftRadius: 9,
           }}
         />
       )}
