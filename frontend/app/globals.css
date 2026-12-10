@@ -327,3 +327,21 @@ main table { font-variant-numeric: tabular-nums; }
 
 /* 사이드바 선 아이콘(HS 12/10): 다른 메뉴는 회청색, 선택 메뉴는 글자색(파랑) 그대로 */
 .shell-sidebar > div > nav a:not([aria-current="page"]) .nav-line-icon { color: #6b7f9e; }
+
+/* 품목사항 내려받기 버튼 2개(HS 12/10, 검토용 전체 엑셀 · 신고용 ZIP): 흰 캡슐 + 연회색 테두리 + 진한 남색 글자·아이콘(시안).
+   이 두 버튼에만(.btn-download-pill). 공통 버튼·.btn-soft는 그대로 */
+.btn-soft.btn-download-pill {
+  background: #fff; border-color: #d9dee7 !important; max-width: 100%;
+  white-space: normal !important; text-align: left; /* 칸이 버튼보다 좁을 때만 글자가 버튼 안에서 줄바꿈(잘림 방지) */
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.btn-soft.btn-download-pill:hover:not(:disabled) { background: #f6f8fb; border-color: #c8d0dc !important; box-shadow: 0 2px 6px rgba(16, 24, 40, 0.08); transform: none; }
+.btn-soft.btn-download-pill:active:not(:disabled) { background: #eef1f6; box-shadow: none; transform: none; }
+.btn-soft.btn-download-pill:focus-visible { outline: 2px solid #2463d6; outline-offset: 3px; }
+/* 비활성: 흐린 글자·그림자 없음 / 받는 중(aria-busy): 글자 그대로 + 도는 원 */
+.btn-soft.btn-download-pill:disabled:not([aria-busy="true"]) { background: #f7f8fa; color: #a3adbd !important; border-color: #e5e8ee !important; box-shadow: none; }
+.btn-soft.btn-download-pill[aria-busy="true"] { cursor: progress !important; opacity: 1 !important; }
+.btn-pill-spinner { box-sizing: border-box; width: 16px; height: 16px; flex: none; border-radius: 50%; border: 2px solid rgba(31, 43, 70, 0.2); border-top-color: #1f2b46; animation: pill-spin 0.8s linear infinite; }
+@keyframes pill-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .btn-pill-spinner { animation: none; border-top-color: rgba(31, 43, 70, 0.2); border-right-color: #1f2b46; } }
