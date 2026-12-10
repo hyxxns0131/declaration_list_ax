@@ -17,6 +17,7 @@
   "record_spec_overrides": [],
   "spec_from_test_limits": true,
   "record_spec_match": "inherit",
+  "split_row_by_spec_class": false,
   "spec_option_exclude": [],
   "color_skip_on_top": false,
   "color_check": true,

@@ -8,6 +8,7 @@ import { changeRows, type ChangeRow } from "@/components/settings/changeRows";
 import { forget as forgetDriveFolder } from "@/components/settings/driveFolderCache";
 import { DryRunCompare } from "@/components/settings/DryRunCompare";
 import { NewShipperDialog } from "@/components/settings/NewShipperDialog";
+import { DriveOpenButton } from "@/components/settings/DriveOpenButton";
 import { RuleGroups } from "@/components/settings/RuleGroups";
 import { SaveConfirmDialog, type Unconfirmed } from "@/components/settings/SaveConfirmDialog";
 import { DEFAULT_SHIPPERS } from "@/components/settings/ShipperPicker";
@@ -318,6 +319,8 @@ export function ShipperManager({
               }}
             >
               <h2 style={{ margin: 0, fontSize: font.xl, fontWeight: 700, color: colors.text, minWidth: 0 }}>{name}</h2>
+              {/* 화주명 바로 오른쪽: 연결된 드라이브 폴더를 새 탭으로(12/10, 사이드바 📁에서 옮김). key = 화주 → 바뀌면 안내 초기화 */}
+              {current && <DriveOpenButton key={current} shipperId={current} name={name} />}
               <div style={{ marginLeft: "auto", display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap" }}>
                 {dirty && <span style={{ color: colors.edited, fontSize: font.sm }}>✎ {SETTINGS.unsaved}</span>}
                 {current && (

@@ -3,9 +3,7 @@
 // - 화주명 클릭 = 공통 작업 화주 바꾸기(useShipper.setShipperId, 모든 탭이 같은 값)
 // - 화주명 옆 [⚙ 화주설정] = 그 화주의 설정 팝업(ShipperManager 한 화주 모드). 작업 화주는 바꾸지 않는다.
 //   두 버튼은 서로 감싸지 않는 별개 버튼이라 클릭이 섞이지 않는다.
-// - 화주명 옆 [📁](12/09) = 그 화주에 연결된 드라이브 폴더를 새 탭으로 연다(작업 화주는 바꾸지 않음). 주소는 누를 때마다
-//   서버(open-url: 저장된 연결만, 드라이브는 읽기만)에서 받고, 드라이브 폴더 주소일 때만 연다. 주소·폴더 ID는 화면에 보이지 않는다.
-//   팝업 차단을 피하려고 누른 순간 빈 탭을 먼저 열고, 주소를 못 받으면 그 탭을 닫고 이유를 목록 아래에 보인다.
+// - 드라이브 폴더 열기는 화주설정 창 상단 [구글 드라이브로 이동하기](DriveOpenButton)로 옮겼다(12/10, 예전 화주명 옆 📁).
 // - 목록 아래 [＋ 화주 추가] = 기존 등록 창. 등록·삭제 뒤 notifyShippersChanged로 공통 목록을 바로 다시 읽는다.
 //   등록 성공(2차 기업 미팅 12/08): 창을 닫고 목록을 다시 읽은 뒤 새 화주를 작업 화주로 고르고, 그 화주의 설정 팝업을
 //   바로 연다(공통 기본 규칙이 들어간 상태). 실패하면 등록 창이 입력값과 오류를 그대로 보이고 설정은 열지 않는다.
@@ -16,13 +14,10 @@
 import { type CSSProperties, type ReactNode, useCallback, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
-import { isDriveFolderUrl } from "@/components/settings/driveFolderCache";
 import { NewShipperDialog } from "@/components/settings/NewShipperDialog";
 import { ShipperManager } from "@/components/settings/ShipperManager";
 import { Modal } from "@/components/ui/Modal";
 import { colors, font, space } from "@/components/ui/tokens";
-import { ApiError } from "@/lib/api/client";
-import { getDriveFolderOpenUrl } from "@/lib/api/settings";
 import { notifyShippersChanged, useShipper } from "@/lib/hooks/useShipper";
 import { SETTINGS } from "@/lib/text/settings";
 
@@ -71,29 +66,6 @@ export function ShipperSidebarList({ open }: { open: boolean }) {
   const [dirty, setDirty] = useState(false);
   const [adding, setAdding] = useState(false);
   const onDirtyChange = useCallback((d: boolean) => setDirty(d), []);
-  const [driveBusy, setDriveBusy] = useState<string | null>(null);
-  const [driveMsg, setDriveMsg] = useState<{ id: string; text: string } | null>(null);
-
-  const openDrive = async (id: string) => {
-    if (driveBusy) return; // 두 번 눌러 탭이 여러 개 열리지 않게
-    setDriveMsg(null);
-    const tab = window.open("", "_blank"); // 누른 순간 열어야 팝업 차단을 피한다
-    if (tab) tab.opener = null;
-    setDriveBusy(id);
-    try {
-      const r = await getDriveFolderOpenUrl(id);
-      if (!isDriveFolderUrl(r.url)) throw new Error("bad_url");
-      if (tab) tab.location.href = r.url;
-      else setDriveMsg({ id, text: S.drivePopupBlocked });
-    } catch (e) {
-      tab?.close();
-      const code = e instanceof ApiError ? e.code : "";
-      setDriveMsg({ id, text: S.driveErrors[code] ?? S.driveErrorDefault });
-    } finally {
-      setDriveBusy(null);
-    }
-  };
-
   const closeSettings = () => {
     // 공통 Modal은 Esc를 window에서 받아, 팝업 안의 창(시험 실행·삭제 확인)에서 Esc를 누르면 이 팝업의 onClose도 불린다.
     // 안쪽 창이 열려 있으면(대화상자 2개 이상) 그 창만 닫히게 무시한다.
@@ -182,22 +154,6 @@ export function ShipperSidebarList({ open }: { open: boolean }) {
               {open && (
                 <button
                   type="button"
-                  aria-label={S.driveAria(s.display_name)}
-                  title={driveBusy === s.shipper_id ? S.driveOpening : S.driveAria(s.display_name)}
-                  aria-busy={driveBusy === s.shipper_id}
-                  disabled={driveBusy !== null}
-                  onClick={(e) => {
-                    e.stopPropagation(); // 화주 선택으로 번지지 않게(작업 화주는 그대로)
-                    void openDrive(s.shipper_id);
-                  }}
-                  style={{ ...gearBtn, cursor: driveBusy ? "wait" : "pointer" }}
-                >
-                  {S.drive}
-                </button>
-              )}
-              {open && (
-                <button
-                  type="button"
                   aria-label={S.settingsAria(s.display_name)}
                   title={S.settingsAria(s.display_name)}
                   onClick={(e) => {
@@ -214,15 +170,6 @@ export function ShipperSidebarList({ open }: { open: boolean }) {
           );
         })}
       </ul>
-
-      {open && driveMsg && (
-        <div
-          role="alert"
-          style={{ fontSize: font.sm, color: colors.text, padding: `${space.xs}px ${space.sm}px`, lineHeight: 1.45 }}
-        >
-          <strong>{nameOf(driveMsg.id)}</strong> · {driveMsg.text}
-        </div>
-      )}
 
       <button
         type="button"

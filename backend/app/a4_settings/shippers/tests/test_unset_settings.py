@@ -30,7 +30,8 @@ def _new(rules, code="TEST000000003", name="무역 상사") -> str:
 
 
 def _rule_keys(rules) -> set[str]:
-    return set(service.rule_index(service.catalog(rules)))
+    """미설정으로 시작하는 업무 규칙 키. never_unset 규칙(세트 행 나누기, 12/10)은 기본값으로 확정 상태라 뺀다."""
+    return set(service.rule_index(service.catalog(rules))) - engine.never_unset_keys(rules)
 
 
 def test_new_shipper_all_rules_unset_and_empty(rules):

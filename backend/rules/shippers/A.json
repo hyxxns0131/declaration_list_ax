@@ -8,6 +8,7 @@
   "merge_spare_parts": true,
   "product_name_with_model": true,
   "spare_same_as_model": true,
+  "split_row_by_spec_class": false,
   "color_check": false,
   "spec_option_exclude": ["깊이 2.5cm 이상"],
   "color_skip_on_top": true,

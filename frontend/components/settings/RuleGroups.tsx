@@ -518,16 +518,17 @@ export function RuleGroups({
                   </Note>
                 )}
                 {r.key === "folder_search_basis" && (
-                  // [검색 확인]: 저장된 기준으로 실제 드라이브 검색(12/07). key = 화주·고른 값 → 바뀌면 이전 알림 초기화
+                  // [검색 확인]: 저장된 기준으로 실제 드라이브 검색(12/07). key = 화주·고른 값 → 바뀌면 이전 알림 초기화.
+                  // 같은 줄의 ReferenceUpload와 key가 같으면 key가 바뀔 때 이전 버튼이 남아 두 개로 보인다(12/10) → 앞말로 구분
                   <FolderSearchCheck
-                    key={`${String(values.shipper_id ?? "")}|${String(v ?? "")}`}
+                    key={`check|${String(values.shipper_id ?? "")}|${String(v ?? "")}`}
                     shipperId={String(values.shipper_id ?? "")}
                     unsaved={unsaved}
                   />
                 )}
                 {r.key === "folder_search_basis" && (
                   <ReferenceUpload
-                    key={`${String(values.shipper_id ?? "")}|${String(v ?? "")}`}
+                    key={`upload|${String(values.shipper_id ?? "")}|${String(v ?? "")}`}
                     shipperId={String(values.shipper_id ?? "")}
                     basis={String(v ?? "")}
                     unsaved={unsaved}

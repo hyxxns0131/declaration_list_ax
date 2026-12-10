@@ -344,31 +344,78 @@ export const getRuleVersion = (id: string, versionId: number) =>
     `${versionsBase(id)}/${encodeURIComponent(String(versionId))}`,
   );
 
-export interface ReferenceSelection {
-  names: string[];
-  model: string;
+/** '자료 폴더 정리' 파일 1개(12/10 자동 분류): JSON은 내용(text)을 같이 보낸다. models·record = 담당자 지정(빈 값이면 자동). 승인일은 보내지 않는다(원본에서만, 12/10 HS).
+ * send=false = 이미 배치한 파일(같이 고른 근거로만 쓰고 보내지 않음) */
+export interface ReferenceItem {
+  name: string;
+  text?: string | null;
+  models: string[];
   record: string;
-  approved: string | null;
+  send: boolean;
 }
 
-interface ReferencePlacement {
-  paths: string[];
+/** 파일·작업 상태: planned 배치 예정, need_check 담당자 확인 필요, saved 새로 업로드, already 이미 배치됨, failed 실패, skipped 미처리 */
+export type ReferenceFileStatus = "planned" | "need_check" | "saved" | "already" | "failed" | "skipped";
+
+export interface ReferenceTarget {
+  path: string;
+  bundle: string;
+  status: ReferenceFileStatus;
+  reason: string;
+}
+
+export interface ReferenceFileView {
+  name: string;
+  kind: string;
+  models: string[];
+  record: string;
+  approved: string;
+  evidence: string[];
+  copy_name: string;
+  status: ReferenceFileStatus;
+  reason: string;
+  targets: ReferenceTarget[];
+}
+
+export interface ReferencePlan {
+  basis: string;
   key: string;
-  saved: number;
-  already: number;
+  files: ReferenceFileView[];
+  file_count: number;
+  need_check: number;
+  targets: number;
+  bundles: { label: string; files: string[] }[];
+  // 저장 결과(보낸 파일만): 작업(파일 × 목적지) 기준 개수 + 파일 기준 개수
+  saved?: number;
+  already?: number;
+  failed?: number;
+  skipped?: number;
+  files_by_status?: Partial<Record<ReferenceFileStatus, number>>;
+}
+
+/** 사본 저장 진행 상태(서버가 실제로 처리한 작업 수). 시작 전이면 total 0 */
+export interface ReferenceProgress {
+  total: number;
+  done: number;
+  running: boolean;
 }
 
 const referenceUploadPath = (id: string) => `/settings/shippers/${encodeURIComponent(id)}/reference-upload`;
 
-export const previewReferenceUpload = (id: string, selection: ReferenceSelection) =>
-  api<ReferencePlacement>(`${referenceUploadPath(id)}/preview`, { method: "POST", body: JSON.stringify(selection) });
+export const classifyReferenceUpload = (id: string, items: ReferenceItem[]) =>
+  api<ReferencePlan>(`${referenceUploadPath(id)}/classify`, { method: "POST", body: JSON.stringify({ items }) });
 
-export function saveReferenceUpload(id: string, selection: ReferenceSelection, files: File[], key: string) {
+export const previewReferenceUpload = (id: string, items: ReferenceItem[]) =>
+  api<ReferencePlan>(`${referenceUploadPath(id)}/preview`, { method: "POST", body: JSON.stringify({ items }) });
+
+export const getReferenceUploadProgress = (id: string, key: string) =>
+  api<ReferenceProgress>(`${referenceUploadPath(id)}/progress?key=${encodeURIComponent(key)}`);
+
+/** 고른 목록 전체(items)와 보낼 파일(send)만 올린다. 보낸 JSON은 서버가 받은 내용으로 다시 분류한다 */
+export function saveReferenceUpload(id: string, items: ReferenceItem[], files: File[], key: string) {
   const body = new FormData();
   for (const file of files) body.append("files", file);
   body.set("key", key);
-  body.set("model", selection.model);
-  body.set("record", selection.record);
-  if (selection.approved) body.set("approved", selection.approved);
-  return api<ReferencePlacement>(referenceUploadPath(id), { method: "POST", body });
+  body.set("items", JSON.stringify(items));
+  return api<ReferencePlan>(referenceUploadPath(id), { method: "POST", body });
 }

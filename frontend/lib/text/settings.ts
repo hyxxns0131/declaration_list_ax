@@ -79,6 +79,8 @@ export const SETTINGS = {
       "켜면 다른 근거가 없을 때 성적서 기준 수치(단위)로 재질 구분을 짐작해 '확인 필요'로 두고, 끄면 짐작하지 않습니다.",
     record_spec_match:
       "재질 구분이 같은 실적만: 구분이 다른 실적은 고르지 않습니다. 보지 않음: 구분이 달라도 고를 수 있습니다. 기존 규칙 따름: '같은 실적이면 재질 구분도 같게' 값을 따릅니다.",
+    split_row_by_spec_class:
+      "켜면 성적서 검체가 재질 구분을 둘 이상 낸 세트 행이 구분마다 한 행으로 나뉩니다(행 수가 늘어남, 담당자가 고친 값·승인 행은 그대로). 끄면 한 행을 유지하고 재질 구분 칸에 확인 표시를 남깁니다.",
     history_diff_column:
       "판단 화면 수정 표의 '같은 신고건 안 차이' 칸에 고른 칸을 보입니다. 기본값이면 자료 폴더 검색 기준(모델번호 → 한글 제품명, 실적번호 → 영문 제품명)을 따르고, 그 기준도 없으면 자동으로 고릅니다.",
     group_by_vessel: "모선이 다른 행은 다른 신고건으로 나뉩니다. 끄면 모선이 달라도 함께 묶일 수 있습니다.",
@@ -154,22 +156,64 @@ export const SETTINGS = {
     scope:
       "PC에서 고른 파일만 사본으로 둡니다(원본·선적서류는 그대로). 드라이브에 직접 올려 둔 파일은 찾거나 옮기지 않습니다.",
     byModel:
-      "모델번호 기준: 한 모델의 '{실적번호} 수입신고서.json'·'{모델명}.xlsx'·'{실적번호} 시험성적서.json'을 고르세요. 시험성적서는 '정밀실적 {실적번호} (승인일)' 폴더에 둡니다.",
+      "모델번호 기준: 여러 모델·실적의 파일을 한꺼번에 고르세요. 파일마다 모델 폴더에 나눠 두고, 시험성적서는 그 모델의 '정밀실적 {실적번호} (승인일)' 폴더에 둡니다(모델이 여럿이면 모델마다 사본).",
     byRecord:
-      "실적번호 기준: 한 실적의 수입신고서·시험성적서 JSON과 제품 PDF·PNG·JPG·XLSX를 고르세요(모두 있을 필요 없음).",
+      "실적번호 기준: 여러 실적의 수입신고서·시험성적서 JSON과 제품 PDF·PNG·JPG·XLSX를 한꺼번에 고르세요. 파일마다 실적 폴더에 나눠 둡니다.",
     unclear:
-      "모델명·실적번호·승인일은 원본 서류에서 확인한 값을 직접 넣으세요. 여러 모델·실적이 섞였으면 나눠서 올리세요.",
+      "근거(JSON 내용·파일 이름·등록 정보)가 없거나 서로 다르면 그 파일만 '담당자 확인 필요'로 둡니다. 원본 서류에서 확인한 모델·실적번호를 지정하세요. 승인일은 원본 JSON(시험성적서 approval_date·수입신고서 accepted_date)에서만 읽고, 없거나 서로 다르면 그 파일만 '승인일 확인 필요'로 저장에서 뺍니다.",
     files: "파일",
-    model: "모델명",
-    record: "실적번호",
-    approved: "실적 승인일(원본 서류에서 확인)",
-    preview: "배치 경로 확인",
-    target: "대상",
-    paths: "배치 예정 경로",
-    save: "사본 저장",
-    busy: "Drive 확인 중…",
-    done: (saved: number, already: number) => `배치 ${saved}개 · 이미 배치됨 ${already}개`,
+    steps: "① 파일 선택 → ② 자동 분류 → ③ 배치 경로 미리보기 → ④ 필요한 항목 지정 → ⑤ 사본 저장",
+    classifying: "자동 분류 중…",
+    preview: "배치 경로 미리보기",
+    previewing: "Drive에서 배치 경로 확인 중…",
+    save: (files: number, jobs: number) => `사본 저장 (파일 ${files}개 · 배치 작업 ${jobs}개)`,
     failed: "참고자료를 배치하지 못했습니다.",
+    classifyFailed: "자동 분류 실패",
+    previewFailed: "배치 경로 미리보기 실패",
+    saveFailed: "사본 저장 실패",
+    serverMismatch:
+      "(백엔드 서버가 이 화면보다 옛 버전일 수 있습니다. 백엔드 서버를 다시 켠 뒤 파일을 다시 고르세요.)",
+    selected: (n: number) => `선택한 파일 ${n}개`,
+    docsDir: "현품사진 및 한글표시 사항",
+    placeAt: (folder: string) => `배치 위치: ${folder}`,
+    more: "자세히",
+    hide: "접기",
+    pick: "지정",
+    moreReasons: (n: number) => `외 ${n}건`,
+    clear: "전체 비우기",
+    remove: "빼기",
+    duplicate: (n: number) => `이미 고른 파일 ${n}개는 다시 넣지 않았습니다.`,
+    sameName: (names: string) =>
+      `같은 이름의 다른 파일은 함께 고를 수 없어 넣지 않았습니다(이름을 바꿔 다시 고르세요): ${names}`,
+    stale: "파일이나 지정 값이 바뀌었습니다. 배치 경로를 다시 미리보기하세요.",
+    status: {
+      selected: "분류 전",
+      planned: "배치 예정",
+      need_check: "담당자 확인 필요",
+      saved: "새로 업로드",
+      already: "이미 배치됨",
+      failed: "실패",
+      skipped: "미처리",
+    } as Record<string, string>,
+    auto: "자동 분류",
+    evidence: "근거",
+    targets: "목적지",
+    copyName: (name: string) => `사본 이름: ${name}`,
+    pickTitle: "지정(원본 서류에서 확인한 값)",
+    pickModels: "모델(여러 개면 쉼표)",
+    pickRecord: "실적번호",
+    pickClear: "지정 지우기",
+    sending: "파일을 서버로 보내는 중…",
+    progress: (total: number, done: number) => `총 ${total}개 작업 중 ${done}개 처리`,
+    resultJobs: (saved: number, already: number, failed: number, skipped: number) =>
+      `이번 저장(배치 작업): 새로 업로드 ${saved}개 / 이미 배치됨 ${already}개 / 실패 ${failed}개 / 미처리 ${skipped}개`,
+    resultFiles: (saved: number, already: number, failed: number, skipped: number, need: number) =>
+      `파일 기준: 새로 업로드 ${saved}개 / 이미 배치됨 ${already}개 / 실패 ${failed}개 / 미처리 ${skipped}개 / 확인 필요(보내지 않음) ${need}개`,
+    retry: "실패·미처리 파일만 다시 미리보기",
+    fileList: "선택한 파일 목록",
+    nothingToSend: "보낼 파일이 없습니다(확인 필요 파일은 지정한 뒤 다시 미리보기하세요).",
+    excluded: (n: number) =>
+      `확인 필요 파일 ${n}개는 저장 대상에서 뺐습니다(승인일 확인 필요 파일은 원본 JSON의 날짜를 확인한 뒤 다시 고르세요).`,
   },
   sidebar: {
     title: "화주",
@@ -182,8 +226,8 @@ export const SETTINGS = {
     settingsAria: (name: string) => `${name} 화주설정 열기`,
     settingsTitle: (name: string) => `${name} — 화주설정`,
     add: "＋ 화주 추가",
-    // 화주명 옆 [📁] = 그 화주에 연결된 드라이브 폴더를 새 탭으로(12/09). 주소(폴더 ID)는 화면에 보이지 않는다
-    drive: "📁",
+    // 화주설정 창 상단 화주명 옆 버튼 = 그 화주에 연결된 드라이브 폴더를 새 탭으로(12/10, 예전 사이드바 📁). 주소(폴더 ID)는 화면에 보이지 않는다
+    drive: "구글 드라이브로 이동하기",
     driveAria: (name: string) => `${name} 드라이브 폴더 새 탭으로 열기`,
     driveOpening: "폴더 주소 확인 중…",
     driveErrors: {
@@ -536,6 +580,8 @@ export const SETTINGS = {
     decl: (i: number) => `신고건 ${i}`,
     changed: "바뀐 규칙",
     noChange: "바뀐 규칙 없음 (설정을 바꾼 뒤 시험 실행하세요)",
+    switches: "스위치 상태",
+    splitRows: (before: number, after: number) => `세트 나눔으로 생긴 행: ${before}개 → ${after}개`,
     on: "켬",
     off: "끔",
     none: "—",

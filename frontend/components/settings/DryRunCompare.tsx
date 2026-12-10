@@ -53,6 +53,22 @@ export function DryRunCompare({ result, onClose }: { result: DryRunOut; onClose:
         <Column title={`${D.before} (${result.row_count.before}행)`} decls={result.before} />
         <Column title={`${D.after} (${result.row_count.after}행)`} decls={result.after} />
       </div>
+      {result.switches && result.switches.length > 0 && (
+        <>
+          <h4>{D.switches}</h4>
+          <ul>
+            {result.switches.map((s) => (
+              <li key={s.key}>
+                {s.label}: {show(s.before)} → {show(s.after)}
+                <span style={{ color: colors.muted, fontSize: font.sm }}>
+                  {" "}
+                  · {D.splitRows(s.split_rows.before, s.split_rows.after)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
       <h4>{D.changed}</h4>
       {result.changed.length === 0 ? (
         <p style={{ color: colors.muted }}>{D.noChange}</p>
