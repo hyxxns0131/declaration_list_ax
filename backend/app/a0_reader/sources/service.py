@@ -27,7 +27,7 @@ CATEGORY_LABEL = {"shipping_docs": "선적서류", "intake": "서류 접수"}
 # 검역 리스트가 아닌 서류(성적서·수입신고서는 탭 2, 검역 이력·품목사항 시트는 결과물)
 SKIP_KINDS = {"test_report", "import_decl", "history_sheet", "item_sheet"}
 # 서류 접수/{화주}/현품사진 및 한글표시 사항/{모델}/ 은 모델 자료(재질 근거 ④, 탭 4)라 선적 건이 아니다(공유 드라이브 지도 11/28)
-SKIP_PATH_WORDS = ("현품사진", "정밀실적", "처리완료", "확인 필요")
+SKIP_PATH_WORDS = ("현품사진", "정밀실적", "처리완료", "처리 완료", "확인 필요", "결과물")  # 결과물 = 프로그램이 만든 시트
 DOC_EXTS = {".pdf", ".xlsx", ".xlsm", ".xls", ".csv", ".jpg", ".jpeg", ".png"}
 MAX_IMPORT = 20  # 한 번에 가져올 선적 건 수 상한(화면이 오래 멈추지 않게)
 
@@ -343,7 +343,9 @@ def _drive_label(item: dict) -> str:
 
 
 def _matches(path: list[str], shipper_id: str, display: str) -> bool:
-    keys = {shipper_id.upper(), samc_shipper(shipper_id), display}
+    # 결과물·접수 드라이브는 가명 폴더 'A사'를 쓴다 → 화면 이름 'A사(가전)'의 괄호 앞도 같은 화주로 본다(HS 12/10)
+    short = display.split("(")[0].strip()
+    keys = {shipper_id.upper(), samc_shipper(shipper_id), display, short} - {""}
     return any(seg.strip() in keys or seg.startswith(samc_shipper(shipper_id)) for seg in path)
 
 
