@@ -1,7 +1,6 @@
 "use client";
 // 신고건 1개 안의 행 표(탭 4). 엑셀처럼 칸 고르기·Tab/Enter/방향키 이동·Ctrl+C 복사(피드백 11/30, useSheetGrid).
 // 칸의 [근거·수정](또는 F2) → JudgeEvidence(후보 고르기만). 제품명 → 상세 패널. 행 고르기 체크박스는 버튼 줄이기로 뺌(12/01). 담당: LSY
-import { SetConnector } from "@/components/judge/SetConnector";
 import { Badge } from "@/components/ui/Badge";
 import { colors, font, space } from "@/components/ui/tokens";
 import { JUDGE_COLUMNS } from "@/components/judge/JudgeEvidence";
@@ -149,7 +148,7 @@ export function DeclarationRowsTable({
         aria-label={P.gridLabel}
       >
         <colgroup>
-          <col style={{ width: 28 }} />
+          <col style={{ width: rows.some((x) => x.parent_row_id) ? 44 : 28 }} />
           {COLS.map((c) => (
             <col key={c} style={{ width: colWidth(c) }} />
           ))}
@@ -157,7 +156,7 @@ export function DeclarationRowsTable({
         </colgroup>
         <thead>
           <tr>
-            <th style={{ ...th, width: 28 }} />
+            <th style={{ ...th, width: rows.some((x) => x.parent_row_id) ? 44 : 28 }} />
             {COLS.map((c) => (
               <th key={c} style={{ ...th, whiteSpace: "nowrap" }} title={c}>
                 {c.split(" (")[0]}
@@ -168,6 +167,8 @@ export function DeclarationRowsTable({
         </thead>
         <tbody>
           {rows.map((row, r) => {
+            const rowIds = new Set(rows.map((x) => x.row_id));
+            const setParents = new Set(rows.map((x) => x.parent_row_id).filter((x): x is string => !!x));
             const why = attention(row);
             // 표에 안 보이는 칸(반입일 등) 때문에 ⚠가 뜰 수도 있어서 행의 모든 칸을 본다(12/09 LSY)
             const allCols = [
@@ -201,8 +202,13 @@ export function DeclarationRowsTable({
                 {/* 마우스 올림 범위 = 칸 전체(12/09 LSY: ⚠ 글자만으로는 너무 작아 잘 안 잡힘) */}
                 <td
                   title={why || hasYellow(row, COLS, req) ? tip : undefined}
-                  style={{ ...td, whiteSpace: "nowrap" }}
+                  style={{ ...td, whiteSpace: "nowrap", position: "relative" }}
                 >
+                  {/* 세트 나눔(12/10 LSY): 원래 행 ⚠ 아래에서 짝 행까지 이어지는 선 + 짝 행 들여쓰기 */}
+                  <SetLine
+                    parent={setParents.has(row.row_id)}
+                    child={!!row.parent_row_id && rowIds.has(row.parent_row_id)}
+                  />
                   {why ? (
                     <span
                       title={tip}
@@ -210,7 +216,7 @@ export function DeclarationRowsTable({
                       style={{
                         color: colors.mismatch,
                         fontWeight: 700,
-                        marginLeft: 4,
+                        marginLeft: row.parent_row_id ? 20 : 4, // 짝 행은 연결선 오른쪽으로
                       }}
                     >
                       ⚠
@@ -223,7 +229,7 @@ export function DeclarationRowsTable({
                         style={{
                           color: YELLOW_MARK,
                           fontWeight: 700,
-                          marginLeft: 4,
+                          marginLeft: row.parent_row_id ? 20 : 4,
                         }}
                       >
                         ⚠
@@ -240,6 +246,7 @@ export function DeclarationRowsTable({
                       {...grid.cellProps(r, c)}
                       style={{
                         ...td,
+                        ...(c === 0 && row.parent_row_id ? { paddingLeft: 18 } : {}), // 짝 행 들여쓰기
                         outline: "none",
                         // 탭 4는 선택 테두리 없음(12/01). 빨강 칸만 왼쪽 굵은 줄
                         boxShadow:
@@ -268,10 +275,6 @@ export function DeclarationRowsTable({
                       }
                     >
                       <span>
-                        {/* 세트 나눔 짝 행(12/09): 맨 앞 칸에 연결선 — 위 행과 한 세트 */}
-                        {c === 0 && row.parent_row_id && (
-<SetConnector />
-                        )}
                         {column === MODEL_COLUMN && !onOpen ? (
                           <>
                             <span
@@ -429,5 +432,36 @@ export function DeclarationRowsTable({
         </div>
       )}
     </div>
+  );
+}
+
+
+/** 세트 나눔 연결선(12/10 LSY): 원래 행은 ⚠ 아래부터 칸 끝까지 세로선, 짝 행은 위에서 내려와 오른쪽(들여쓴 값)으로 꺾임 */
+function SetLine({ parent, child }: { parent: boolean; child: boolean }) {
+  const line = `2px solid ${colors.muted}`;
+  return (
+    <>
+      {parent && (
+        <span aria-hidden style={{ position: "absolute", left: 9, top: 30, bottom: -1, borderLeft: line }} />
+      )}
+      {child && (
+        <span
+          aria-hidden
+          title={JUDGE.specSet.childMark}
+          style={{
+            position: "absolute",
+            left: 9,
+            top: -1,
+            height: 19,
+            width: 12,
+            borderLeft: line,
+            borderBottom: line,
+            borderBottomLeftRadius: 8,
+            zIndex: 1,
+            pointerEvents: "none",
+          }}
+        />
+      )}
+    </>
   );
 }
