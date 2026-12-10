@@ -28,6 +28,7 @@ from app.a4_settings.engine.service import (
     blank_unset,
     merge_rules,
     merged_rules,
+    never_unset_keys,
     normalize_record_spec_match,
     preview_rules,
     unset_keys,
@@ -359,7 +360,8 @@ def save_shipper_tracked(
             # 저장 직전·직후 규칙(같은 잠금 안). 미설정 항목은 None으로 비교한다(처리용 get_rules는 쓰지 않음)
             before = view_rules(shipper_id, rules_dir)
             after = blank_unset(preview_rules(shipper_id, values, rules_dir), still_unset)
-            before_unset = tuple(sorted(entry.get(UNSET) or []))
+            # never_unset 키(12/10)는 예전 목록에 남아 있어도 미설정으로 보지 않는다(정리만으로 '규칙 변경'이 되지 않게)
+            before_unset = tuple(sorted(set(entry.get(UNSET) or []) - never_unset_keys(rules_dir)))
             after_unset = tuple(sorted(still_unset))
             previous_since = entry.get("rules_since")
             entry["values"] = values
@@ -570,7 +572,10 @@ def create_shipper(customs_code: str, shipper_name: str, rules_dir: Path = RULES
                     "display_name": body["display_name"],
                     "values": {},
                     # 모든 업무 규칙을 '미설정'으로 시작(12/08). 공통 기본값을 자동으로 적용하지 않는다
-                    UNSET: sorted(rule_index(catalog(rules_dir))),
+                    # 단 never_unset 규칙(예: 세트 행 나누기, 12/10)은 기본값(false)으로 확정 상태에서 시작
+                    UNSET: sorted(
+                        set(rule_index(catalog(rules_dir))) - never_unset_keys(rules_dir)
+                    ),
                     "created_at": datetime.now().isoformat(timespec="seconds"),
                     # 첫 규칙 기간(모두 미설정)의 시작 = 등록 시각(12/09). 없으면 첫 버전이 '시작일 미상
                     # (버전 기록 전부터 쓰던 규칙)'으로 남는데, 새 화주는 시작 시각을 안다

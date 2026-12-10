@@ -92,11 +92,21 @@ class SettingsIncomplete(AppError):
         self.keys = keys
 
 
+def never_unset_keys(rules_dir: Path = RULES_DIR) -> set[str]:
+    """catalog never_unset=true 규칙 키: 새 화주도 미설정으로 두지 않고 기본값(확정 상태)으로 시작한다.
+    예: split_row_by_spec_class(기본 false, 팀원 결정 12/10). 다른 규칙은 미설정 정책(12/08) 그대로."""
+    cat = _load(rules_dir / "catalog.json")
+    return {
+        r["key"] for g in cat.get("groups", []) for r in g.get("rules", []) if r.get("never_unset")
+    }
+
+
 def unset_keys(shipper_id: str) -> list[str]:
-    """아직 고르지 않은 규칙 키(정렬). 기존 화주·모두 고른 화주는 빈 목록."""
+    """아직 고르지 않은 규칙 키(정렬). 기존 화주·모두 고른 화주는 빈 목록.
+    never_unset 키는 저장된 목록에 남아 있어도 빼고 본다(그 키만 기본값·저장값으로 정리, 12/10)."""
     safe = _safe(shipper_id)
     e = overrides.entry(safe) if safe else None
-    return sorted({str(k) for k in ((e or {}).get(UNSET) or [])})
+    return sorted({str(k) for k in ((e or {}).get(UNSET) or [])} - never_unset_keys())
 
 
 def rule_labels(keys: list[str], rules_dir: Path = RULES_DIR) -> list[str]:

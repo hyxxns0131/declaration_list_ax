@@ -75,5 +75,15 @@ export interface DryRunOut {
   before: DryRunDecl[];
   after: DryRunDecl[];
   changed: { key: string; label: string; before: RuleValue; after: RuleValue }[];
+  /** 늘 상태를 보이는 스위치(세트 행 나누기, 12/10). split_rows = 세트 나눔 짝 행 수. 예전 서버 응답엔 없을 수 있음 */
+  switches?: DryRunSwitch[];
   row_count: { before: number; after: number };
+}
+
+export interface DryRunSwitch {
+  key: string;
+  label: string;
+  before: boolean;
+  after: boolean;
+  split_rows: { before: number; after: number };
 }

@@ -65,6 +65,8 @@
            {"value": "same", "label": "재질 구분이 같은 실적만"},
            {"value": "ignore", "label": "재질 구분은 보지 않음"}
          ]},
+        {"key": "split_row_by_spec_class", "type": "bool", "label": "재질 구분이 2개 이상인 세트 상품은 구분별로 행 나누기", "proposal": true, "never_unset": true,
+         "description": "한 상자에 그릇(깊이 2.5cm 이상)과 접시·숟가락(2.5cm 미만)이 같이 든 세트처럼, 한 행에 재질 구분이 둘 이상 나올 때 행을 구분별로 나눌지 정해요. 끄면 지금처럼 한 행을 유지하고 확인 표시를 남겨요."},
         {"key": "color_check", "type": "bool", "label": "시험성적서 색상과 현품 색상 비교",
          "description": "색이 다르면 그 실적을 쓰지 않고 추가 정밀검사로 안내합니다."},
         {"key": "material_source_order", "type": "order", "label": "재질 판단 근거 순서", "proposal": true, "advanced": true,

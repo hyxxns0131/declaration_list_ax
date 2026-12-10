@@ -12,7 +12,12 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from pydantic import ValidationError
 
-from app.a4_settings.engine.service import RULES_DIR, SettingsIncomplete, get_rules
+from app.a4_settings.engine.service import (
+    RULES_DIR,
+    SettingsIncomplete,
+    get_rules,
+    never_unset_keys,
+)
 from app.a4_settings.router import NewShipper
 from app.a4_settings.shippers import overrides, registry, service
 from app.core.errors import AppError
@@ -77,12 +82,15 @@ def test_register_ok(env):
 
 
 def test_new_shipper_starts_unset(env):
-    """12/08: 공통 기본 규칙을 자동 적용하지 않는다. 모든 업무 규칙이 미설정, 처리용 get_rules는 막힘."""
+    """12/08: 공통 기본 규칙을 자동 적용하지 않는다. 모든 업무 규칙이 미설정, 처리용 get_rules는 막힘.
+    12/10: never_unset 규칙(세트 행 나누기)만 기본값(false) 확정 상태로 시작."""
     sid = service.create_shipper("TEST000000003", "C", env)["settings"]["shipper_id"]
-    rule_keys = set(service.rule_index(service.catalog(env)))
+    fixed = never_unset_keys(env)
+    rule_keys = set(service.rule_index(service.catalog(env))) - fixed
     out = service.get_shipper(sid, env)
     assert set(out["unset_keys"]) == rule_keys
     assert all(out["settings"][k] is None for k in rule_keys)
+    assert all(out["settings"][k] is False for k in fixed)
     assert out["differs_from_default"] == []
     assert overrides.entry(sid)["values"] == {}  # 기본값을 값으로 복사해 두지 않음
     with pytest.raises(SettingsIncomplete) as e:

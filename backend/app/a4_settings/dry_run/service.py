@@ -12,7 +12,7 @@ from app.a4_settings.shippers.service import catalog, rule_index, validate
 from app.core.config import REPO_ROOT
 from app.core.errors import AppError
 from app.core.schema.document import ParsedDocument
-from app.core.schema.history import C_MATERIAL, C_RECORD, HistoryRow
+from app.core.schema.history import C_MATERIAL, C_RECORD, C_SPEC, HistoryRow
 from app.core.schema.shipper import ShipperSettings
 from app.core.storage import work_db, work_db_more
 
@@ -54,7 +54,38 @@ def _label(r: HistoryRow) -> str:
     if r.is_part:
         name += " 부분품"
     mat = r.text(C_MATERIAL) or "재질 미정"
-    return f"{name} ({mat})"
+    spec = f", {r.text(C_SPEC)}" if r.parent_row_id and r.text(C_SPEC) else ""
+    # 세트 나눔 짝 행(a3_judge/spec_split, parent_row_id = 원래 행)은 판단 화면처럼 '└'로 표시(12/10)
+    return f"{'└ ' if r.parent_row_id else ''}{name} ({mat}{spec})"
+
+
+# 시험 실행 결과에 늘 상태를 보이는 스위치(바뀌지 않아도). 세트 행 나누기: 팀원 요청 12/10
+SHOWN_SWITCHES = ("split_row_by_spec_class",)
+
+
+def switch_states(
+    before: ShipperSettings,
+    after: ShipperSettings,
+    rows_before: list[HistoryRow],
+    rows_after: list[HistoryRow],
+) -> list[dict]:
+    """순수 함수: [{key, label, before, after, split_rows: {before, after}}]. split_rows = 세트 나눔으로 생긴 짝 행 수
+    (parent_row_id가 있는 행만 센다 — 구성품 수를 따로 만들지 않는다)."""
+    idx = rule_index(catalog())
+    split = {
+        "before": sum(1 for r in rows_before if r.parent_row_id),
+        "after": sum(1 for r in rows_after if r.parent_row_id),
+    }
+    return [
+        {
+            "key": key,
+            "label": idx.get(key, {}).get("label", key),
+            "before": bool(getattr(before, key, False)),
+            "after": bool(getattr(after, key, False)),
+            "split_rows": split,
+        }
+        for key in SHOWN_SWITCHES
+    ]
 
 
 def _summary(rows: list[HistoryRow], settings: ShipperSettings) -> list[dict]:
@@ -101,5 +132,6 @@ def dry_run(shipper_id: str, new_values: dict, bl_no: str | None = None) -> dict
         "before": _summary(rows_before, before),
         "after": _summary(rows_after, after),
         "changed": changed_rules(before, after),
+        "switches": switch_states(before, after, rows_before, rows_after),
         "row_count": {"before": len(rows_before), "after": len(rows_after)},
     }
