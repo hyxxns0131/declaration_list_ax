@@ -172,6 +172,13 @@ def test_pull_takes_newer_remote_settings(env):
     e = overrides.entry("A")
     assert e["values"] == {"max_rows_per_declaration": 7, "exceptions": [{"key": "k"}]}
     assert e[shared.REV] == 2
+    # 끝난 기간(초기 기간)의 당시 규칙이 PC 장부에 남아 그 기간 행도 품목사항을 만들 수 있다(HS 12/10)
+    from app.a4_settings.engine.service import rules_at
+
+    old = rules_at("A", None)
+    assert old.ok and old.status == "past"
+    assert old.rules.max_rows_per_declaration != 7
+    assert rules_at("A", e["rules_since"]).status == "current"
 
 
 def test_push_after_save_and_conflict(env):

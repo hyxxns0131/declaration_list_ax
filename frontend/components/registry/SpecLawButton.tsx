@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 
-import { Button } from "@/components/ui/Button";
+import { PillButton } from "@/components/ui/PillButton";
 import { Modal } from "@/components/ui/Modal";
 import { colors, font, space } from "@/components/ui/tokens";
 import { REGISTRY } from "@/lib/text/registry";
@@ -140,9 +140,9 @@ export function SpecLawButton() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button small variant="ghost" onClick={() => setOpen(true)} aria-haspopup="dialog" title={L.hint}>
-        📐 {L.button}
-      </Button>
+      <PillButton icon="arrow" onClick={() => setOpen(true)} aria-haspopup="dialog" title={L.hint}>
+        {L.button}
+      </PillButton>
       {open &&
         createPortal(
           <Modal title={L.title} onClose={() => setOpen(false)} width={860}>
