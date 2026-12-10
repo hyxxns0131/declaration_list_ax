@@ -1,4 +1,4 @@
--- (아직 Supabase에 적용 안 함 — PM이 적용) · declaration_list · 화주 목록·화주 설정 공유 (2026-12-10, HS 요청)
+-- (2026-12-10 Supabase 적용, HS 요청) · declaration_list · 화주 목록·화주 설정 공유 (2026-12-10, HS 요청)
 -- 목적: 화주 추가·화주 설정을 PC마다 따로 두지 않고 Supabase 한 곳에 둔다. [새로고침] 때 받아 온다.
 -- 원칙
 -- - 화면 표시용 화주명(화주 추가 때 적은 이름)은 넣는다(HS 결정 12/10, 로그인 계정만 읽기). 회사 동의는 열린 질문.
@@ -21,7 +21,7 @@ create table if not exists public.shippers (
 create table if not exists public.shipper_settings (
   shipper_id   text primary key references public.shippers(shipper_id),
   revision     integer not null default 1 check (revision > 0),       -- 저장할 때마다 +1 (충돌 검사)
-  values       jsonb not null default '{}'::jsonb,                    -- 기본값과 다른 규칙만(지금 shipper_settings.json의 values)
+  "values"     jsonb not null default '{}'::jsonb,                    -- 기본값과 다른 규칙만(지금 shipper_settings.json의 values)
   unset        jsonb not null default '[]'::jsonb,                    -- 미설정 규칙 키 목록
   exceptions   jsonb not null default '[]'::jsonb,                    -- 예외 스위치 이유·근거(RULES 11-12)
   updated_by   text not null default '',
@@ -42,6 +42,7 @@ grant select on public.shippers, public.shipper_settings to authenticated;
 create or replace function public.create_shipper(p_code_hmac text, p_shipper_name text, p_created_by text, p_unset jsonb)
 returns table (shipper_id text, alias text, existing boolean)
 language plpgsql security definer set search_path = public as $$
+#variable_conflict use_column
 declare v_id text; v_alias text; n int;
 begin
   perform pg_advisory_xact_lock(hashtext('create_shipper'));          -- 동시에 만들어도 한 명씩
@@ -64,12 +65,13 @@ create or replace function public.save_shipper_settings(
   p_shipper_id text, p_expected_revision int, p_values jsonb, p_unset jsonb, p_exceptions jsonb, p_updated_by text)
 returns table (revision int, conflict boolean)
 language plpgsql security definer set search_path = public as $$
+#variable_conflict use_column
 declare cur int;
 begin
   select ss.revision into cur from shipper_settings ss where ss.shipper_id = p_shipper_id for update;
   if not found then raise exception 'not_found'; end if;
   if cur <> p_expected_revision then return query select cur, true; return; end if;
-  update shipper_settings set revision = cur + 1, values = p_values, unset = p_unset,
+  update shipper_settings set revision = cur + 1, "values" = p_values, unset = p_unset,
          exceptions = p_exceptions, updated_by = p_updated_by, updated_at = now()
    where shipper_id = p_shipper_id;
   return query select cur + 1, false;
@@ -83,4 +85,7 @@ grant execute on function public.save_shipper_settings(text, int, jsonb, jsonb, 
 -- 기본 화주 A·B(가명 예약). 부호 HMAC 자리는 고정 표시값(실제 부호 아님)
 insert into public.shippers(shipper_id, alias, code_hmac, shipper_name, created_by)
 values ('A','A','base:A','A사(가전)','PM'), ('B','B','base:B','B사(주방용품)','PM')
+on conflict do nothing;
+insert into public.shipper_settings(shipper_id, updated_by)
+values ('A','PM'), ('B','PM')
 on conflict do nothing;
