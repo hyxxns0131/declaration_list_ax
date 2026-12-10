@@ -268,23 +268,6 @@ export function AuthGate({ children }: { children: ReactNode }) {
                   );
                 })}
               </nav>
-              <div style={{ marginTop: "auto", paddingTop: space.xl, display: "flex", flexDirection: "column", gap: space.sm }}>
-                {/* 규칙 버전 보기(예전 기업 설정 사이드바, 12/06: 화주 목록 아래 작은 링크) */}
-                <Link
-                  href="/settings/versions/"
-                  title={T.sidebar.versions}
-                  style={{
-                    color: pathname.startsWith("/settings/versions") ? colors.primary : colors.muted,
-                    textDecoration: "none",
-                    fontSize: font.sm,
-                    textAlign: open ? "left" : "center",
-                    padding: open ? `0 ${space.sm}px` : 0,
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  ⟲{open && ` ${T.sidebar.versions}`}
-                </Link>
-              </div>
             </div>
           </aside>
           <main

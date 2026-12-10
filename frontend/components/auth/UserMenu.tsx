@@ -3,6 +3,7 @@
 // 12/06 탭 간소화: 예전 탭 5 연결 설정 대신 이름 쪽에 마우스를 올리면(또는 배지를 누르면) 연결 상태 창이 뜬다.
 // 창은 마지막 검사 결과만 읽고(새 검사 안 함), [연결 검사]를 누를 때만 실제로 접속해 본다. 자세한 설정은 /connections/.
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
@@ -85,6 +86,7 @@ export function UserMenu({ name, onBand = false }: { name: string; onBand?: bool
           ● {C.badge(ok, rows.length)}
         </button>
       )}
+      <TimelineButton onHover={() => setShow(false)} />
       <span style={{ whiteSpace: "nowrap", cursor: "default" }}>{name}</span>
       <span
         aria-hidden
@@ -153,5 +155,35 @@ export function UserMenu({ name, onBand = false }: { name: string; onBand?: bool
         </div>
       )}
     </span>
+  );
+}
+
+/** 규칙 타임라인(= 규칙 버전 보기) 버튼. 연결 배지와 사용자 이름 사이(HS 12/10). 이 버튼에 마우스를 올리면 연결 창은 닫는다 */
+function TimelineButton({ onHover }: { onHover: () => void }) {
+  const pathname = usePathname() ?? "";
+  const on = pathname.startsWith("/settings/versions");
+  return (
+    <Link
+      href="/settings/versions/"
+      title={T.ruleTimeline.hint}
+      onMouseEnter={onHover}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 4,
+        padding: "4px 12px",
+        borderRadius: 999,
+        border: `1px solid ${colors.primary}`,
+        background: on ? colors.primary : "#fff",
+        color: on ? "#fff" : colors.primary,
+        fontSize: font.sm,
+        fontWeight: 700,
+        textDecoration: "none",
+        whiteSpace: "nowrap",
+      }}
+    >
+      <span aria-hidden>⟲</span>
+      {T.ruleTimeline.label}
+    </Link>
   );
 }
