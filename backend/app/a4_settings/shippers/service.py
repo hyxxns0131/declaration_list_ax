@@ -521,7 +521,13 @@ def _raise_reasons(cr: str | None, ar: str | None) -> None:
     raise AppError("exists" if status == 409 else "invalid_input", " ".join(msgs), status)
 
 
-def create_shipper(customs_code: str, shipper_name: str, rules_dir: Path = RULES_DIR) -> dict:
+def create_shipper(
+    customs_code: str,
+    shipper_name: str,
+    rules_dir: Path = RULES_DIR,
+    shared_id: str | None = None,
+    shared_alias: str | None = None,
+) -> dict:
     """신규 화주 등록. 순서(계획 v3 3장): 정규화·형식 → 잠금 → 정리 → 중복 재검사 → id 생성
     → 등록부 pending → DATA_DIR 설정에 created 항목 → 등록부 active. 중간 실패는 이전 상태로 되돌린다.
     저장소 rules 폴더에는 파일을 만들지 않는다(팀 협의 11/30). 강제 종료로 pending이 남으면 reconcile이
@@ -543,13 +549,15 @@ def create_shipper(customs_code: str, shipper_name: str, rules_dir: Path = RULES
                 registry.save(data)
             _raise_reasons(*_judge(code, name, data, cfg, dev, rules_dir))
             # 내부 가명(C·D…)은 서버가 정한다. 화면 밖(규칙 버전·드라이브·품목사항)은 이 가명만 쓴다(AGENTS 0-3)
-            al = identity.next_alias(_taken(data, cfg, dev, rules_dir)[2])
-
-            sid = identity.next_shipper_id(
+            # 화주 공유 표(Supabase, 12/10)가 정한 id·가명이 있으면 그대로 쓴다(전 팀 공통, shared.create)
+            al = shared_alias or identity.next_alias(_taken(data, cfg, dev, rules_dir)[2])
+            sid = shared_id or identity.next_shipper_id(
                 _used_seqs(data, rules_dir, prefix), prefix, int(cfg.get("id_digits", 4))
             )
             before = copy.deepcopy(data)
-            data["last_seq"] = identity.parse_seq(sid, prefix)
+            data["last_seq"] = max(
+                int(data.get("last_seq", 0)), identity.parse_seq(sid, prefix) or 0
+            )
             data["shippers"][sid] = {
                 "alias": al,
                 "shipper_name": name,  # 화면 표시용 실제 화주명(이 파일 = DATA_DIR에만)

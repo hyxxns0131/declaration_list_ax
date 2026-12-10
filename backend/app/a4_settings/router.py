@@ -27,6 +27,7 @@ GET  /settings/shippers/{id}/reference-upload/progress  사본 저장 진행(실
 """
 
 import json
+import logging
 from datetime import date
 from urllib.parse import quote
 
@@ -39,9 +40,11 @@ from app.a4_settings.drive_folders import service as drive_folders
 from app.a4_settings.dry_run.service import dry_run
 from app.a4_settings.engine.service import view_rules
 from app.a4_settings.folder_search_check import service as folder_check
-from app.a4_settings.shippers import overrides, service
+from app.a4_settings.shippers import overrides, service, shared
 from app.a4_settings.versions import service as versions
 from app.core.errors import AppError
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -75,14 +78,24 @@ def rules() -> dict:
     return {"catalog": service.catalog(), "default": service.default()}
 
 
+def _pull(request: Request) -> None:
+    """화주 공유 표(Supabase, HS 결정 12/10)에서 다른 PC가 바꾼 화주·설정을 받아 온다(15초에 최대 1번).
+    못 받아도 화면은 PC 사본으로 그대로 동작한다."""
+    try:
+        shared.pull(_token(request))
+    except Exception:  # 받기 실패가 화면을 막지 않게
+        log.warning("shared shippers pull failed", exc_info=True)
+
+
 @router.get("/shippers")
-def shippers() -> list[dict]:
+def shippers(request: Request) -> list[dict]:
+    _pull(request)
     return service.list_shippers()
 
 
 @router.post("/shippers")
-def create(body: NewShipper) -> dict:
-    return service.create_shipper(body.customs_code, body.shipper_name)
+def create(body: NewShipper, request: Request) -> dict:
+    return shared.create(body.customs_code, body.shipper_name, _token(request), service.RULES_DIR)
 
 
 @router.post("/shippers/check")
@@ -91,15 +104,19 @@ def check(body: NewShipper) -> dict:
 
 
 @router.get("/shippers/{shipper_id}")
-def get(shipper_id: str) -> dict:
+def get(shipper_id: str, request: Request) -> dict:
+    _pull(request)
     return service.get_shipper(shipper_id)
 
 
 @router.put("/shippers/{shipper_id}")
 def save(shipper_id: str, body: SaveIn, request: Request) -> dict:
     extra = {} if body.unset is None else {"unset": body.unset}  # 화면이 미설정 목록을 보낼 때만
+    # 화주 공유 표(12/10): 불러온 뒤 다른 사람이 먼저 바꿨으면 저장하지 않고 409(받아 온 값으로 다시 보기)
+    shared.check_before_save(shipper_id, _token(request))
     saved = service.save_shipper_tracked(shipper_id, body.settings, **extra)
     out = saved.out
+    out["shared"] = shared.push_after_save(shipper_id, _token(request))
     # 버전 날짜 자동 기록(회의 결정 12/05): 규칙이 바뀐 저장이면 save_shipper_tracked가 새 rules_since(= 새 규칙 시작 시각,
     # 저장 성공 시각)를 남긴다. 끝난 이전 버전의 종료일 = 같은 변경 확정 시점의 날짜. 규칙이 안 바뀌면 기록하지 않는다.
     valid_to = auto_valid_to(shipper_id, saved.previous_rules_since)

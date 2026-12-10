@@ -4,11 +4,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { RecordGrid, toTsv } from "@/components/registry/RecordGrid";
+import { WithDownload } from "@/components/judge/DownloadIcon";
 import { LawWatchButton } from "@/components/registry/LawWatchButton";
 import { SpecLawButton } from "@/components/registry/SpecLawButton";
 import { Button } from "@/components/ui/Button";
 import { EmptyState, ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
-import { colors, font, space } from "@/components/ui/tokens";
+import { colors } from "@/components/ui/tokens";
 import {
   downloadRecordXlsx,
   fillRecordBlanks,
@@ -137,22 +138,50 @@ export function RecordSheetPanel({
           : S.sheetDone(sheet.at ?? "");
 
 
+  const filtered = Boolean(pick.factory || pick.material || pick.model || q);
+  const legendColor: Record<string, string> = {
+    soon: colors.edited,
+    expired: colors.expired,
+    must: colors.mismatch,
+    soft: "#d9a400",
+  };
+
   return (
     <div>
-      {/* 숫자는 한 줄로 작게(12/07 HS 요청: 카드 4개가 자리를 많이 차지함) */}
-      <div style={{ display: "flex", gap: space.md, alignItems: "baseline", flexWrap: "wrap", fontSize: font.sm, color: colors.muted }}>
-        {[
-          { label: REGISTRY.stats.all, value: table?.counts.all, color: colors.primary },
-          { label: REGISTRY.stats.valid, value: table?.counts["유효"], color: colors.ok },
-          { label: REGISTRY.stats.soon, value: table?.counts["만료 임박"], color: colors.edited },
-          { label: REGISTRY.stats.expired, value: table?.counts["만료"], color: colors.expired },
-        ].map((x) => (
-          <span key={x.label}>
-            {x.label} <b style={{ fontSize: font.md, color: x.color }}>{x.value ?? "…"}</b>
+      {/* 배치(HS 12/10): ① 숫자 칩 + 오른쪽 도구 버튼 한 묶음 ② 거르기 상자 ③ 시트 상태 한 줄 + 사용법 접기 */}
+      <div className="rs-top">
+        <div className="rs-stats">
+          {[
+            { label: REGISTRY.stats.all, value: table?.counts.all, color: colors.primary },
+            { label: REGISTRY.stats.valid, value: table?.counts["유효"], color: colors.ok },
+            { label: REGISTRY.stats.soon, value: table?.counts["만료 임박"], color: colors.edited },
+            { label: REGISTRY.stats.expired, value: table?.counts["만료"], color: colors.expired },
+          ].map((x) => (
+            <span key={x.label} className="rs-stat">
+              <i style={{ background: x.color }} aria-hidden />
+              {x.label}
+              <b style={{ color: x.color }}>{x.value ?? "…"}</b>
+            </span>
+          ))}
+        </div>
+        <div className="rs-tools">
+          <span className="rs-tool-group">
+            <SpecLawButton />
+            <LawWatchButton />
           </span>
-        ))}
+          <span className="rs-tool-sep" aria-hidden />
+          <span className="rs-tool-group">
+            <Button small variant="ghost" disabled={!table?.counts.all} onClick={copyAll}>
+              ⧉ {S.copy}
+            </Button>
+            <Button small variant="soft" disabled={!table?.counts.all} onClick={download}>
+              <WithDownload>{S.download}</WithDownload>
+            </Button>
+          </span>
+        </div>
       </div>
-      <div style={{ display: "flex", gap: space.sm, alignItems: "center", flexWrap: "wrap", margin: `${space.sm}px 0` }}>
+
+      <div className="rs-filter" role="group" aria-label={S.filterTitle}>
         {(["factory", "material", "model"] as const).map((k) => (
           <FilterPill
             key={k}
@@ -162,14 +191,12 @@ export function RecordSheetPanel({
             onChange={(v) => setPick((p) => ({ ...p, [k]: v }))}
           />
         ))}
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder={S.search}
-          aria-label={S.search}
-          style={{ padding: `${space.xs}px ${space.sm}px`, border: `1px solid ${colors.border}`, borderRadius: 6, minWidth: 180 }}
-        />
-        {(pick.factory || pick.material || pick.model || q) && (
+        <span className="rs-search">
+          <span aria-hidden>⌕</span>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={S.search} aria-label={S.search} />
+        </span>
+        {table && <span className="rs-count">{S.shown(rowCount(lines), table.counts.all)}</span>}
+        {filtered && (
           <Button
             small
             variant="ghost"
@@ -178,33 +205,50 @@ export function RecordSheetPanel({
               setQ("");
             }}
           >
-            {S.filters.clear}
+            ✕ {S.filters.clear}
           </Button>
         )}
-        {table && <span style={{ fontSize: font.sm, color: colors.muted }}>{S.shown(rowCount(lines), table.counts.all)}</span>}
-        <span style={{ marginLeft: "auto", display: "flex", gap: space.xs }}>
-          <SpecLawButton />
-          <LawWatchButton />
-          <Button small disabled={!table?.counts.all} onClick={copyAll}>
-            {S.copy}
-          </Button>
-          <Button small variant="primary" disabled={!table?.counts.all} onClick={download}>
-            {S.download}
-          </Button>
-        </span>
       </div>
-      <div style={{ fontSize: font.sm, color: sheet && !sheet.ok ? colors.needInputText : colors.muted, marginBottom: space.xs }} role="status">
-        {sheetLine}
-        {sheet?.ok && sheet.url && (
-          <>
-            {" · "}
-            <a href={sheet.url} target="_blank" rel="noopener noreferrer" style={{ color: colors.brand }}>
-              {S.sheetOpen}
+
+      <div className="rs-status">
+        <span
+          role="status"
+          className="rs-sheet"
+          style={{ color: sheet && !sheet.ok ? colors.needInputText : colors.muted }}
+        >
+          {sheetLine && (
+            <i
+              aria-hidden
+              style={{ background: sheetBusy ? colors.primary : sheet && !sheet.ok ? colors.edited : colors.ok }}
+            />
+          )}
+          {sheetLine}
+          {sheet?.ok && sheet.url && (
+            <a href={sheet.url} target="_blank" rel="noopener noreferrer">
+              {S.sheetOpen} ↗
             </a>
-          </>
-        )}
+          )}
+        </span>
+        <details className="rs-help">
+          <summary>ⓘ {S.helpToggle}</summary>
+          <div className="rs-help-body">
+            <p>{S.helpOrder}</p>
+            <ul>
+              {S.helpTips.map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ul>
+            <ul className="rs-legend">
+              {S.legend.map((l) => (
+                <li key={l.text}>
+                  <i style={{ background: legendColor[l.tone] }} aria-hidden />
+                  {l.text}
+                </li>
+              ))}
+            </ul>
+          </div>
+        </details>
       </div>
-      <p style={{ margin: `0 0 ${space.sm}px`, fontSize: font.sm, color: colors.muted }}>{S.help}</p>
       {msg && <Notice>{msg}</Notice>}
       {error !== null && <ErrorLine error={error} onRetry={load} />}
       {table === null && error === null && <Skeleton lines={5} />}
@@ -291,32 +335,12 @@ function FilterPill({
   onChange: (v: string) => void;
 }) {
   return (
-    <label
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: space.sm,
-        background: value ? colors.primary : "#3c4043",
-        color: "#fff",
-        borderRadius: 18,
-        padding: `4px ${space.sm}px 4px ${space.md}px`,
-        fontSize: font.sm,
-        fontWeight: 700,
-      }}
-    >
-      <span aria-hidden>☰</span>
-      <span>{label}</span>
-      <select
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        aria-label={label}
-        style={{ background: "transparent", color: "#fff", border: "none", fontWeight: 700, fontSize: font.sm, maxWidth: 220, cursor: "pointer" }}
-      >
-        <option value="" style={{ color: colors.text }}>
-          {REGISTRY.recordSheet.filters.all}
-        </option>
+    <label className={value ? "rs-pill on" : "rs-pill"}>
+      <span className="rs-pill-label">{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
+        <option value="">{REGISTRY.recordSheet.filters.all}</option>
         {options.map((o) => (
-          <option key={o} value={o} style={{ color: colors.text }}>
+          <option key={o} value={o}>
             {o}
           </option>
         ))}
