@@ -20,13 +20,18 @@ GET  /settings/shippers/{id}/drive-folder 드라이브 접수 폴더 자동 연�
 GET  /settings/shippers/{id}/drive-folder/open-url [폴더 열기] 연결 폴더 열기 주소(주소에만 폴더 ID, 읽기만) — 12/09
 POST /settings/shippers/{id}/drive-folder/base-folders 신규 화주 기본 폴더 3개 중 없는 것만 다시 준비(연습 드라이브만) — 12/09
 POST /settings/shippers/{id}/folder-search-check  자료 폴더 검색 기준 [검색 확인]: 저장된 기준의 실제 폴더 1개로 실제 검색(읽기만) — 12/07
+POST /settings/shippers/{id}/reference-upload/classify  '자료 폴더 정리' 자동 분류(파일별 모델·실적·근거, Drive 안 봄) — 12/10
+POST /settings/shippers/{id}/reference-upload/preview   묶음별 배치 경로 미리보기(Drive 읽기만) — 12/10
+POST /settings/shippers/{id}/reference-upload           사본 저장(작업별 결과: 새로 업로드·이미 배치됨·실패·미처리) — 12/10
+GET  /settings/shippers/{id}/reference-upload/progress  사본 저장 진행(실제 처리한 작업 수) — 12/10
 """
 
+import json
 from datetime import date
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, Request, Response, UploadFile
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 from pydantic import Field as PField
 
 from app.a4_settings.drive_folders import reference_upload
@@ -36,6 +41,7 @@ from app.a4_settings.engine.service import view_rules
 from app.a4_settings.folder_search_check import service as folder_check
 from app.a4_settings.shippers import overrides, service
 from app.a4_settings.versions import service as versions
+from app.core.errors import AppError
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
@@ -227,17 +233,33 @@ def drive_folder_base_folders(shipper_id: str) -> dict:
     return drive_folders.prepare_base_folders(shipper_id)
 
 
-class ReferencePreview(BaseModel):
-    names: list[str]
-    model: str = ""
+class ReferenceItem(BaseModel):
+    """'자료 폴더 정리' 파일 1개: 이름, JSON 내용(JSON만), 담당자 지정(모델·실적번호, 없으면 자동 분류).
+    승인일은 받지 않는다(원본 JSON·등록 정보에서만, 12/10 HS)."""
+
+    name: str
+    text: str | None = None
+    models: list[str] = []
     record: str = ""
-    approved: date | None = None
+    send: bool = True  # False = 이미 배치한 파일(분류 근거로만, 보내지 않음)
+
+
+class ReferenceItems(BaseModel):
+    items: list[ReferenceItem]
+
+
+@router.post("/shippers/{shipper_id}/reference-upload/classify")
+def classify_reference_upload(shipper_id: str, body: ReferenceItems) -> dict:
+    """자동 분류만(파일별 모델·실적·승인일·근거, 확인 필요). Drive를 보지 않는다(12/10)."""
+    service.get_shipper(shipper_id)
+    return reference_upload.classify_only(shipper_id, [i.model_dump() for i in body.items])
 
 
 @router.post("/shippers/{shipper_id}/reference-upload/preview")
-def preview_reference_upload(shipper_id: str, body: ReferencePreview) -> dict:
+def preview_reference_upload(shipper_id: str, body: ReferenceItems) -> dict:
+    """묶음별 배치 경로 미리보기(Drive 읽기만) + 저장에 쓸 key."""
     service.get_shipper(shipper_id)
-    return reference_upload.place(shipper_id, **body.model_dump())
+    return reference_upload.plan(shipper_id, [i.model_dump() for i in body.items])
 
 
 @router.post("/shippers/{shipper_id}/reference-upload")
@@ -245,20 +267,27 @@ def save_reference_upload(
     shipper_id: str,
     files: list[UploadFile] = File(...),
     key: str = Form(...),
-    model: str = Form(""),
-    record: str = Form(""),
-    approved: date | None = Form(None),
+    items: str = Form(...),
 ) -> dict:
+    """미리보기와 같은 분류·경로일 때만(key) 사본 저장. items = 고른 파일 전체(JSON 글자, send·담당자 지정),
+    files = send인 파일만."""
     service.get_shipper(shipper_id)
-    return reference_upload.place(
-        shipper_id,
-        [f.filename or "" for f in files],
-        model,
-        record,
-        approved,
-        key=key,
-        payloads=[f.file.read() for f in files],
+    try:
+        parsed = ReferenceItems.model_validate({"items": json.loads(items)})
+    except (ValueError, ValidationError):
+        raise AppError("invalid_files", "보낸 파일 목록을 확인하세요.", 422) from None
+    payloads = {f.filename or "": f.file.read() for f in files}
+    if sorted(payloads) != sorted(i.name for i in parsed.items if i.send):
+        raise AppError("invalid_files", "보낸 파일과 목록이 다릅니다.", 422)
+    return reference_upload.plan(
+        shipper_id, [i.model_dump() for i in parsed.items], key=key, payloads=payloads
     )
+
+
+@router.get("/shippers/{shipper_id}/reference-upload/progress")
+def reference_upload_progress(shipper_id: str, key: str) -> dict:
+    """'자료 폴더 정리' 사본 저장 진행 상태 {total, done, running}(실제 처리 개수, 12/10). 읽기만."""
+    return reference_upload.progress(shipper_id, key)
 
 
 @router.post("/shippers/{shipper_id}/folder-search-check")
