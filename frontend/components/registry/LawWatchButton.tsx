@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "@/components/ui/Button";
+import { PillButton } from "@/components/ui/PillButton";
 import { Modal } from "@/components/ui/Modal";
 import { ErrorLine } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
@@ -218,17 +219,14 @@ export function LawWatchButton() {
   const n = data?.unconfirmed.length ?? 0;
   return (
     <>
-      <Button small variant="ghost" onClick={() => setOpen(true)} aria-haspopup="dialog" title={L.hint}>
-        📜 {L.button}
+      <PillButton icon="arrow" onClick={() => setOpen(true)} aria-haspopup="dialog" title={L.hint}>
+        {L.button}
         {n > 0 && (
-          <span
-            aria-label={`확인 안 한 ${n}건`}
-            style={{ marginLeft: 4, background: colors.mismatch, color: "#fff", borderRadius: 9, padding: "0 6px", fontWeight: 700 }}
-          >
+          <span className="pill-btn-badge" aria-label={`확인 안 한 ${n}건`}>
             {n}
           </span>
         )}
-      </Button>
+      </PillButton>
       {open &&
         createPortal(
           <Modal title={L.title} onClose={() => setOpen(false)} width={860}>
