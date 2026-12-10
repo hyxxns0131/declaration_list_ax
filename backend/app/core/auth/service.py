@@ -7,8 +7,10 @@
 비밀번호·토큰 평문은 로그·audit_log에 남기지 않는다. 세션 토큰은 해시만 저장한다.
 """
 
+import base64
 import hashlib
 import hmac
+import json
 import secrets
 from datetime import UTC, datetime, timedelta
 
@@ -120,6 +122,40 @@ def login(username: str, password: str) -> tuple[str, str]:
     return token, expires
 
 
+# Supabase 로그인 토큰은 1시간이면 만료되는데 프로그램 세션은 12시간이다(HS 12/09: '규칙 버전 기록을 읽지 못했습니다
+# … 다시 로그인'). 만료 5분 전부터는 .env 프로그램 계정(계정은 1개, RULES 7-4)으로 Supabase에 다시 로그인해 바꿔 둔다.
+REMOTE_RENEW_SEC = 300
+
+
+def _token_exp(jwt: str | None) -> int | None:
+    """JWT의 만료 시각(exp, 초). 서명은 확인하지 않는다(만료 시각만 본다). 모르면 None."""
+    try:
+        part = (jwt or "").split(".")[1]
+        data = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+        return int(data["exp"])
+    except (IndexError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _renew_remote(token_hash: str, remote_token: str | None) -> str | None:
+    """만료가 가까우면 새 Supabase 토큰으로 바꿔 저장. 못 바꾸면 그대로(화면이 '다시 로그인'을 안내)."""
+    exp = _token_exp(remote_token)
+    if remote_token is None or exp is None or exp - _now().timestamp() > REMOTE_RENEW_SEC:
+        return remote_token
+    s = get_settings()
+    if not (s.supabase_url and s.supabase_anon_key and s.admin_username and s.admin_password):
+        return remote_token
+    try:
+        new = _supabase_login(s.admin_username, s.admin_password)
+    except httpx.HTTPError:
+        return remote_token
+    if not new:
+        return remote_token
+    with local_db.transaction() as conn:
+        conn.execute("update sessions set remote_token=? where token_hash=?", (new, token_hash))
+    return new
+
+
 def session(token: str) -> dict | None:
     """유효한 세션이면 {"remote_token": ...}, 아니면 None."""
     with local_db.transaction() as conn:
@@ -128,7 +164,7 @@ def session(token: str) -> dict | None:
         ).fetchone()
     if not row or row["expires_at"] <= _iso(_now()):
         return None
-    return {"remote_token": row["remote_token"]}
+    return {"remote_token": _renew_remote(_hash(token), row["remote_token"])}
 
 
 def logout(token: str) -> None:

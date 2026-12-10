@@ -45,6 +45,7 @@ class SampleTest(BaseModel):
     results: dict[str, str] = {}  # 항목 → 측정값 글자(예: '0', '불검출')
     record_no: str = ""
     model: str = ""  # 검체 모델(실적DB 제품명, 12/09)
+    manual: list[str] = []  # 담당자가 직접 넣은 항목(manual_items, 12/09)
 
 
 class SpecResult(BaseModel):
@@ -55,6 +56,10 @@ class SpecResult(BaseModel):
     depth: str = ""  # '깊이 2.5cm 미만'
     value: str = ""  # 칸에 쓸 글자(깊이 + 세부)
     basis: str = ""  # 근거: 기준표 줄
+    missing: list[str] = []  # 기준표 줄에는 있는데 성적서에 없는 항목(예: 비소, 12/09 LSY)
+    missing_limits: dict[str, float] = {}  # 그 항목의 공전 기준값(맞춘 줄이 하나로 정해질 때만)
+    manual: list[str] = []  # 담당자가 직접 넣은 항목
+    unit: str = ""
     numbers: str = ""  # 근거: 성적서 숫자
     memo: str = ""
     record_no: str = ""
@@ -116,7 +121,9 @@ def _depth_of(r: dict) -> str:
 
 def judge_sample(s: SampleTest, table: dict | None, history_spec: str = "") -> SpecResult:
     """검체 하나 → 그림의 단계대로 판정."""
-    out = SpecResult(material=s.material, record_no=s.record_no, part=s.part)
+    out = SpecResult(
+        material=s.material, record_no=s.record_no, part=s.part, manual=list(s.manual), unit=s.unit
+    )
     fams = families_in([s.material])
     # 1. 가려야 하는 재질인가?
     if not fams:
@@ -131,11 +138,11 @@ def judge_sample(s: SampleTest, table: dict | None, history_spec: str = "") -> S
     if s.unit:
         out.numbers = f"{s.unit} · {out.numbers}" if out.numbers else s.unit
     # 2. 기준 숫자가 다 있나? (그 재질 공전 표 항목)
-    need = []
-    for r in rows:
-        for k in r.get("limits") or {}:
-            if k not in need:
-                need.append(k)
+    # 비교할 항목 = 그 재질 표 모든 줄에 공통인 항목(납·카드뮴). 한 줄에만 있는 항목(가열조리용의 비소 등)이
+    # 없다고 멈추지 않는다 — 줄을 맞춘 뒤 참고로만 알린다(12/09 LSY: 비소 없는 예전 성적서가 2단계에서 멈추던 것)
+    keysets = [list(r.get("limits") or {}) for r in rows]
+    common = [k for k in (keysets[0] if keysets else []) if all(k in ks for ks in keysets)]
+    need = common or list(dict.fromkeys(k for ks in keysets for k in ks))
     if not rows or not need:
         out.outcome, out.step = HUMAN, "2"
         out.memo = f"{fam}: 공전 구분 표를 읽지 못함 — 사람 확인"
@@ -143,6 +150,13 @@ def judge_sample(s: SampleTest, table: dict | None, history_spec: str = "") -> S
     lacking = [k for k in need if k not in s.limits]
     if lacking or not s.unit:
         out.outcome, out.step = HUMAN, "2"
+        out.missing = lacking
+        # 기준값 미리 채우기: 단위가 같은 표 줄들의 값이 하나로 모일 때만(아니면 빈칸, 12/09 LSY)
+        kind = unit_kind(s.unit)
+        same = [r.get("limits") or {} for r in rows if not kind or r.get("unit") == kind]
+        out.missing_limits = {
+            k: vals.pop() for k in lacking if len(vals := {lm[k] for lm in same if k in lm}) == 1
+        }
         what = ", ".join(lacking) if lacking else "단위"
         out.memo = f"{fam}: 성적서에 기준 숫자 없음({what}) — 사람 확인"
         return out
@@ -166,6 +180,7 @@ def judge_sample(s: SampleTest, table: dict | None, history_spec: str = "") -> S
         out.outcome, out.step = HUMAN, "3"
         out.memo = f"{fam}: 성적서 숫자로 깊이가 갈림({' / '.join(sorted(real)) or '깊이 없음'}) — 사람 확인"
         return out
+    not_in_report = sorted({k for r in hits for k in (r.get("limits") or {}) if k not in s.limits})
     # 깊이 확정. 평판 줄만 맞으면 '평판'(채울 수 없음), 깊이 줄과 함께면 깊이 줄
     out.depth = real.pop() if real else "평판"
     same = [r for r in hits if _depth_of(r) in (out.depth, "flat")] if out.depth != "평판" else hits
@@ -191,6 +206,25 @@ def judge_sample(s: SampleTest, table: dict | None, history_spec: str = "") -> S
         if len({(r.get("volume_min_ml"), r.get("volume_max_ml")) for r in cand}) > 1:
             lack.append("용량")
         out.memo = f"{fam}: 깊이는 확정, 세부({'·'.join(lack) or '구분'}) 정보 없음 — 세부만 확인"
+    # 12/09 LSY: 맞춘 줄(가열조리용 등)이 요구하는 항목이 성적서에 없으면 확정하지 않고 사람 확인(값은 후보로 남김)
+    req_missing = sorted({k for r in cand for k in (r.get("limits") or {}) if k not in s.limits})
+    if req_missing:
+        out.outcome, out.step = HUMAN, "3-1"
+        out.missing = req_missing
+        lims = [r.get("limits") or {} for r in cand]
+        out.missing_limits = {
+            k: lims[0][k]
+            for k in req_missing
+            if len({lm.get(k) for lm in lims}) == 1 and k in lims[0]
+        }
+        extra = (
+            f"{fam}: 이 구분({out.value}) 기준에 있는 {', '.join(req_missing)}이(가) 성적서에 없음"
+            " — 사람 확인(개정 전 성적서일 수 있음)"
+        )
+        out.memo = f"{out.memo} / {extra}" if out.memo else extra
+    elif not_in_report:
+        ref = f"참고: 성적서에 {', '.join(not_in_report)} 기준 없음(지금 공전 표에는 있음 — 개정 전 성적서일 수 있음)"
+        out.memo = f"{out.memo} / {ref}" if out.memo else ref
     # 3-2. 측정값이 기준 안인가?
     bad, empty = [], []
     for k in need:

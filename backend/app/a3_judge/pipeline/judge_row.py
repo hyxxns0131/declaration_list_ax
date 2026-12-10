@@ -730,6 +730,15 @@ def _spec_from_reports(
     return c, f"{SPEC_REPORT_NOTE}: 실적 {no}{detail}"
 
 
+def _multi_spec_note(value: str, note: str) -> str | None:
+    """재질 구분이 여러 개(' / ')로 들어간 행의 비고 한 줄(12/09 LSY): 무엇이 문제인지 비고에서 바로 보이게."""
+    vals = [v for v in value.split(" / ") if v.strip()]
+    if len(vals) < 2:
+        return None
+    parts = note.split("검체 ", 1)[1] if "검체 " in note else " / ".join(vals)
+    return f"재질 구분 {len(vals)}가지 동시 해당({parts}) — 세트면 행 나누기, 아니면 하나 고르기"
+
+
 FILE_SPEC_NOTE = "드라이브 사진·라벨 파일 이름의 깊이(예: '…(MARINE+BOWL)+2.5미만') — 확인 필요"
 
 
@@ -758,6 +767,7 @@ def _spec_from_file_names(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str]
 
 
 REPORT_COLOR_NOTE = "실적 시험성적서 검체 색(색상 칸이 비어 있을 때만) — 확인 필요"
+COLOR_CAND = "색 후보: "  # 화면 근거 창이 후보로 묶음(JudgeEvidence, 12/09 LSY)
 
 
 def _color_from_report(row: HistoryRow, ctx: JudgeContext) -> None:
@@ -766,9 +776,16 @@ def _color_from_report(row: HistoryRow, ctx: JudgeContext) -> None:
     if COLOR_COLUMN not in row.cells and not ctx.rule("group_by_color", False):
         return
     cell = row.cells.get(COLOR_COLUMN)
-    if cell and cell.value:
+    # 서류 색·담당자 값은 덮지 않음. 예전에 성적서에서 채운 값은 다시 계산(후보 근거를 채우려고, 12/09 LSY)
+    from_report = bool(
+        cell
+        and cell.final_value is None
+        and any(e.note.startswith(REPORT_COLOR_NOTE) for e in cell.evidence)
+    )
+    if cell and cell.value and not from_report:
         return
     colors: dict[str, str] = {}  # 색 기본 이름 → 표기(긴 것)
+    parts: dict[str, list[str]] = {}  # 색 표기 → 검체 부위(근거 창 후보에 보임, 12/09 LSY)
     no_hit = ""
     for no in _row_record_nos(row, ctx):
         rec = next((r for r in ctx.records if r.record_no == no), None)
@@ -778,20 +795,69 @@ def _color_from_report(row: HistoryRow, ctx: JudgeContext) -> None:
                 base = re.sub(r"\(.*?\)|\s", "", c)
                 if len(c) > len(colors.get(base, "")):
                     colors[base] = c
+                part = _UNIT_TAG.sub("", sp.part or "").strip()
+                if part and part not in parts.setdefault(base, []):
+                    parts[base].append(part)
                 no_hit = no
     if not colors:
         return
+    names = row.text(C_NAME_KO) + " " + row.text(C_NAME_EN)
+
+    def part_hit(b: str) -> bool:  # 검체 부위 이름(MERINGUE BOWL 등)이 이 행 제품명에 있나
+        return any(_part_name_hits(p, names) or _part_word_hits(p, names) for p in parts.get(b, []))
+
+    # 근거 창 후보: 실적 성적서 검체 색 전부, 제품명과 맞는 검체 먼저(12/09 LSY)
+    order = sorted(colors, key=lambda b: not part_hit(b))
+    cand_evs = [
+        ev(
+            "TEST_REPORT",
+            no_hit,
+            f"{COLOR_CAND}{colors[b]}"
+            + (
+                f" (검체 {', '.join(parts[b])}{' · 제품명과 맞음' if part_hit(b) else ''})"
+                if parts.get(b)
+                else ""
+            ),
+        )
+        for b in order
+    ]
+    picked = colors
     if len(colors) > 1:
-        up = re.sub(r"\s", "", (row.text(C_NAME_KO) + row.text(C_NAME_EN)).upper())
-        colors = {b: c for b, c in colors.items() if color_words_in(c, up) or b in up}
-        if len(colors) != 1:
-            return
-    ((_, color),) = colors.items()
-    note = f"{REPORT_COLOR_NOTE}: 실적 {no_hit}"
-    row.set_ai(COLOR_COLUMN, color, [ev("TEST_REPORT", no_hit, note)], flag="need_check", memo=note)
+        up = re.sub(r"\s", "", names.upper())
+        by_part = {b: c for b, c in colors.items() if part_hit(b)}
+        picked = (
+            by_part
+            if len(by_part) == 1
+            else {b: c for b, c in colors.items() if color_words_in(c, up) or b in up}
+        )
+    # 세트 색(제품명 'MERINGUE/CAMOMILLE/NUTMEG BABY'): 검체 색 칸의 'A/B/C' 묶음이 제품명에 통째로 있으면 그 묶음(12/09 LSY)
+    up_all = re.sub(r"\s", "", names.upper())
+    combos = {
+        t: b
+        for b, c in colors.items()
+        for t in (x.strip() for x in c.split(","))
+        if "/" in t and re.sub(r"\s", "", t.upper()) in up_all
+    }
+    if combos:
+        t = max(combos, key=len)  # 가장 긴 묶음(A/B/C가 A/B보다 먼저)
+        picked = {combos[t]: t}
+    if len(picked) != 1:
+        return  # 하나로 못 고르면 칸을 건드리지 않음(12/09: 빈 노란 칸이 너무 늘어 되돌림)
+    ((base, color),) = picked.items()
+    why = f" · 검체 {', '.join(parts[base])}" if parts.get(base) else ""
+    why += " · 제품명과 맞는 검체 색" if len(colors) > 1 else " · 성적서 검체 색이 하나"
+    note = f"{REPORT_COLOR_NOTE}: 실적 {no_hit}{why}"
+    row.set_ai(
+        COLOR_COLUMN,
+        color,
+        [ev("TEST_REPORT", no_hit, note), *cand_evs],
+        flag="need_check",
+        memo=note,
+    )
 
 
 LAW_REF = "law_report"
+REPORT_GAP = "report_gap"  # 성적서에 없는 시험 항목 — 화면에서 직접 넣기(12/09 LSY)
 
 
 def _law_decided(row: HistoryRow) -> bool:
@@ -807,6 +873,7 @@ def _add_memo(row: HistoryRow, text: str) -> None:
 
 def _law_samples(row: HistoryRow, ctx: JudgeContext) -> list:
     """행 실적(행 칸 → 이력 → 탭 2 순서)의 성적서 검체 중 이 행 재질의 4종에 해당하는 것. 첫 실적 하나만."""
+    from app.a3_judge.spec_class import manual_items
     from app.a3_judge.spec_class.family import families_in
     from app.a3_judge.spec_class.judge_report import SampleTest, parse_tag
 
@@ -818,6 +885,12 @@ def _law_samples(row: HistoryRow, ctx: JudgeContext) -> list:
             if not fams & set(families_in([sp.material or ""])):
                 continue
             unit, limits, results = parse_tag(sp.part)
+            # 담당자가 직접 넣은 시험 항목(성적서에 없던 비소 등, 12/09 LSY) — 성적서에 있는 항목은 덮지 않음
+            manual = []
+            for item, mv in manual_items.items_for(row.shipper_id, no, sp.material or "").items():
+                if item not in limits:
+                    limits[item], results[item] = mv.limit, mv.result
+                    manual.append(item)
             out.append(
                 SampleTest(
                     material=sp.material,
@@ -827,6 +900,7 @@ def _law_samples(row: HistoryRow, ctx: JudgeContext) -> list:
                     results=results,
                     record_no=no,
                     model=sp.model or "",
+                    manual=manual,
                 )
             )
         # 시험 숫자가 하나도 없는 성적서(예전 JSON·비고에만 구분)는 이 그림을 쓰지 않고 예전 방식으로(12/08)
@@ -872,7 +946,25 @@ def _spec_from_law(row: HistoryRow, ctx: JudgeContext, law: dict | None) -> bool
             line += f" · 기준표 줄: {r.basis}"
         if r.numbers:
             line += f" · 성적서({r.record_no}) {r.numbers}"
+        if r.manual:
+            line += f" · 담당자 입력: {', '.join(r.manual)}"
+        if r.missing:  # 무엇이 모자라 사람 확인인지 카드에 바로(12/09 LSY)
+            line += f" + {', '.join(r.missing)} 근거 필요"
         evs.append(ev("TEST_REPORT", r.record_no or "spec_class", line))
+        for k in (
+            r.missing
+        ):  # 화면이 '근거 넣기' 칸을 그릴 자리(ref = report_gap|실적|재질|항목|기준값|단위)
+            lim = r.missing_limits.get(k)
+            ref = f"{REPORT_GAP}|{r.record_no}|{r.material}|{k}|{'' if lim is None else f'{lim:g}'}|{r.unit}"
+            evs.append(ev("RULE", ref, f"{r.material}: 성적서에 {k} 없음 — 근거 넣기"))
+        for k in r.manual:
+            evs.append(
+                ev(
+                    "MANUAL",
+                    f"{REPORT_GAP}|{r.record_no}|{r.material}|{k}||{r.unit}",
+                    f"{r.material}: {k} 담당자 입력",
+                )
+            )
     memos = [r.memo for r in results if r.memo]
     if picked.dropped_models:
         evs.append(
@@ -890,7 +982,8 @@ def _spec_from_law(row: HistoryRow, ctx: JudgeContext, law: dict | None) -> bool
         r.outcome == OK for r in results
     ):  # 부위 이름 붙이기만으로는 노랑 안 함(12/09 노랑 과다)
         flag = "ok"
-    elif value is None or any(r.outcome == HUMAN and not r.value for r in results):
+    # 기준표 줄에 있는 시험 항목(비소 등)이 성적서에 없으면 빨강 — [확인] 한 번으로 넘기지 못하게(12/09 LSY)
+    elif value is None or any(r.outcome == HUMAN and (not r.value or r.missing) for r in results):
         flag = "need_input"
     else:
         flag = "need_check"
@@ -1086,7 +1179,7 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
             flag="need_check",
             memo=got[1],
         )
-        row.set_note(TAG_SPEC, None)
+        row.set_note(TAG_SPEC, _multi_spec_note(got[0], got[1]))
         return
     if not (cell and cell.value):
         # 12/04 LSY: 재질이 유리제·도자기제·법랑·옹기류면 재질 구분은 필수 → 입력 필요(비고 ⚠️, 품목사항 막음).

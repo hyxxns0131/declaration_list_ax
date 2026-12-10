@@ -28,6 +28,8 @@ export function Button({
         borderRadius: radius,
         padding: small ? `2px ${space.sm}px` : `${space.xs + 2}px ${space.md - 2}px`,
         fontSize: small ? font.sm : font.md,
+        fontWeight: 600,
+        lineHeight: 1.5,
         cursor: rest.disabled ? "not-allowed" : "pointer",
         opacity: rest.disabled ? 0.5 : 1,
         whiteSpace: "nowrap",

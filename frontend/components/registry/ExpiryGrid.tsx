@@ -1,8 +1,8 @@
 "use client";
-// 만료 알림 위 4칸(12/06 탭 간소화): 1개월 이내 / 1~3개월 × 해외제조업소 코드 / 정밀검사 실적. 아래에 이미 만료(접힘).
+// 만료 알림: 기간 카드·요약 차트·기간별 목록·오른쪽 상세. 이미 만료된 항목은 아래 접힘 목록 유지.
 // 데이터는 예전 만료 알림과 같은 GET /registry/alerts. 전체 화주를 화주마다 불러 합친다(결정 ① 추천안, 백엔드 변경 없음).
-// 줄을 누르면 자세히(대체 실적 등). 메일 알림 보내기는 없앰(HS 결정 12/06). 담당: KHS(12/04까지 YHS) · LSY
-import { useCallback, useEffect, useState } from "react";
+// 번호를 누르면 오른쪽에서 자세히(대체 실적 등). 메일 알림 보내기는 없앰(HS 결정 12/06). 담당: KHS(12/04까지 YHS) · LSY
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Detail, ToggleName } from "@/components/registry/ExpiryAlerts";
 import { ErrorLine } from "@/components/ui/StateBox";
@@ -17,9 +17,17 @@ const A = REGISTRY.alerts;
 const H = REGISTRY.home;
 
 type Item = AlertItem & { shipperId: string; shipperName: string };
-type Kind = AlertItem["kind"];
 
 const ONE_MONTH = 30; // 1개월 이내 = D-30 이하(예전 만료 알림 1개월 기준과 같음)
+
+function ExpiryIcon({ kind }: { kind: "calendar" | "clock" | "factory_code" | "record" }) {
+  return <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    {kind === "calendar" ? <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M7 2v6M17 2v6M3 11h18M7 15h1M12 15h1M17 15h1M7 18h1M12 18h1" /></> :
+      kind === "clock" ? <><circle cx="12" cy="13" r="8" /><path d="M12 8v5h4M4 3 1 6M20 3l3 3M6 20l-2 3M18 20l2 3" /></> :
+      kind === "factory_code" ? <><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5" /></> :
+      <><path d="M9 2h6M10 2v7L3 20q-1 2 2 2h14q3 0 2-2L14 9V2M7 15h10" /><circle cx="11" cy="18" r="1" /></>}
+  </svg>;
+}
 
 export function ExpiryGrid({ reloadKey }: { reloadKey: number }) {
   const { shippers } = useShipper();
@@ -27,6 +35,34 @@ export function ExpiryGrid({ reloadKey }: { reloadKey: number }) {
   const [expired, setExpired] = useState<Item[]>([]);
   const [error, setError] = useState<unknown>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
+
+  const [selected, setSelected] = useState<Item | null>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef<HTMLButtonElement | null>(null);
+  const [entrance, setEntrance] = useState(0);
+  const animated = useRef(false);
+  const closeDetail = useCallback(() => { setSelected(null); returnFocus.current?.focus(); }, []);
+  useEffect(() => {
+    if (!selected) return;
+    closeButton.current?.focus();
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") closeDetail(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selected, closeDetail]);
+  useEffect(() => {
+    if (items === null || animated.current) return;
+    animated.current = true;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { setEntrance(1); return; }
+    let frame = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - start) / 600);
+      setEntrance(1 - (1 - progress) ** 3);
+      if (progress < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [items]);
 
   const ids = shippers.map((s) => s.shipper_id).join(",");
   const load = useCallback(async () => {
@@ -48,76 +84,83 @@ export function ExpiryGrid({ reloadKey }: { reloadKey: number }) {
     void load();
   }, [load, reloadKey]);
 
-  const pick = (kind: Kind, near: boolean) =>
-    (items ?? [])
-      .filter((a) => a.kind === kind && (near ? a.days_left <= ONE_MONTH : a.days_left > ONE_MONTH))
-      .sort((x, y) => x.days_left - y.days_left);
-
-  const box = (kind: Kind, near: boolean) => {
-    const list = pick(kind, near);
-    const tone = near ? colors.mismatch : colors.edited;
+  const near = (items ?? []).filter((a) => a.days_left <= ONE_MONTH).sort((a, b) => a.days_left - b.days_left);
+  const later = (items ?? []).filter((a) => a.days_left > ONE_MONTH).sort((a, b) => a.days_left - b.days_left);
+  const total = items?.length ?? 0;
+  const count = (n: number) => items === null ? "–" : Math.round(n * entrance);
+  const [period, setPeriod] = useState<"near" | "later">("near");
+  // 왼쪽 판 4칸 = 기간(1개월 이내·1~3개월 사이) × 종류(해외제조업소 코드·정밀검사 실적). 누르면 오른쪽 목록이 그 칸만(HS 12/10)
+  const [kind, setKind] = useState<Item["kind"] | null>(null);
+  const byPeriod = period === "near" ? near : later;
+  const list = kind ? byPeriod.filter((a) => a.kind === kind) : byPeriod;
+  const cells = (["near", "later"] as const).flatMap((p) =>
+    (["factory_code", "record"] as const).map((k) => ({
+      p, k,
+      value: (p === "near" ? near : later).filter((a) => a.kind === k).length,
+    })),
+  );
+  const rows = (entries: Item[]) => entries.map((a) => {
+    const k = `${a.shipperId}:${a.kind}:${a.record_no}`;
     return (
-      <section
-        key={`${kind}:${near}`}
-        style={{ background: colors.bg, border: `1px solid ${colors.border}`, borderTop: `3px solid ${tone}`, borderRadius: 12, overflow: "hidden" }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: space.sm, padding: `${space.sm}px ${space.md}px` }}>
-          <strong style={{ fontSize: font.lg }}>{H.boxTitle[kind]}</strong>
-          <span style={{ color: tone, fontWeight: 700, fontSize: font.sm }}>{list.length}건</span>
-        </div>
-        {list.length === 0 ? (
-          <p style={{ color: colors.muted, padding: `0 ${space.md}px ${space.md}px`, margin: 0 }}>{H.none}</p>
-        ) : (
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: font.sm }}>
-            <thead>
-              <tr style={{ background: colors.bgSubtle, color: colors.muted, textAlign: "left" }}>
-                {[H.cols.no, H.cols.shipper, H.cols.expires, H.cols.days].map((c) => (
-                  <th key={c} style={{ padding: `6px ${space.sm}px`, fontWeight: 600 }}>
-                    {c}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {list.map((a) => {
-                const k = `${a.shipperId}:${a.kind}:${a.record_no}`;
-                return (
-                  <tr key={k} style={{ borderTop: `1px solid ${colors.border}`, verticalAlign: "top" }}>
-                    <td style={{ padding: `6px ${space.sm}px` }}>
-                      <ToggleName
-                        text={a.kind === "factory_code" ? [a.record_no, a.factory].filter(Boolean).join(" · ") : a.record_no}
-                        open={openKey === k}
-                        onClick={() => setOpenKey(openKey === k ? null : k)}
-                      />
-                      {openKey === k && <Detail a={a} shipper={a.shipperName} />}
-                    </td>
-                    <td style={{ padding: `6px ${space.sm}px`, whiteSpace: "nowrap" }}>{a.shipperName}</td>
-                    <td style={{ padding: `6px ${space.sm}px`, whiteSpace: "nowrap" }}>{fmtDate(a.expires_on)}</td>
-                    <td style={{ padding: `6px ${space.sm}px`, color: tone, fontWeight: 700 }}>{A.days(a.days_left)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </section>
+      <tr key={k} aria-selected={selected?.shipperId === a.shipperId && selected?.record_no === a.record_no && selected?.kind === a.kind}>
+        <td><span className="expiry-kind-icon" aria-hidden><ExpiryIcon kind={a.kind} /></span>{H.boxTitle[a.kind]}</td>
+        <td><button type="button" className="expiry-detail-trigger" aria-expanded={selected?.shipperId === a.shipperId && selected?.record_no === a.record_no && selected?.kind === a.kind} aria-controls="expiry-detail-panel" onClick={(event) => { returnFocus.current = event.currentTarget; setSelected(a); }}>{a.record_no}</button></td>
+        <td>{a.shipperName}</td>
+        <td>{fmtDate(a.expires_on)}</td>
+        <td><span className={`expiry-days ${a.days_left <= ONE_MONTH ? "urgent" : ""}`}>{A.days(a.days_left)}</span></td>
+      </tr>
     );
-  };
+  });
 
   const goneF = expired.filter((a) => a.kind === "factory_code");
   const goneR = expired.filter((a) => a.kind === "record");
-  const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(380px, 1fr))", gap: space.md } as const;
-  const label = { fontSize: font.sm, color: colors.muted, margin: `${space.md}px 0 ${space.xs}px` } as const;
-
   return (
-    <div>
+    <div className="expiry-dashboard">
       {error !== null && <ErrorLine error={error} onRetry={() => void load()} />}
-
-      <div style={label}>{H.band1}</div>
-      <div style={grid}>{(["factory_code", "record"] as const).map((k) => box(k, true))}</div>
-      <div style={label}>{H.band3}</div>
-      <div style={grid}>{(["factory_code", "record"] as const).map((k) => box(k, false))}</div>
-
+      <div className="samc-summary">
+        <section className="samc-total" aria-label="전체 만료 알림">
+          <div className="samc-total-value">
+            <h2>전체 만료 알림</h2>
+            <strong>{count(total)}<small>건</small></strong>
+            <p>조회된 만료 대상</p>
+          </div>
+          <div className="samc-periods samc-periods-4">
+            {cells.map((c) => {
+              const on = period === c.p && kind === c.k;
+              return <button type="button" key={`${c.p}:${c.k}`} className={c.p} aria-pressed={on} onClick={() => { setPeriod(c.p); setKind(on ? null : c.k); }}>
+                <span>{c.p === "near" ? "1개월 이내" : "1~3개월 사이"}</span>
+                <em>{H.boxTitle[c.k]}</em>
+                <strong>{count(c.value)}<small>건</small></strong>
+              </button>;
+            })}
+          </div>
+        </section>
+        {/* 오른쪽 반: 만료 예정 목록(HS 12/10: 중복 카드 4칸 대신 목록을 위로, 반반) */}
+        <div className={`expiry-workspace ${selected ? "has-detail" : ""}`}>
+        <section key={period} className={`expiry-list ${period === "near" ? "urgent" : ""}`}>
+          <div className="expiry-list-heading">
+            <h2>만료 예정 목록</h2>
+            <div className="samc-list-filters" role="group" aria-label="만료 기간">
+              <button type="button" aria-pressed={period === "near" && !kind} onClick={() => { setPeriod("near"); setKind(null); }}>1개월 이내</button>
+              <button type="button" aria-pressed={period === "later" && !kind} onClick={() => { setPeriod("later"); setKind(null); }}>1~3개월 사이</button>
+              {kind && <button type="button" aria-pressed onClick={() => setKind(null)} title="종류 거르기 풀기">{period === "near" ? "1개월 이내" : "1~3개월 사이"} · {H.boxTitle[kind]} ×</button>}
+            </div>
+          </div>
+          <div className="expiry-table-wrap" aria-live="polite" aria-atomic="false">
+            <table><thead><tr><th>구분</th><th>코드 / 실적</th><th>{H.cols.shipper}</th><th>{H.cols.expires}</th><th>{H.cols.days}</th></tr></thead><tbody>{rows(list)}</tbody></table>
+            {items === null && <p className="expiry-empty">{error === null ? "알림을 불러오는 중…" : "알림을 불러오지 못했습니다"}</p>}
+            {items !== null && list.length === 0 && <p className="expiry-empty">{H.none}</p>}
+          </div>
+        </section>
+        {selected && <aside id="expiry-detail-panel" className="expiry-detail-panel" aria-labelledby="expiry-detail-title">
+          <div className="expiry-detail-header"><h2 id="expiry-detail-title">만료 상세</h2><button ref={closeButton} type="button" onClick={closeDetail} aria-label="상세 닫기">×</button></div>
+          <div className="expiry-detail-identity"><ExpiryIcon kind={selected.kind} /><strong>{selected.record_no}</strong><span className={`expiry-days ${selected.days_left <= ONE_MONTH ? "urgent" : ""}`}>{A.days(selected.days_left)}</span></div>
+          <h3>기본 정보</h3>
+          <dl><div><dt>작업 화주</dt><dd>{selected.shipperName}</dd></div><div><dt>구분</dt><dd>{H.boxTitle[selected.kind]}</dd></div><div><dt>만료일</dt><dd>{fmtDate(selected.expires_on)}</dd></div></dl>
+          <h3>확인할 사항</h3><Detail a={selected} shipper={selected.shipperName} />
+        </aside>}
+        </div>
+      </div>
       {expired.length > 0 && (
         <details style={{ marginTop: space.sm }}>
           <summary style={{ cursor: "pointer", color: colors.mismatch, fontSize: font.sm }}>{H.expired(goneF.length, goneR.length)}</summary>
