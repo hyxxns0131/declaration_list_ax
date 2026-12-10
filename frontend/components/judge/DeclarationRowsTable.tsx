@@ -442,7 +442,7 @@ export function DeclarationRowsTable({
 
 
 /** 세트 나눔 연결선(12/10 LSY): 원래 행 첫 칸 글자 아래에서 내려와 짝 행 글자 앞으로 둥글게 꺾이는 굵은 선 */
-const SET_LINE = `3px solid ${colors.primary}`; // 웹 강조색(tokens)
+const SET_LINE = `3px solid ${colors.primary}55`; // 웹 강조색(tokens)을 연하게(12/10 LSY)
 const SET_X = 10;
 function SetLine({ parent, child }: { parent: boolean; child: boolean }) {
   const base = { position: "absolute" as const, left: SET_X, pointerEvents: "none" as const };
