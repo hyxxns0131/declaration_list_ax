@@ -251,6 +251,17 @@ main table { font-variant-numeric: tabular-nums; }
 .samc-periods-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: auto; }
 .samc-periods-4 button { padding: 9px 12px; }
 @media (max-width: 900px) { .samc-periods-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .samc-total::after { width: 45%; height: 120px; } }
+/* HS 12/10: 지도를 위 칸(판 위 끝 ~ 4칸 상자 바로 위, 판 너비 전체)에 크게. 제목 묶음 뒤에 깔아 4칸 상자 줄 수가 바뀌어도 그 위까지만.
+   높이 113% + 아래 맞춤 = 지도 위쪽(시베리아)만 잘리고 출발점 5곳은 모두 보임. 왼쪽 남색 그라데이션으로 글자 보호, 클릭은 통과 */
+.samc-total::after { display: none; }
+.samc-total-value { position: relative; }
+.samc-total-value::before {
+  content: ""; position: absolute; inset: -26px -26px -16px -26px; z-index: -1; pointer-events: none;
+  background:
+    linear-gradient(90deg, #132d53 0%, #132d53 22%, rgba(19, 45, 83, .7) 34%, rgba(19, 45, 83, 0) 50%),
+    url("/import-routes.svg") right bottom / auto 113% no-repeat;
+}
+@container alerts (max-width: 580px) { .samc-total-value::before { inset: -20px -20px -16px -20px; } }
 
 /* 엑셀 내려받기 버튼(HS 12/10): 연한 파랑 바탕 + 파란 글씨·아이콘 + 부드러운 그림자, 동그란 모양. 마우스를 올리면 살짝 진하게 */
 .btn-soft {
