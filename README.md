@@ -108,7 +108,7 @@ cp .env.example .env            # Windows: copy .env.example .env
 **팀원 `.env`에 넣을 것** (나머지는 비워 둬도 실행됩니다)
 | 변수 | 값 | 어디서 |
 |---|---|---|
-| `SUPABASE_URL` | `https://cqxmndycpbozjfrtlvbi.supabase.co` | `.env.example`에 이미 들어 있음 |
+| `SUPABASE_URL` | `https://rbmwdhhsbalesliagrso.supabase.co` | `.env.example`에 이미 들어 있음 |
 | `SUPABASE_ANON_KEY` | `sb_publishable_…` | PM에게 받기 (대시보드 Project Settings → API Keys → publishable 키) |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | 프로그램 계정 1개 | PM에게 직접 받기 (채팅·커밋 금지) |
 | `AUTH_SECRET_KEY` | 아무 긴 무작위 문자열 | `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
@@ -121,7 +121,7 @@ cp .env.example .env            # Windows: copy .env.example .env
 python backend/scripts/seed/build_local_seed.py "C:/Users/user/Desktop/SAMC_DATA" data/app.db
 python backend/scripts/seed/push_supabase.py      # .env에 secret 키를 넣은 뒤
 ```
-Supabase 대시보드: https://supabase.com/dashboard/project/cqxmndycpbozjfrtlvbi
+Supabase 대시보드: https://supabase.com/dashboard/project/rbmwdhhsbalesliagrso
 
 화면 쪽은 `frontend/.env.local`에 한 줄을 넣습니다.
 ```

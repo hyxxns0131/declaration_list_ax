@@ -1,14 +1,13 @@
 "use client";
 // 검역 신고 리스트 › ① 전체 등록 사항 (12/06 팀 회의 탭 간소화). 예전 탭 2 서류 등록 + 탭 3 검역 리스트 + 탭 4 판단·수정을 한 화면에.
 // 맨 위 서류 불러오기 줄(DocImportBar, KHS) → 적용 규칙·거르기·신고건별 행 표·[근거](LSY, 그대로) → 오른쪽 서류 대조 서랍(KHS)
-// → 맨 아래 접힘: 예전 검역 리스트 표(행·신고건 고치기, KHS). 화면을 열면 자동 다시 판단 + 등록 정보 바뀌었으면 자동 채우기.
+// (맨 아래 '예전 검역 리스트 표'는 지움, HS 12/10). 화면을 열면 자동 다시 판단 + 등록 정보 바뀌었으면 자동 채우기.
 // (원래 설명) 탭 4. 재질·실적 판단 › 신고건 묶음 (DESIGN 5장). 부품 배치와 상태 연결만 한다 — 데이터는 judge·history API에서. 담당: LSY
 // 품목사항(최종 확인·신고용 ZIP·검토용·같은 품목끼리)은 사이드바 '품목사항 내려받기'(/judge/item-sheet/)에 있다(12/02 위쪽 탭 5 삭제)
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AppliedRules } from "@/components/judge/AppliedRules";
 import { DocImportBar } from "@/components/reader/DocImportBar";
-import { HistoryListView } from "@/components/review/HistoryListView";
 import { ReviewDrawer } from "@/components/review/ReviewDrawer";
 import { DeclarationRowsTable, MODEL_COLUMN } from "@/components/judge/DeclarationRowsTable";
 import { primaryColumn } from "@/components/judge/groupDiff";
@@ -311,13 +310,6 @@ export default function JudgePage() {
       )}
 
 
-      {/* 예전 검역 리스트 표: 지금 표에 없는 기능(행 추가·삭제·이동, 신고건 손으로 고치기)을 살리려고 접어 둔다(결정 ③ 추천안) */}
-      {shipperId && (
-        <details style={{ marginTop: space.md }}>
-          <summary style={{ cursor: "pointer", color: colors.primary, fontSize: font.sm, fontWeight: 600 }}>{HOME.importBar.oldTable}</summary>
-          <HistoryListView title={HOME.importBar.oldTitle} />
-        </details>
-      )}
 
       {drawerRow && (
         <ReviewDrawer

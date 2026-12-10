@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { WithDownload } from "@/components/judge/DownloadIcon";
 import { ItemSheetButton } from "@/components/judge/ItemSheetButton";
 import {
   ACTION_BORDER,
@@ -203,11 +204,11 @@ export default function JudgeItemsPage() {
                 {/* 신고용 엑셀 신고건마다 1개(12/09 LSY). 검토용 한 파일은 검역이력에 있어 여기서는 뺌 */}
                 <Button
                   small
-                  variant="primary"
+                  variant="soft"
                   disabled={excelBusy || !shipperId}
                   onClick={eachExcel}
                 >
-                  {I.eachExcel(groups.length)}
+                  <WithDownload>{I.eachExcel(groups.length)}</WithDownload>
                 </Button>
                 {eachMsg.map((m) => (
                   <span

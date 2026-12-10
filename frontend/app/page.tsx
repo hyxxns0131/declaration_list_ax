@@ -12,6 +12,7 @@ import { LawAlertBanner } from "@/components/registry/LawWatchButton";
 import { RecordsPanel } from "@/components/registry/RecordsPanel";
 import { Button } from "@/components/ui/Button";
 import { Card, PageHeader } from "@/components/ui/Card";
+import { DriveLogo } from "@/components/ui/DriveLogo";
 import { EmptyState, Notice } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { driveImportRegistry, fillRecordBlanks, refreshFactories } from "@/lib/api/registry";
@@ -121,7 +122,10 @@ export default function AlertsHomePage() {
         sub={H.sub}
         actions={
           <Button variant="primary" disabled={drive.busy || busy} onClick={drive.run} title={H.driveHint}>
-            {drive.busy ? H.driveBusy : H.driveButton}
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              <DriveLogo />
+              {drive.busy ? H.driveBusy : H.driveButton}
+            </span>
           </Button>
         }
       />
