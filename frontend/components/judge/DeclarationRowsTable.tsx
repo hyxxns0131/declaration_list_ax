@@ -1,6 +1,7 @@
 "use client";
 // 신고건 1개 안의 행 표(탭 4). 엑셀처럼 칸 고르기·Tab/Enter/방향키 이동·Ctrl+C 복사(피드백 11/30, useSheetGrid).
 // 칸의 [근거·수정](또는 F2) → JudgeEvidence(후보 고르기만). 제품명 → 상세 패널. 행 고르기 체크박스는 버튼 줄이기로 뺌(12/01). 담당: LSY
+import { SetConnector } from "@/components/judge/SetConnector";
 import { Badge } from "@/components/ui/Badge";
 import { colors, font, space } from "@/components/ui/tokens";
 import { JUDGE_COLUMNS } from "@/components/judge/JudgeEvidence";
@@ -267,14 +268,9 @@ export function DeclarationRowsTable({
                       }
                     >
                       <span>
-                        {/* 세트 나눔 짝 행(12/09): 맨 앞 칸에 └ — 위 행과 한 세트 */}
+                        {/* 세트 나눔 짝 행(12/09): 맨 앞 칸에 연결선 — 위 행과 한 세트 */}
                         {c === 0 && row.parent_row_id && (
-                          <span
-                            title={JUDGE.specSet.childMark}
-                            style={{ color: colors.muted, marginRight: 4 }}
-                          >
-                            └
-                          </span>
+<SetConnector />
                         )}
                         {column === MODEL_COLUMN && !onOpen ? (
                           <>
