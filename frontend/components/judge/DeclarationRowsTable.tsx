@@ -59,6 +59,7 @@ const td = {
   verticalAlign: "top",
   overflow: "hidden",
   overflowWrap: "anywhere",
+  whiteSpace: "pre-line", // 세트 실적접수번호처럼 칸 안 줄바꿈(12/10)
 } as const;
 
 // 칸 너비(px). 이름에 든 낱말로 정한다 — 모든 신고건 표가 같은 값을 쓴다(12/04)

@@ -736,7 +736,7 @@ def _multi_spec_note(value: str, note: str) -> str | None:
     if len(vals) < 2:
         return None
     parts = note.split("검체 ", 1)[1] if "검체 " in note else " / ".join(vals)
-    return f"재질 구분 {len(vals)}가지 동시 해당({parts}) — 세트면 행 나누기, 아니면 하나 고르기"
+    return f"재질 구분 {len(vals)}가지 동시 해당({parts}) — 세트면 실적접수번호 칸에서 구분마다 맞추기, 아니면 하나 고르기"
 
 
 FILE_SPEC_NOTE = "드라이브 사진·라벨 파일 이름의 깊이(예: '…(MARINE+BOWL)+2.5미만') — 확인 필요"
@@ -1712,6 +1712,53 @@ def _folder_record(row: HistoryRow, ctx: JudgeContext) -> tuple[str, str] | None
     return (hits[0], FOLDER_RECORD_NOTE) if len(hits) == 1 else None
 
 
+SET_RECORD_NOTE = "세트: 재질 구분마다 실적 — 한 행 안에서 줄을 나눠 적음"
+
+
+def _set_records(
+    row: HistoryRow, ctx: JudgeContext, mats: list[str], code: str, address: str, name_ko: str
+) -> bool:
+    """재질 구분이 여러 개(' / ')인 세트 행(12/10 SAMC 답): 행을 나누지 않고 실적접수번호 칸 안에서
+    구분마다 한 줄씩 '구분: 실적번호 (승인일)'로 맞춘다. 한 실적이 모두 덮으면 여기서 하지 않는다(보통 고르기).
+    구분 하나라도 실적을 못 찾으면 False(보통 고르기로 → 확인 필요)."""
+    conds = [c.strip() for c in row.text(C_SPEC).split(" / ") if c.strip()]
+    if len(conds) < 2:
+        return False
+    picks = []
+    for c in conds:
+        ch = choose_record(
+            _records_with_spec(ctx.records, c, ctx),
+            mats,
+            code,
+            address,
+            name_ko,
+            ctx.today,
+            spec=c,
+            same_spec=engine.record_spec_match_of(ctx.settings),
+            color=row.text(COLOR_COLUMN),
+            color_check=bool(ctx.rule("color_check", False)),
+            outer_color=row.text(OUTER_COLOR_COLUMN),
+        )
+        if not ch.value:
+            return False
+        picks.append((c, ch))
+    if len({ch.record_no for _, ch in picks}) < 2:
+        return False
+    lines = [f"{c}: {ch.value}" for c, ch in picks]
+    evs = [
+        Evidence(source="RULE", ref=ch.record_no, note=f"{c} → 정밀검사 면제: {ch.note}")
+        for c, ch in picks
+    ]
+    row.set_ai(C_RECORD, "\n".join(lines), evs, flag="need_check", memo=SET_RECORD_NOTE)
+    warns = []
+    for _, ch in picks:
+        rec = next(r for r in ctx.records if r.record_no == ch.record_no)
+        if w := expiry_warning(rec, ctx.today, ctx.warn_days):
+            warns.append(w)
+    row.set_note(TAG_RECORD, " / ".join(warns) or None)
+    return True
+
+
 def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address: str) -> dict:
     detail: dict = {"candidates": [], "basis_date": ctx.today.isoformat()}
     if not ctx.records:
@@ -1734,6 +1781,8 @@ def _record(row: HistoryRow, past: HistoryRow | None, ctx: JudgeContext, address
             C_RECORD, f"{no} ({day})" if day else no, [Evidence(source="RULE", ref=no, note=note)]
         )
         row.set_note(TAG_RECORD, expiry_warning(rec, ctx.today, ctx.warn_days) or None)
+        return detail
+    if _set_records(row, ctx, mats, code, address, name_ko):
         return detail
     choice = choose_record(
         _records_with_spec(ctx.records, row.text(C_SPEC), ctx),
