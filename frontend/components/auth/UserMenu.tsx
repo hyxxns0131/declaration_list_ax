@@ -163,13 +163,14 @@ function TimelineButton({ onHover }: { onHover: () => void }) {
   const pathname = usePathname() ?? "";
   const on = pathname.startsWith("/settings/versions");
   const [hover, setHover] = useState(false);
-  // 테두리 없는 연한 회색 바탕, 작은 아이콘, 보통 굵기. 마우스를 올리거나 지금 화면이면 살짝 진하게(HS 12/10)
+  // 연한 파랑 캡슐 + 파란 테두리·은은한 그림자, 파란 기록 아이콘·› + 남색 굵은 글자(HS 12/10 시안). 마우스를 올리거나 지금 화면이면 조금 진하게
   const strong = hover || on;
   return (
     <Link
       href="/settings/versions/"
       title={T.ruleTimeline.hint}
       aria-current={on ? "page" : undefined}
+      className="rule-timeline-btn"
       onMouseEnter={() => {
         setHover(true);
         onHover();
@@ -179,22 +180,29 @@ function TimelineButton({ onHover }: { onHover: () => void }) {
         display: "inline-flex",
         alignItems: "center",
         gap: 6,
-        padding: "5px 12px",
-        borderRadius: 8,
-        border: 0,
-        background: strong ? "#e3e8ef" : "#f1f4f8",
-        color: strong ? colors.heading : colors.muted,
+        padding: "5px 12px 5px 11px",
+        borderRadius: 999,
+        border: `1px solid ${strong ? "#8db8ef" : "#b8d3f6"}`,
+        background: strong ? "#dfecff" : "#eef5ff",
+        boxShadow: strong ? "0 3px 10px rgba(40, 117, 219, 0.2)" : "0 2px 8px rgba(40, 117, 219, 0.12)",
+        color: "#0e2245",
         fontSize: font.sm,
-        fontWeight: 500,
+        fontWeight: 700,
+        lineHeight: 1.2,
         textDecoration: "none",
         whiteSpace: "nowrap",
-        transition: "background-color 120ms ease, color 120ms ease",
+        transition: "background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease",
       }}
     >
-      <span aria-hidden style={{ fontSize: 11, lineHeight: 1, opacity: 0.8 }}>
-        ⟲
-      </span>
+      <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="#1f6fe0" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" style={{ flex: "none" }}>
+        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+        <path d="M3 3v5h5" />
+        <path d="M12 7v5l4 2" />
+      </svg>
       {T.ruleTimeline.label}
+      <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="#1f6fe0" strokeWidth={2.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" style={{ flex: "none", marginLeft: 2 }}>
+        <path d="m9 18 6-6-6-6" />
+      </svg>
     </Link>
   );
 }
