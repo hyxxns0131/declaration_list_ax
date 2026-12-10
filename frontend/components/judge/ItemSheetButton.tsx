@@ -1,7 +1,7 @@
 "use client";
 // 품목사항 만들기 (DESIGN 5장). props: shipperId, selectedRowIds, showReasons? → onCreated(fileId). AI 없음. 담당: LSY
 // showReasons: 한 신고건이 아니라 막혔을 때 이유를 버튼 아래에 바로 보여 준다(시연 피드백 11/27)
-import { DownloadIcon } from "@/components/judge/DownloadIcon";
+import { DownloadIcon, WithDownload } from "@/components/judge/DownloadIcon";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -111,7 +111,7 @@ export function ItemSheetButton({
         }}
       >
         <Button
-          variant="primary"
+          variant="soft"
           small={compact}
           style={
             compact
@@ -163,10 +163,14 @@ export function ItemSheetButton({
               .finally(() => setBusy(false));
           }}
         >
-          {compact ? <DownloadIcon /> : HOME.buttons.itemSheet}
-          {!compact && selectedRowIds.length
-            ? ` (${selectedRowIds.length})`
-            : ""}
+          {compact ? (
+            <DownloadIcon />
+          ) : (
+            <WithDownload>
+              {HOME.buttons.itemSheet}
+              {selectedRowIds.length ? ` (${selectedRowIds.length})` : ""}
+            </WithDownload>
+          )}
         </Button>
         {showReasons && check && !check.ok && (
           <span

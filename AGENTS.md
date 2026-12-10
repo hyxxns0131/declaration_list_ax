@@ -509,7 +509,7 @@ a3_judge/                                  (LSY)
 
 ### 5-2. DB 관리 권한 (PM만)
 - Supabase 쓰기 키(`SUPABASE_SERVICE_ROLE_KEY` = 대시보드의 secret 키)는 PM만 갖는다. 팀원 `.env`에는 `SUPABASE_URL`과 `SUPABASE_ANON_KEY`(= publishable 키, 읽기)만 넣는다.
-- 키 확인 위치: [Supabase 대시보드](https://supabase.com/dashboard/project/cqxmndycpbozjfrtlvbi) → Project Settings → API Keys. publishable 키(`sb_publishable_…`)는 팀원용, secret 키(`sb_secret_…`)는 PM만 본다.
+- 키 확인 위치: [Supabase 대시보드](https://supabase.com/dashboard/project/rbmwdhhsbalesliagrso) → Project Settings → API Keys. publishable 키(`sb_publishable_…`)는 팀원용, secret 키(`sb_secret_…`)는 PM만 본다.
 - 모든 Supabase 테이블은 RLS를 켜고 `select` 정책만 둔다. 쓰기 정책을 만들지 않는다. 예외: `rule_versions`는 `authenticated`에 `insert` 정책만 더 둔다(고치기·지우기 없음, 5-6). 공개 정보 표는 `anon`도 읽고, `samc_*` 표와 `samc-originals` 버킷은 `authenticated`(프로그램 계정 로그인)만 읽는다.
 - 테이블 추가·변경은 `supabase/migrations/`에 PM이 마이그레이션 파일로만 한다.
 - SAMC_DATA 적재 순서(PM만): ① `build_local_seed.py <SAMC_DATA>` → PM PC `data/app.db` ② `build_public_seed.py` → `data/public_seed.sql` ③ `push_supabase.py` → Supabase(계정 생성, 원본 Storage, `samc_*` 표, `law_documents`). 2026-11-25 로컬 적재: 파일 283, 텍스트 268개 파일(스캔 PDF는 OCR), 시트 행 56,694, JSON 86. 재질 코드 135·약어 40도 `push_supabase.py`가 함께 올린다(2026-11-25 새 프로젝트로 옮김).

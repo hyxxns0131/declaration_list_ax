@@ -162,27 +162,38 @@ export function UserMenu({ name, onBand = false }: { name: string; onBand?: bool
 function TimelineButton({ onHover }: { onHover: () => void }) {
   const pathname = usePathname() ?? "";
   const on = pathname.startsWith("/settings/versions");
+  const [hover, setHover] = useState(false);
+  // 테두리 없는 연한 회색 바탕, 작은 아이콘, 보통 굵기. 마우스를 올리거나 지금 화면이면 살짝 진하게(HS 12/10)
+  const strong = hover || on;
   return (
     <Link
       href="/settings/versions/"
       title={T.ruleTimeline.hint}
-      onMouseEnter={onHover}
+      aria-current={on ? "page" : undefined}
+      onMouseEnter={() => {
+        setHover(true);
+        onHover();
+      }}
+      onMouseLeave={() => setHover(false)}
       style={{
         display: "inline-flex",
         alignItems: "center",
-        gap: 4,
-        padding: "4px 12px",
-        borderRadius: 999,
-        border: `1px solid ${colors.primary}`,
-        background: on ? colors.primary : "#fff",
-        color: on ? "#fff" : colors.primary,
+        gap: 6,
+        padding: "5px 12px",
+        borderRadius: 8,
+        border: 0,
+        background: strong ? "#e3e8ef" : "#f1f4f8",
+        color: strong ? colors.heading : colors.muted,
         fontSize: font.sm,
-        fontWeight: 700,
+        fontWeight: 500,
         textDecoration: "none",
         whiteSpace: "nowrap",
+        transition: "background-color 120ms ease, color 120ms ease",
       }}
     >
-      <span aria-hidden>⟲</span>
+      <span aria-hidden style={{ fontSize: 11, lineHeight: 1, opacity: 0.8 }}>
+        ⟲
+      </span>
       {T.ruleTimeline.label}
     </Link>
   );

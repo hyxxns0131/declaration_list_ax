@@ -123,7 +123,7 @@ def test_duplicate_code_409(env):
     assert _err(service.create_shipper, "TEST000000001", "C", env).status == 409  # A사 가상 부호
     service.create_shipper("TEST000000003", "C", env)
     e = _err(service.create_shipper, "TEST000000003", "D", env)
-    assert e.status == 409 and e.message == "이미 등록된 통관고유부호입니다."
+    assert e.status == 409 and e.message == "현재 사용 중인 화주의 통관고유부호입니다."
 
 
 @pytest.mark.parametrize(
@@ -166,15 +166,104 @@ def test_ids_auto_and_not_reused(env, tmp_path):
     assert not any("TEST" in p.name for p in (env / "shippers").iterdir())
 
 
-def test_deleted_code_blocked_name_reusable_alias_not(env):
-    sid = service.create_shipper("TEST000000003", "C", env)["settings"]["shipper_id"]
-    service.delete_shipper(sid, env)
-    assert registry.load()["shippers"][sid]["status"] == registry.DELETED
-    e = _err(service.create_shipper, "TEST000000003", "C", env)
-    assert e.status == 409 and "삭제된 화주" in e.message
-    out = service.create_shipper("TEST000000007", "C", env)  # 화주명은 다시 쓸 수 있음
-    assert out["shipper_name"] == "C"
-    assert out["settings"]["display_name"] == "D사"  # 삭제된 화주의 가명(C)은 다시 쓰지 않음(버전·폴더 섞임 방지)
+def _give_history(sid: str) -> None:
+    """삭제 전 화주에 설정·실적·확정값·드라이브 연결을 만들어 둔다(재등록 화주로 넘어가지 않는지 보려고)."""
+    from app.a4_settings.drive_folders import store as drive_store
+    from app.core.schema.fields import Field
+    from app.core.schema.history import C_MATERIAL, HistoryRow
+    from app.core.schema.record import Record
+    from app.core.storage import work_db, work_db_more
+
+    service.save_shipper(sid, {"split_row_by_spec_class": True})
+    work_db_more.save_record(Record(record_no="202300009990", products=["TEST-OLD-1"]), sid)
+    row = HistoryRow(row_id="old-row-1", shipper_id=sid)
+    row.cells[C_MATERIAL] = Field(final_value="폴리프로필렌")  # 담당자 확정값
+    work_db.save_rows([row])
+    data = drive_store.load()
+    data["folders"][sid] = {
+        "folder_id": "FAKE-OLD-FOLDER",
+        "label": "C사",
+        "saved_at": "2026-12-01T00:00:00",
+    }
+    drive_store.save(data)
+
+
+def test_deleted_code_reregisters_as_new_shipper(env):
+    """12/10: 삭제된 화주의 부호는 관리자 확인 없이 새 화주로 등록. 새 id·새 가명, 예전 자료는 잇지 않고 그대로 보존."""
+    from app.a4_settings.drive_folders import service as drive_service
+    from app.a4_settings.engine.service import UNSET
+    from app.core.schema.history import C_MATERIAL
+    from app.core.storage import work_db, work_db_more
+
+    old = service.create_shipper("TEST000000003", "C", env)["settings"]["shipper_id"]
+    _give_history(old)
+    service.delete_shipper(old, env)
+    old_override = overrides.load()["shippers"][old]
+    backups = sorted((env.parent / "data" / "deleted_shippers").glob("*.json"))
+
+    # 화면 미리 검사와 실제 등록이 같은 기준: 둘 다 통과
+    check = service.check_new_shipper("TEST000000003", "C", env)
+    assert check["code"] == {"ok": True, "reason": None, "message": ""}
+    out = service.create_shipper("TEST000000003", "C", env)
+    new = out["settings"]["shipper_id"]
+
+    # 새 화주 id·새 내부 가명(삭제된 쪽 id·가명은 다시 쓰지 않음)
+    assert new != old and new == "S0004"
+    assert out["settings"]["display_name"] == "D사" and out["shipper_name"] == "C"
+    reg = registry.load()["shippers"]
+    assert reg[new]["status"] == registry.ACTIVE and reg[new]["customs_code"] == "TEST000000003"
+    # 기존 신규 등록 정책 그대로: 모두 미설정, 세트 행 나누기만 false 확정. 삭제 전 값(true)을 가져오지 않음
+    fixed = never_unset_keys(env)
+    entry = overrides.entry(new)
+    assert entry["values"] == {}
+    assert set(entry[UNSET]) == set(service.rule_index(service.catalog(env))) - fixed
+    assert service.get_shipper(new, env)["settings"]["split_row_by_spec_class"] is False
+    # 실적·확정값·드라이브 연결을 잇지 않음
+    assert work_db_more.list_records(new) == []
+    assert work_db.list_rows(new) == []
+    assert drive_service.folder_id_for(new, env) is None
+    assert drive_service.folder_labels(new, env)[0] == "D사"  # 예전 폴더(C사)를 찾지 않음
+    # 버전 기록은 가명 기준: 새 화주는 D사, 삭제된 화주 기록(C사)과 섞이지 않음
+    assert reg[new]["alias"] == "D" and reg[old]["alias"] == "C"
+
+    # 삭제된 화주의 과거 데이터는 그대로
+    assert reg[old]["status"] == registry.DELETED and reg[old]["customs_code"] == "TEST000000003"
+    assert overrides.load()["shippers"][old] == old_override
+    assert old_override["values"].get("split_row_by_spec_class") is True
+    assert sorted((env.parent / "data" / "deleted_shippers").glob("*.json")) == backups
+    assert [r.record_no for r, s in work_db_more.list_records(old)] == ["202300009990"]
+    rows = work_db.list_rows(old)
+    assert [r.row_id for r in rows] == ["old-row-1"]
+    assert rows[0].cells[C_MATERIAL].final_value == "폴리프로필렌"
+    assert service.exists(old, env) is False  # 삭제된 화주가 되살아나지 않음
+    assert [s["shipper_id"] for s in service.list_shippers(env)] == ["A", "B", new]
+
+
+def test_reregistered_code_in_use_blocked_again(env):
+    """재등록한 화주가 지금 쓰는 부호가 되면 다시 막힌다(미리 검사·등록 둘 다)."""
+    old = service.create_shipper("TEST000000003", "C", env)["settings"]["shipper_id"]
+    service.delete_shipper(old, env)
+    service.create_shipper("TEST000000003", "C", env)
+    check = service.check_new_shipper("TEST000000003", "E", env)
+    assert check["code"] == {
+        "ok": False,
+        "reason": "duplicate",
+        "message": "현재 사용 중인 화주의 통관고유부호입니다.",
+    }
+    e = _err(service.create_shipper, "TEST000000003", "E", env)
+    assert e.status == 409 and e.message == "현재 사용 중인 화주의 통관고유부호입니다."
+
+
+def test_deleted_twice_then_reregister(env):
+    """같은 부호로 등록·삭제를 두 번 해도 세 번째 등록이 된다(삭제 기록이 여러 개여도 막지 않음)."""
+    for _ in range(2):
+        sid = service.create_shipper("TEST000000003", "C", env)["settings"]["shipper_id"]
+        service.delete_shipper(sid, env)
+    third = service.create_shipper("TEST000000003", "C", env)["settings"]["shipper_id"]
+    reg = registry.load()["shippers"]
+    same = [k for k, v in reg.items() if v["customs_code"] == "TEST000000003"]
+    assert len(same) == 3 and [reg[k]["status"] for k in same].count(registry.ACTIVE) == 1
+    assert reg[third]["status"] == registry.ACTIVE
 
 
 def test_concurrent_same_code(env):

@@ -106,10 +106,10 @@ export function ItemSheetView({ embedded = false }: { embedded?: boolean } = {})
                 {T.shipperPick.current}: {shipperName}
               </span>
             )}
-            <Button disabled={!shipperId || busy || !decls?.length} onClick={review} title={I.reviewHint}>
+            <Button variant="soft" disabled={!shipperId || busy || !decls?.length} onClick={review} title={I.reviewHint}>
               <WithDownload>{I.review}</WithDownload>
             </Button>
-            <Button variant="primary" disabled={!shipperId || busy || !decls?.length} onClick={() => run({})} title={I.allHint}>
+            <Button variant="soft" disabled={!shipperId || busy || !decls?.length} onClick={() => run({})} title={I.allHint}>
               <WithDownload>{busy ? I.making : I.all}</WithDownload>
             </Button>
           </>

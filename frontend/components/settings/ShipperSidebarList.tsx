@@ -128,7 +128,9 @@ export function ShipperSidebarList({ open }: { open: boolean }) {
                 gap: space.xs,
                 marginBottom: 2,
                 borderRadius: 10,
-                background: on ? colors.sidebarActive : undefined,
+                // 고른 화주: 연한 파란 바탕 + 왼쪽 파란 세로줄 + 굵은 글씨(HS 12/10)
+                background: on ? colors.primarySoft : undefined,
+                boxShadow: on ? `inset 4px 0 0 ${colors.primary}` : undefined,
               }}
             >
               <button
@@ -140,7 +142,7 @@ export function ShipperSidebarList({ open }: { open: boolean }) {
                 style={{
                   ...rowBtn,
                   textAlign: open ? "left" : "center",
-                  color: on ? colors.sidebarActiveText : colors.heading,
+                  color: on ? colors.primary : colors.heading,
                   fontWeight: on ? 800 : 600,
                 }}
               >
