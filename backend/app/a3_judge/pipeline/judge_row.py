@@ -39,13 +39,15 @@ from app.a3_judge.spec_class.classify import judge_spec
 from app.a3_judge.spec_class.parse import canonical, parse_spec
 from app.a3_judge.spec_class.tables import RULE_KEY as RULE_KEY_SPEC
 from app.a4_settings.engine import service as engine
-from app.core.schema.fields import Evidence
+from app.core.schema.fields import Evidence, Field
 from app.core.schema.history import (
     C_BL,
     C_MAKER,
     C_MATERIAL,
     C_NAME_EN,
     C_NAME_KO,
+    C_NOTE,
+    C_PRICE,
     C_RECORD,
     C_SPEC,
     COLOR_COLUMN,
@@ -157,6 +159,35 @@ def _en_from_same_ko(row: HistoryRow, history: list[HistoryRow]) -> None:
         e = ev("HISTORY", h.row_id, f"이력 {h.text(C_BL)} 같은 한글명 '{ko}'")
         row.set_ai(C_NAME_EN, en, [e], flag="need_check", memo=SAME_KO_EN_NOTE)
         return
+
+
+PART_GUESS = "부분품 추정 · 확인 필요"
+
+
+def _part_guess_note(row: HistoryRow, history: list[HistoryRow]) -> None:
+    """같은 B/L에 같은 모델의 금액 있는 행이 있는데 이 행만 금액 0이면 비고에 '부분품 추정 · 확인 필요'(12/11 LSY B안).
+    이름·flag는 바꾸지 않고 ⚠️ 없이 비고 한 줄만(무상 부품인지 교체용 본품인지 서류로 알 수 없음)."""
+    note = row.cells.setdefault(C_NOTE, Field())
+    lines = [ln for ln in str(note.ai_value or "").splitlines() if ln.strip()]
+    lines = [ln for ln in lines if not ln.startswith(PART_GUESS)]
+    price = row.val(C_PRICE)
+    guess = (
+        not (row.is_part and row.part_lines)
+        and bool(row.model)
+        and isinstance(price, int | float)
+        and price == 0
+        and any(
+            h.row_id != row.row_id
+            and h.model.strip().upper() == row.model.strip().upper()
+            and h.text(C_BL) == row.text(C_BL)
+            and isinstance(h.val(C_PRICE), int | float)
+            and h.val(C_PRICE) > 0
+            for h in history
+        )
+    )
+    if guess:
+        lines.append(f"{PART_GUESS}: 같은 B/L·같은 모델 중 이 줄만 금액 0")
+    note.ai_value = "\n".join(lines) or None
 
 
 def _names(
@@ -2066,6 +2097,7 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
 
     _names(row, past, from_main, product, ctx.item_codes.get(re.sub(r"\s", "", row.model or "")))
     _en_from_same_ko(row, ctx.history)
+    _part_guess_note(row, ctx.history)
     _mark_part_names(row)
 
     order = list(ctx.rule("material_source_order", []) or []) or None  # type: ignore[call-overload]
