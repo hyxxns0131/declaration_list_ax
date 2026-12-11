@@ -259,16 +259,28 @@ def rejudge(shipper_id: str, only_if_changed: bool = False) -> dict:
     return {"rejudged": n}
 
 
+def _merge_old_sets(shipper_id: str) -> None:
+    """세트 나누기가 꺼져 있으면 예전에 나눈 짝 행을 원래 행으로 합친다(SAMC 답 12/10, 12/11 LSY). 실패해도 화면은 계속."""
+    from app.a3_judge.spec_split.actions import merge_leftovers
+
+    try:
+        merge_leftovers(shipper_id)
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).warning("merge old set rows failed: %s", shipper_id)
+
+
 @router.post("/declarations")
 def declarations(shipper_id: str) -> list[Declaration]:
     # 자동 묶기 + 담당자가 정한 신고건(KHS ③)을 함께 — 자동만 부르면 수동 조정이 화면에서 사라졌다(12/01)
     from app.a1_history.groups.service import recompute as with_manual
 
+    _merge_old_sets(shipper_id)
     return with_manual(shipper_id)
 
 
 @router.get("/declarations")
 def saved_declarations(shipper_id: str) -> list[Declaration]:
+    _merge_old_sets(shipper_id)
     return work_db_more.list_declarations(shipper_id)
 
 
