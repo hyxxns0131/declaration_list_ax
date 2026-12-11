@@ -762,3 +762,24 @@ def history_xlsx(shipper_id: str) -> bytes:
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()
+
+
+def sheet_link(shipper_id: str) -> dict:
+    """검역이력 시트 주소 + 최종 수정 시각(드라이브 기준: 프로그램이 썼든 사람이 시트에서 고쳤든, 12/11 LSY).
+    시각을 못 읽어도(드라이브 미연결) 주소는 돌려준다."""
+    saved = _saved(shipper_id)
+    url, sid = saved.get("url", ""), saved.get("id", "")
+    modified = ""
+    if sid:
+        try:
+            meta = _call(
+                "GET",
+                f"https://www.googleapis.com/drive/v3/files/{sid}",
+                google_auth.headers(),
+                params={"fields": "modifiedTime", "supportsAllDrives": "true"},
+            )
+            t = datetime.fromisoformat(str(meta.get("modifiedTime", "")).replace("Z", "+00:00"))
+            modified = t.astimezone().strftime("%Y-%m-%d %H:%M")
+        except Exception:  # noqa: BLE001 — 시각은 참고용
+            modified = ""
+    return {"ok": bool(url), "url": url, "modified": modified}

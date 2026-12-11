@@ -121,11 +121,10 @@ def history_sheet_sync(shipper_id: str) -> dict:
 
 @router.get("/history-sheet/link")
 def history_sheet_link(shipper_id: str) -> dict:
-    """이미 만든 검역이력 구글 시트 주소(쓰지 않고 읽기만, 12/11 LSY) — 고치기 전에도 링크를 띄운다."""
-    from app.a3_judge.history_sheet.service import _saved
+    """이미 만든 검역이력 구글 시트 주소 + 최종 수정 시각(쓰지 않고 읽기만, 12/11 LSY)."""
+    from app.a3_judge.history_sheet.service import sheet_link
 
-    url = _saved(shipper_id).get("url", "")
-    return {"ok": bool(url), "url": url}
+    return sheet_link(shipper_id)
 
 
 @router.get("/history-sheet/xlsx")

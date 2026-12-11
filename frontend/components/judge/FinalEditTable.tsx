@@ -1001,16 +1001,26 @@ export function FinalEditTable({
   };
 
   // 고치기 전에도 시트 링크를 띄운다(12/11 LSY)
+  // + 시트 최종 수정 시각(사람이 시트에서 고쳐도 바뀜): 반영이 끝날 때마다·1분마다 다시 읽는다
   const [sheetUrl, setSheetUrl] = useState("");
+  const [sheetModified, setSheetModified] = useState("");
   useEffect(() => {
     let live = true;
-    getHistorySheetLink(shipperId)
-      .then((o) => live && setSheetUrl(o.url))
-      .catch(() => undefined);
+    const read = () =>
+      getHistorySheetLink(shipperId)
+        .then((o) => {
+          if (!live) return;
+          setSheetUrl(o.url);
+          setSheetModified(o.modified ?? "");
+        })
+        .catch(() => undefined);
+    void read();
+    const t = window.setInterval(read, 60000);
     return () => {
       live = false;
+      window.clearInterval(t);
     };
-  }, [shipperId]);
+  }, [shipperId, sync.out]);
   const linkUrl = (sync.out?.ok && sync.out.url) || sheetUrl;
 
   const status = (() => {
@@ -1192,6 +1202,7 @@ export function FinalEditTable({
       )}
       <div style={{ fontSize: font.sm, color: colors.muted, display: "flex", gap: space.sm, alignItems: "center" }}>
         <InfoTip lines={JUDGE.info.history} up />
+        {sheetModified && <span style={{ fontSize: 11 }}>{F.sheetModified(sheetModified)}</span>}
         <span style={{ display: "inline-flex", gap: space.sm, alignItems: "center" }}>
           {F.edit.legend}
           {(["ok", "note", "error"] as const).map((lv) => (
