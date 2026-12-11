@@ -169,8 +169,8 @@ export function DocImportBar({
           <DriveIcon /> {busy === "inbox" || reg.busy ? B.driveBusy : B.drive}
         </button>
         <Menu label="⋯" disabled={!shipperId || busy !== "" || reg.busy} title={B.moreHint}>
+          <MenuItem onClick={() => void reg.fromDrive()}>{B.again}</MenuItem>
           <MenuItem onClick={() => setPicker((v) => !v)}>{picker ? B.pickClose : B.pick}</MenuItem>
-          <MenuItem onClick={() => void reg.fromDrive(true)}>{B.again}</MenuItem>
           <MenuItem onClick={reg.fromRounds}>{B.rounds}</MenuItem>
         </Menu>
         <button type="button" style={{ ...pillSecondary, marginLeft: "auto" }} disabled={!shipperId || busy !== ""} onClick={refresh}>
