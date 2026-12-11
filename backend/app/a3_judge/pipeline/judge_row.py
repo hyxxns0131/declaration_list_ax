@@ -132,6 +132,33 @@ def _mark_part_names(row: HistoryRow) -> None:
         cell.ai_value = fmt.format(v=v)
 
 
+SAME_KO_EN_NOTE = "확인 필요: 같은 한글 제품명 이력의 영문명"
+
+
+def _en_from_same_ko(row: HistoryRow, history: list[HistoryRow]) -> None:
+    """영문 제품명이 비었으면 한글 제품명(모델 괄호 뗀 것)이 같은 지난 이력의 영문명을 후보로(12/11 SAMC 회의: W열 영문명).
+    가장 최근 행 1개, 모델 괄호는 떼고 쓴다(괄호는 이름 꾸미기에서 이 행 모델로). 확정 값은 그대로."""
+    cell = row.cells.get(C_NAME_EN)
+    if cell is not None and cell.final_value is not None:
+        return
+    if _real_name(row.text(C_NAME_EN), row.model):
+        return
+    ko = strip_model_tags(row.text(C_NAME_KO)).strip()
+    if not ko:
+        return
+    for h in reversed(history):
+        if h.row_id == row.row_id or not h.text(C_NAME_EN):
+            continue
+        if strip_model_tags(h.text(C_NAME_KO)).strip() != ko:
+            continue
+        en = strip_model_tags(h.text(C_NAME_EN)).strip()
+        if not en:
+            continue
+        e = ev("HISTORY", h.row_id, f"이력 {h.text(C_BL)} 같은 한글명 '{ko}'")
+        row.set_ai(C_NAME_EN, en, [e], flag="need_check", memo=SAME_KO_EN_NOTE)
+        return
+
+
 def _names(
     row: HistoryRow,
     past: HistoryRow | None,
@@ -2038,6 +2065,7 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
     product = product_for(row, ctx) if use_product else None
 
     _names(row, past, from_main, product, ctx.item_codes.get(re.sub(r"\s", "", row.model or "")))
+    _en_from_same_ko(row, ctx.history)
     _mark_part_names(row)
 
     order = list(ctx.rule("material_source_order", []) or []) or None  # type: ignore[call-overload]
