@@ -17,12 +17,21 @@
   12/10 읽기만 확인 — 실적 5개 모두 2~12개 모델 폴더). 파일 수와 배치 작업 수를 따로 센다.
 - 다른 화주에만 등록된 실적번호는 확인 필요(화주 섞임 방지).
 Drive 통신 오류면 거기서 멈추고 남은 작업은 미처리. 진행 상태는 progress()(실제 처리한 작업 수만).
+
+선적서류 함께 올리기(12/10 HS): JSON이 아닌 파일은 먼저 내용으로 선적서류인지 본다(shipping_upload — 파일 이름만으로 정하지 않음).
+선적서류면 B/L 폴더로, 아니면 아래 참고자료 분류 그대로. B/L을 못 찾거나 후보가 여럿이면 그 파일만 확인 필요(담당자가 B/L을
+고르거나 입력). 저장 때는 받은 파일 내용으로 다시 확인한다.
+접수 경로(12/11 HS): 화주 폴더 / 선적서류 / {B/L 폴더} / 내부 파일. [폴더 선택]으로 고른 파일(이름에 '폴더/…/파일' 경로)은
+B/L 폴더 묶음 단위로 B/L을 정하고(묶음 안 서류 내용·등록 정보), 묶음 안 모든 파일·하위 폴더를 그 구조 그대로 둔다(묶음 안 JSON·사진도
+참고자료로 나누지 않음). 확정하지 못하면 그 묶음만 확인 필요. 같은 B/L 폴더는 선적서류 안·예전 자리(화주 폴더 바로 아래)에서
+찾아 재사용하고, 후보가 여럿이면 고르지 않는다. 처리완료로 옮기는 것은 a1_history/archive(완료 조건) 그대로.
 """
 
 import hashlib
 import json
 import mimetypes
 import re
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import date
 from threading import Lock
@@ -32,6 +41,7 @@ import httpx
 from app.a2_registry.drive_import.service import record_folder
 from app.a3_judge.model_docs.service import MODEL_DOCS_DIR
 from app.a4_settings.drive_folders import service as folders
+from app.a4_settings.drive_folders import shipping_upload as shipping
 from app.a4_settings.engine.service import folder_search_basis
 from app.core.errors import AppError
 from app.core.storage import drive
@@ -329,14 +339,268 @@ class _File:
     copy_name: str = ""
     targets: list[tuple[str, ...]] = field(
         default_factory=list
-    )  # 현품사진… 아래 폴더 경로(파일 이름 제외)
+    )  # 현품사진… 아래 폴더 경로(파일 이름 제외). 선적서류는 (B/L,) = 화주 폴더 바로 아래
+    group: str = "reference"  # reference | shipping
+    bl: str = ""
+    bl_options: list[str] = field(default_factory=list)
+    folder: str = ""  # [폴더 선택] 묶음(고른 폴더 안 B/L 폴더 경로). 빈 값 = 낱개 파일
+    sub: tuple[str, ...] = ()  # 묶음 안 하위 폴더(구조 그대로)
+    bl_folder: str = ""  # 미리보기: 실제 B/L 폴더 경로(화주 폴더부터)
+    bl_folder_new: bool = False
+    place_note: str = ""
 
 
-def classify(basis: str | None, items: list[dict], reg: Registry) -> list[_File]:
-    """파일마다 모델·실적·승인일과 근거, 배치 폴더를 정한다(Drive 안 봄). items: {name, text?, models?, record?, send?}
-    text = JSON 파일 내용(그 밖은 없음). models·record = 담당자 지정(없으면 자동). 승인일은 원본에서만(지정 없음)."""
-    if basis not in {"model", "record"}:
+def _base(name: str) -> str:
+    """'폴더/…/파일' → 파일 이름."""
+    return name.rsplit("/", 1)[-1]
+
+
+def _shipping_of(item: dict) -> tuple[str | None, list[str], list[str], dict | None]:
+    """JSON이 아닌 파일: 내용 확인 결과(sha256) → (선적서류 종류 또는 None=참고자료, 확인 필요, 근거, 확인 결과).
+    sha256이 없으면(내용 확인 전 화면) 기존 참고자료 분류. 서버에 확인 결과가 없으면 확인 필요(다시 고르기)."""
+    name = _base(str(item["name"]))
+    if name.lower().endswith(".json") or not item.get("sha256"):
+        return None, [], [], None
+    insp = shipping.cached(str(item["sha256"]))
+    if insp is None:
+        return "?", ["파일 내용을 확인하지 못함 - 파일을 다시 고르세요"], [], None
+    t, problems, evidence = shipping.doc_type(name, insp)
+    return t, problems, evidence, insp
+
+
+def _bl_registry(shipper_id: str) -> shipping.BlRegistry:
+    return shipping.bl_registry(shipper_id)
+
+
+def classify(
+    basis: str | None,
+    items: list[dict],
+    reg: Registry,
+    bl_reg: Callable[[], shipping.BlRegistry] | None = None,
+) -> list[_File]:
+    """파일마다 모델·실적·승인일과 근거, 배치 폴더를 정한다(Drive 안 봄). items: {name, text?, models?, record?, send?, sha256?, bl?}
+    text = JSON 파일 내용(그 밖은 없음). models·record·bl = 담당자 지정(없으면 자동). 승인일은 원본에서만(지정 없음).
+    선적서류(내용 확인 결과 sha256로 판별)는 B/L 폴더로, 나머지는 참고자료 분류. bl_reg = 등록된 선적 건(필요할 때만 읽음)."""
+    ship = [_shipping_of(i) for i in items]
+    in_folder = ["/" in str(i["name"]) for i in items]
+    refs = [
+        (i, s) for i, s, f in zip(items, ship, in_folder, strict=True) if s[0] is None and not f
+    ]
+    if refs and basis not in {"model", "record"}:
         raise AppError("basis_not_set", "자료 폴더 검색 기준을 먼저 저장하세요.", 409)
+    cache: list[shipping.BlRegistry] = []
+
+    def reg_once() -> shipping.BlRegistry:
+        if not cache:
+            cache.append(bl_reg() if bl_reg else shipping.BlRegistry())
+        return cache[0]
+
+    ref_files = iter(_classify_refs(basis, [i for i, _ in refs], reg) if refs else [])
+    loose = [
+        (i, s) for i, s, f in zip(items, ship, in_folder, strict=True) if s[0] is not None and not f
+    ]
+    folder_pairs = [(i, s) for i, s, f in zip(items, ship, in_folder, strict=True) if f]
+    # 같이 고른 선적서류 전부(낱개 + 폴더 안)를 B/L 근거로 같이 본다(인보이스 번호·B/L 서류 이어 주기)
+    entries = _ship_entries(loose + [(i, s) for i, s in folder_pairs if s[0] not in (None, "?")])
+    checkable = [e for e in entries if e["insp"] is not None and e["type"] != "?"]
+    if checkable:
+        shipping.resolve_bls(checkable, reg_once())
+    by_name = {e["key"]: e for e in entries}
+    ship_files = iter(_classify_shipping([by_name[str(i["name"])] for i, _ in loose]))
+    folder_files = iter(_classify_folders(folder_pairs, by_name, reg_once) if folder_pairs else [])
+    out = [
+        next(folder_files) if f else next(ship_files) if s[0] is not None else next(ref_files)
+        for s, f in zip(ship, in_folder, strict=True)
+    ]
+    _mark_collisions(out)
+    return out
+
+
+def _ship_entries(pairs: list[tuple[dict, tuple]]) -> list[dict]:
+    """선적서류(또는 확인 필요) 파일 → B/L 판단용 항목. name = 파일 이름(경로 뺌), key = 고른 이름(폴더 경로 포함)."""
+    entries = []
+    for item, (t, problems, evidence, insp) in pairs:
+        key = str(item["name"])
+        name = _base(key)
+        if not _segment(name):
+            problems = [*problems, "파일 이름을 확인하세요"]
+        entries.append(
+            {
+                "key": key,
+                "name": name,
+                "type": t,
+                "insp": insp,
+                "picked": item.get("bl") or "",
+                "problems": list(problems),
+                "evidence": list(evidence),
+            }
+        )
+    return entries
+
+
+def _classify_shipping(entries: list[dict]) -> Iterator[_File]:
+    """낱개 선적서류 파일: 종류(내용) + B/L(내용·같이 고른 서류·등록 정보·담당자 지정) → 화주 폴더 / 선적서류 / {B/L}.
+    실제 B/L 폴더(재사용·새 폴더)는 미리보기(plan)에서 Drive를 보고 정한다. 여기 targets는 B/L 단위 자리표시."""
+    for e in entries:
+        f = _File(
+            e["key"],
+            shipping.kind_label(e["type"]) if e["type"] != "?" else "선적서류 확인 필요",
+            evidence=e["evidence"],
+            problems=e["problems"],
+            copy_name=e["name"],
+            group="shipping",
+            bl=e.get("bl", ""),
+            bl_options=e.get("bl_options", []),
+        )
+        if not f.problems and f.bl:
+            f.targets = [(shipping.SHIP_DIR, f.bl)]
+        elif not f.problems:
+            f.problems.append("B/L을 찾지 못함 - B/L을 고르거나 입력하세요")
+        yield f
+
+
+def bundle_roots(
+    names: list[str],
+    bl_of: dict[str, set[str]],
+    docs: set[str] | None = None,
+    unread: set[str] | None = None,
+) -> tuple[dict[str, str], set[str]]:
+    """[폴더 선택] 파일 경로('고른폴더/…/파일') → B/L 폴더 묶음(선적 건) 경로. 순수 함수. 깊이와 상관없이 나눈다(12/11 보완).
+    폴더마다 하위 폴더를 셋으로 본다: 선적서류 폴더(docs — 내용·이름으로 선적서류 종류가 정해진 파일이 있음),
+    판독 못 한 폴더(unread — 내용을 확인하지 못한 파일만), 딸린 폴더(사진·JSON 등 선적서류가 아닌 파일만).
+    - 폴더에 파일이 바로 있으면 그 폴더가 선적 건 1개(하위 폴더는 내부 구조 그대로).
+    - 선적서류 폴더가 하나뿐이면: 딸린 폴더(사진 등)가 있으면 이 폴더가 선적 건(사진 폴더는 내부 구조), 단 그 하위 폴더가
+      다시 여러 건으로 나뉘면 그 건들을 쓴다. 다른 하위 폴더가 없으면 그 폴더 안으로 내려가 본다('화주/선적서류/…'를 고름).
+    - 선적서류·판독 못 한 폴더가 둘 이상이면 하위 폴더마다 나눈다(서로 다른 건을 한 B/L 폴더에 합치지 않음, 판독 못 한 폴더는
+      따로 보류돼 다른 건을 막지 않음). 단 모두 선적서류 폴더이고 모두 같은 B/L 하나로 읽히면 한 건으로 둔다.
+    bl_of: 파일 경로 → 내용·등록 근거 B/L 후보. 두 번째 값(애매한 묶음)은 지금 쓰지 않아 늘 비어 있다(호환용)."""
+    docs = docs or set()
+    unread = unread or set()
+
+    def walk(prefix: tuple[str, ...], files: list[list[str]]) -> dict[str, str]:
+        d = len(prefix)
+        here = "/".join(prefix)
+        whole = {"/".join(p): here for p in files}
+        if any(len(p) == d + 1 for p in files):
+            return whole
+        kids: dict[str, list[list[str]]] = {}
+        for p in files:
+            kids.setdefault(p[d], []).append(p)
+
+        def role(k: str) -> str:
+            keys = ["/".join(p) for p in kids[k]]
+            if any(x in docs or bl_of.get(x) for x in keys):
+                return "docs"
+            return "unread" if any(x in unread for x in keys) else "attach"
+
+        roles = {k: role(k) for k in kids}
+        main = [k for k, r in roles.items() if r != "attach"]
+        if not main:
+            return whole
+        if len(main) == 1:
+            sub = walk((*prefix, main[0]), kids[main[0]])
+            if len(kids) == 1:
+                return sub
+            if len(set(sub.values())) <= 1:
+                return whole  # 선적 건 1개 + 사진 등 딸린 폴더 → 이 폴더가 선적 건
+            out = dict(sub)
+            for k in kids:
+                if k != main[0]:
+                    out.update({"/".join(p): "/".join((*prefix, k)) for p in kids[k]})
+            return out
+        bls = {k: set().union(*(bl_of.get("/".join(p), set()) for p in kids[k])) for k in main}
+        same = {frozenset(v) for v in bls.values()}
+        if all(roles[k] == "docs" for k in main) and len(same) == 1 and len(next(iter(same))) == 1:
+            return whole  # 하위 폴더가 모두 같은 B/L 하나 → 한 건(예: CI 폴더·B/L 폴더로 나눠 둠)
+        out = {}
+        for k in kids:
+            if roles[k] == "attach":
+                out.update({"/".join(p): "/".join((*prefix, k)) for p in kids[k]})
+            else:
+                out.update(walk((*prefix, k), kids[k]))
+        return out
+
+    tops: dict[str, list[list[str]]] = {}
+    for n in names:
+        parts = n.split("/")
+        tops.setdefault(parts[0], []).append(parts)
+    result: dict[str, str] = {}
+    for top, files in tops.items():
+        result.update(walk((top,), files))
+    return result, set()
+
+
+def _classify_folders(
+    pairs: list[tuple[dict, tuple]],
+    entries: dict[str, dict],
+    reg: Callable[[], shipping.BlRegistry],
+) -> Iterator[_File]:
+    """[폴더 선택] 파일들: B/L 폴더 묶음마다 B/L을 정하고(묶음 안 선적서류 내용·등록 정보, 담당자 지정), 묶음 안 모든 파일을
+    화주 폴더 / 선적서류 / {B/L 폴더} / 하위 폴더 / 파일 로 둔다. 정하지 못하면 그 묶음 전체 확인 필요."""
+    names = [str(i["name"]) for i, _ in pairs]
+    bl_of = {k: set((e.get("cands") or {}).keys()) for k, e in entries.items() if "/" in k}
+    docs = {k for k, e in entries.items() if "/" in k and e.get("type") not in (None, "?")}
+    unread = {str(i["name"]) for i, s in pairs if s[0] == "?"}
+    roots, mixed = bundle_roots(names, bl_of, docs, unread)
+    bundles: dict[str, list[tuple[dict, tuple]]] = {}
+    for item, s in pairs:
+        bundles.setdefault(roots[str(item["name"])], []).append((item, s))
+    decided: dict[str, tuple[str, list[str], list[str], list[str]]] = {}
+    for root, members in bundles.items():
+        picked = next((str(i.get("bl") or "") for i, _ in members if i.get("bl")), "")
+        unread = [str(i["name"]) for i, s in members if s[0] == "?"]
+        docs = [entries[str(i["name"])] for i, s in members if str(i["name"]) in entries]
+        bl, options, problems, evidence = shipping.bundle_bl(
+            root.rsplit("/", 1)[-1], docs, picked, reg()
+        )
+        if unread and not bl:
+            problems = [
+                *problems,
+                f"내용을 확인하지 못한 파일 {len(unread)}개 - 폴더를 다시 고르세요",
+            ]
+        if root in mixed and bl and not picked:
+            problems = [
+                *problems,
+                f"하위 폴더 중 선적서류가 없는 폴더가 있어 모두 같은 B/L({bl})인지 모름 - 확인 뒤 B/L을 지정하세요",
+            ]
+            bl = ""
+        decided[root] = (bl, options, problems, evidence)
+    for item, (t, problems, evidence, _insp) in pairs:
+        key = str(item["name"])
+        root = roots[key]
+        bl, options, b_problems, b_evidence = decided[root]
+        rest = key[len(root) + 1 :].split("/")
+        name, sub = rest[-1], tuple(rest[:-1])
+        kind = (
+            shipping.kind_label(t)
+            if t not in (None, "?")
+            else "B/L 폴더 안 자료" + (" (JSON)" if name.lower().endswith(".json") else "")
+        )
+        f = _File(
+            key,
+            kind,
+            evidence=[*b_evidence, *(evidence if t not in (None, "?") else [])],
+            problems=list(b_problems),
+            copy_name=name,
+            group="shipping",
+            bl=bl,
+            bl_options=options,
+            folder=root,
+            sub=sub,
+        )
+        if t not in (None, "?") and problems:  # 서류 종류 의견은 묶음 배치를 막지 않고 근거로만
+            f.evidence.append("참고: " + " / ".join(problems))
+        if not all(_segment(x) for x in (name, *sub)):
+            f.problems.append("파일·폴더 이름을 확인하세요")
+        if not f.problems and f.bl:
+            f.targets = [(shipping.SHIP_DIR, f.bl, *sub)]
+        elif not f.problems:
+            f.problems.append("B/L을 찾지 못함 - B/L을 고르거나 입력하세요")
+        yield f
+
+
+def _classify_refs(basis: str, items: list[dict], reg: Registry) -> list[_File]:
+    """참고자료(수입신고서·시험성적서 JSON, 엑셀, 자료)만. 선적서류는 근거에 넣지 않는다(CI.xlsx를 모델명으로 보지 않게)."""
     parsed = [
         _read_json(i.get("text")) if i["name"].lower().endswith(".json") else None for i in items
     ]
@@ -353,12 +617,10 @@ def classify(basis: str | None, items: list[dict], reg: Registry) -> list[_File]
                     batch_records.setdefault(m, set()).add(p["record"])
                 if p["accepted"] and (p["kind"] or _kind_by_name(item["name"])) == DECL:
                     batch_accepted.setdefault(p["record"], set()).add(p["accepted"].isoformat())
-    out = [
+    return [
         _classify_one(basis, i, p, reg, known, batch_records, batch_accepted)
         for i, p in zip(items, parsed, strict=True)
     ]
-    _mark_collisions(out)
-    return out
 
 
 def _classify_one(
@@ -547,7 +809,7 @@ def _mark_collisions(files: list[_File]) -> None:
             f.targets = []
 
 
-def _view(f: _File, paths: list[str]) -> dict:
+def _view(f: _File, paths: list[str], new: list[bool] | None = None) -> dict:
     return {
         "name": f.name,
         "kind": f.kind,
@@ -558,9 +820,22 @@ def _view(f: _File, paths: list[str]) -> dict:
         "copy_name": f.copy_name,
         "status": NEED if f.problems else "planned",
         "reason": " / ".join(f.problems),
+        "group": f.group,
+        "bl": f.bl,
+        "bl_options": f.bl_options,
+        "folder": f.folder,
+        "bl_folder": f.bl_folder,
+        "bl_folder_new": f.bl_folder_new,
+        "place_note": f.place_note,
         "targets": [
-            {"path": path, "bundle": t[1], "status": "planned", "reason": ""}
-            for path, t in zip(paths, f.targets, strict=True)
+            {
+                "path": path,
+                "bundle": f.bl_folder or (t[1] if len(t) > 1 else t[0]),
+                "status": "planned",
+                "reason": "",
+                "new_folder": bool(new[i]) if new else False,
+            }
+            for i, (path, t) in enumerate(zip(paths, f.targets, strict=True))
         ],
     }
 
@@ -584,7 +859,10 @@ def classify_only(shipper_id: str, items: list[dict]) -> dict:
     basis = folder_search_basis(shipper_id)
     if len({str(i["name"]).casefold() for i in items}) != len(items):
         raise AppError("invalid_files", "같은 이름의 파일이 있는지 확인하세요.", 422)
-    files = classify(basis, items, registry(shipper_id))
+    files = classify(basis, items, registry(shipper_id), lambda: _bl_registry(shipper_id))
+    for f in files:  # 자동 분류 단계(Drive 안 봄): B/L 폴더 묶음 표시만
+        if f.group == "shipping" and f.targets:
+            f.bl_folder = "/".join((shipping.SHIP_DIR, f.bl))
     views = [_view(f, ["/".join((*t, f.copy_name)) for t in f.targets]) for f in files]
     return {"basis": basis, "key": "", "files": views, **_summary(views)}
 
@@ -614,7 +892,10 @@ def plan(
                     i["text"] = data.decode("utf-8-sig")
                 except UnicodeDecodeError:
                     i["text"] = None
-    files = classify(basis, items, registry(shipper_id))
+            elif data:
+                # 받은 내용으로 다시 확인(미리보기 때와 다르면 경로가 바뀌어 key가 맞지 않음 → 저장 안 함)
+                i["sha256"] = shipping.inspect_bytes(_base(i["name"]), data)["sha256"]
+    files = classify(basis, items, registry(shipper_id), lambda: _bl_registry(shipper_id))
     sending = {i["name"] for i in items if i.get("send", True)}
     if payloads is not None:
         for f in files:
@@ -626,18 +907,43 @@ def plan(
         try:
             root, label = folders.write_target(shipper_id, headers)
             located: dict[str, list[tuple[str | None, tuple[str, ...]]]] = {}
+            new: dict[str, list[bool]] = {}
+            ship_files = [f for f in files if f.group == "shipping" and f.targets]
+            places = _ship_places(root, ship_files, items, headers) if ship_files else {}
             for f in files:
                 try:
-                    located[f.name] = [_path(root, t, headers) for t in f.targets]
-                except AppError as e:  # 기존 정밀실적 폴더 날짜 다름 등: 그 파일만 확인 필요
+                    if f.group == "shipping" and f.targets:
+                        place = places[f.bl]
+                        if isinstance(place, AppError):
+                            raise place
+                        parts = (*place.parts, *f.sub)
+                        f.targets = [parts]
+                        f.bl_folder = "/".join((label, *place.parts))
+                        f.bl_folder_new = place.new
+                        f.place_note = place.note
+                        if place.note:
+                            f.evidence.append(f"B/L 폴더: {place.note}")
+                        if place.parent_id and f.sub:
+                            got = _path(place.parent_id, f.sub, headers)
+                            located[f.name] = [(got[0], parts)]
+                            new[f.name] = [got[0] is None]
+                        else:
+                            located[f.name] = [(place.parent_id, parts)]
+                            new[f.name] = [place.parent_id is None]
+                    else:
+                        located[f.name] = [_path(root, t, headers) for t in f.targets]
+                        new[f.name] = [p is None for p, _ in located[f.name]]
+                except AppError as e:  # 기존 정밀실적 폴더 날짜 다름·같은 B/L 폴더 여러 개 등: 그 파일만 확인 필요
                     f.problems.append(e.message)
                     f.targets = []
+            _mark_collisions(files)  # 실제 자리(재사용 폴더 이름 포함)로 한 번 더
             views = [
                 _view(
                     f,
                     ["/".join((label, *parts, f.copy_name)) for _, parts in located.get(f.name, [])]
                     if not f.problems
                     else [],
+                    new.get(f.name) if not f.problems else None,
                 )
                 for f in files
             ]
@@ -671,6 +977,88 @@ def plan(
         return _save_each(
             shipper_id, token, root, files, located, views, payloads, headers, result, sending
         )
+
+
+MAX_CONTENT_SCAN = (
+    40  # 이름이 임의인 기존 B/L 폴더를 내용으로 찾을 때 여는 폴더 수 상한(드라이브 조회 수 제한)
+)
+
+
+def _ship_places(
+    root: str, files: list[_File], items: list[dict], headers: dict[str, str]
+) -> dict[str, "shipping.Place | AppError"]:
+    """B/L마다 실제 B/L 폴더 자리(읽기만). 화주 폴더 바로 아래·선적서류 안·처리완료 안을 한 번씩 읽는다.
+    이름으로 못 찾은 B/L은 선적서류 안 이름이 임의인 폴더(어느 B/L과도 이름이 맞지 않는 것, MAX_CONTENT_SCAN개까지)를 열어
+    같은 내용(sha256) 파일이 있는지 본다. 새 폴더 이름: 고른 폴더 이름에 그 B/L이 있으면 그 이름, 아니면 B/L 번호."""
+    kids = _children(root, headers)
+    done: list[dict] = []
+    for c in kids:
+        if c.get("mimeType") == drive.FOLDER_MIME and folders.top_area(c) == folders.DONE:
+            done.extend(_children(c["id"], headers))
+    ship_dirs = shipping.ship_dirs(kids, drive.FOLDER_MIME)
+    ship_kids = _children(ship_dirs[0]["id"], headers) if len(ship_dirs) == 1 else None
+    bls = sorted({f.bl for f in files})
+    named = {
+        str(c["id"])
+        for c in ship_kids or []
+        for bl in bls
+        if c.get("mimeType") == drive.FOLDER_MIME and shipping.bl_match(str(c["name"]), bl)
+    }
+    shas: dict[str, set[str]] = {}
+    for f in files:
+        item = next((i for i in items if str(i["name"]) == f.name), {})
+        sha = str(item.get("sha256") or "")
+        if not sha and item.get("text"):
+            sha = hashlib.sha256(str(item["text"]).encode("utf-8")).hexdigest()
+        if sha:
+            shas.setdefault(f.bl, set()).add(sha)
+    opened: dict[str, set[str]] = {}
+
+    def content_hits(bl: str) -> list[dict]:
+        want = shas.get(bl, set())
+        if not want or ship_kids is None:
+            return []
+        hits = []
+        others = [
+            c
+            for c in ship_kids
+            if c.get("mimeType") == drive.FOLDER_MIME and str(c["id"]) not in named
+        ][:MAX_CONTENT_SCAN]
+        for c in others:
+            cid = str(c["id"])
+            if cid not in opened:
+                opened[cid] = {str(x.get("sha256Checksum") or "") for x in _children(cid, headers)}
+            if opened[cid] & want:
+                hits.append(c)
+        return hits
+
+    out: dict[str, shipping.Place | AppError] = {}
+    for bl in bls:
+        folder_names = sorted(
+            {
+                f.folder.rsplit("/", 1)[-1]
+                for f in files
+                if f.bl == bl and f.folder and shipping.bl_match(f.folder.rsplit("/", 1)[-1], bl)
+            }
+        )
+        has_name = any(
+            c.get("mimeType") == drive.FOLDER_MIME and shipping.bl_match(str(c["name"]), bl)
+            for c in [*(ship_kids or []), *kids]
+        )
+        try:
+            out[bl] = shipping.locate(
+                bl,
+                kids,
+                ship_kids,
+                done,
+                folders.top_area,
+                drive.FOLDER_MIME,
+                new_name=folder_names[0] if len(folder_names) == 1 else "",
+                same_content=[] if has_name else content_hits(bl),
+            )
+        except AppError as e:
+            out[bl] = e
+    return out
 
 
 # 파일별 결과(12/10): saved = 새로 업로드, already = 같은 내용이 이미 있음, failed = 시도했지만 못 둠(이유 있음),
@@ -740,12 +1128,21 @@ def _save_each(
             data = payloads[f.name]
             try:
                 hit = _find(parent, f.copy_name, headers, directory=False) if parent else None
+                folder = parent
+                if not hit and not parent:
+                    # 미리보기 때 없던 폴더: 만들거나(이미 생겼으면 그 폴더) 그 안을 다시 본다 — 재시도·같은 묶음의 앞 파일이
+                    # 만든 폴더에 같은 파일이 이미 있으면 다시 올리지 않는다
+                    folder, _ = _path(root, parts, headers, create=True)
+                    hit = _find(folder, f.copy_name, headers, directory=False) if folder else None
                 if hit and hit.get("sha256Checksum") == hashlib.sha256(data).hexdigest():
                     target.update(status=ALREADY, reason="")
                 elif hit:
                     target.update(status=FAILED, reason=CONFLICT_REASON)
+                elif not folder:
+                    raise AppError(
+                        "folder_not_confirmed", "생성한 폴더를 확인하지 못했습니다.", 502
+                    )
                 else:
-                    folder, _ = _path(root, parts, headers, create=True)
                     _upload(folder, f.copy_name, data, headers)
                     target.update(status=SAVED, reason="")
             except AppError as e:  # 폴더 이름 겹침·날짜 다름 등: 그 작업만 실패

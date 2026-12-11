@@ -1,6 +1,6 @@
 """세트 상품 재질 구분별 행 나누기 스위치(split_row_by_spec_class, 팀원 요청 12/10). 담당: JUJ
 
-- 정의·기본값(false)·A사·B사 false(B사는 SAMC 답변 전까지 켜지 않음)·저장/재조회·거절.
+- 정의·기본값(false)·A사·B사 false(B사: PR #89 LSY 요청 12/11 — 세트는 실적접수번호 칸 안에서 맞춤)·저장/재조회·거절.
 - 예전 설정(키 없음)은 false로 읽는다. 기존 신규 화주의 미설정 목록에 키를 끼워 넣지 않는다.
 - 새로 등록한 화주도 미설정이 아니라 false 확정 상태로 시작한다(catalog never_unset, 팀원 결정 12/10).
   이미 미설정 목록에 들어간 화주는 그 키만 정리(false 또는 저장값). 다른 업무 규칙은 미설정 정책(12/08) 그대로.
@@ -91,9 +91,9 @@ def test_catalog_definition_and_default(rules):
     assert spec_split.SETTING_KEY == KEY  # LSY 행 나누기 로직과 같은 키
 
 
-def test_a_off_b_on(rules):
-    """A사 false, B사 true(LSY 요청 12/10: B사 세트 상품). 파일에 명시."""
-    for sid, want in (("A", False), ("B", True)):
+def test_a_off_b_off(rules):
+    """A사 false, B사 false(PR #89 LSY 요청 12/11: 세트는 행을 나누지 않고 실적접수번호 칸 안에서 맞춤). 파일에 명시."""
+    for sid, want in (("A", False), ("B", False)):
         s = engine.get_rules(sid, rules)
         assert getattr(s, KEY) is want
         assert _values(sid, rules)[KEY] is want
@@ -276,7 +276,7 @@ def test_off_keeps_existing_row_behavior(rules):
     no_key = engine.merge_rules({}, {}, "T")
     assert not hasattr(no_key, KEY) or getattr(no_key, KEY) is False
     want = _shape(_judge(no_key))
-    for sid in ("A",):
+    for sid in ("A", "B"):
         out = _judge(engine.get_rules(sid, rules))
         assert _shape(out) == want
         assert len(out) == 1 and " / " in out[0].text(C_SPEC)
@@ -323,6 +323,10 @@ def test_dry_run_shows_switch_state(rules, monkeypatch):
         False,
         {"before": 0, "after": 0},
     )
-    on = dry.dry_run("B", {})  # B사는 켜진 상태가 그대로 보이고 세트 행이 나뉜다
-    sw = next(s for s in on["switches"] if s["key"] == KEY)
-    assert (sw["before"], sw["after"], sw["split_rows"]) == (True, True, {"before": 1, "after": 1})
+    off = dry.dry_run("B", {})  # B사도 꺼진 상태(PR #89): 세트 행을 나누지 않는다
+    sw = next(s for s in off["switches"] if s["key"] == KEY)
+    assert (sw["before"], sw["after"], sw["split_rows"]) == (
+        False,
+        False,
+        {"before": 0, "after": 0},
+    )

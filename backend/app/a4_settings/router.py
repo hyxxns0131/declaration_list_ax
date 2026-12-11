@@ -20,6 +20,7 @@ GET  /settings/shippers/{id}/drive-folder 드라이브 접수 폴더 자동 연�
 GET  /settings/shippers/{id}/drive-folder/open-url [폴더 열기] 연결 폴더 열기 주소(주소에만 폴더 ID, 읽기만) — 12/09
 POST /settings/shippers/{id}/drive-folder/base-folders 신규 화주 기본 폴더 3개 중 없는 것만 다시 준비(연습 드라이브만) — 12/09
 POST /settings/shippers/{id}/folder-search-check  자료 폴더 검색 기준 [검색 확인]: 저장된 기준의 실제 폴더 1개로 실제 검색(읽기만) — 12/07
+POST /settings/shippers/{id}/reference-upload/inspect   파일 내용 확인(선적서류 종류·B/L 근거, PC 안에서만) — 12/10
 POST /settings/shippers/{id}/reference-upload/classify  '자료 폴더 정리' 자동 분류(파일별 모델·실적·근거, Drive 안 봄) — 12/10
 POST /settings/shippers/{id}/reference-upload/preview   묶음별 배치 경로 미리보기(Drive 읽기만) — 12/10
 POST /settings/shippers/{id}/reference-upload           사본 저장(작업별 결과: 새로 업로드·이미 배치됨·실패·미처리) — 12/10
@@ -35,7 +36,7 @@ from fastapi import APIRouter, File, Form, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, ValidationError
 from pydantic import Field as PField
 
-from app.a4_settings.drive_folders import reference_upload
+from app.a4_settings.drive_folders import reference_upload, shipping_upload
 from app.a4_settings.drive_folders import service as drive_folders
 from app.a4_settings.dry_run.service import dry_run
 from app.a4_settings.engine.service import view_rules
@@ -259,10 +260,46 @@ class ReferenceItem(BaseModel):
     models: list[str] = []
     record: str = ""
     send: bool = True  # False = 이미 배치한 파일(분류 근거로만, 보내지 않음)
+    sha256: str = ""  # JSON이 아닌 파일: 내용 확인(/inspect) 결과 키. 선적서류 판별에 쓴다(12/10)
+    bl: str = ""  # 선적서류 B/L 담당자 지정(내용 근거와 다르면 받지 않음)
 
 
 class ReferenceItems(BaseModel):
     items: list[ReferenceItem]
+
+
+def _upload_names(files: list[UploadFile], names: str) -> list[str]:
+    """파일별 고른 이름. [폴더 선택](12/11)은 '폴더/…/파일' 경로를 names(JSON 목록, files와 같은 순서)로 따로 보낸다
+    (multipart 파일 이름의 경로는 브라우저·서버마다 다르게 다뤄질 수 있어 쓰지 않음). 없으면 파일 이름."""
+    if not names:
+        return [f.filename or "" for f in files]
+    try:
+        got = json.loads(names)
+    except ValueError:
+        got = None
+    if (
+        not isinstance(got, list)
+        or len(got) != len(files)
+        or not all(isinstance(n, str) for n in got)
+    ):
+        raise AppError("invalid_files", "보낸 파일 이름 목록을 확인하세요.", 422)
+    return got
+
+
+@router.post("/shippers/{shipper_id}/reference-upload/inspect")
+def inspect_reference_upload(
+    shipper_id: str, files: list[UploadFile] = File(...), names: str = Form("")
+) -> dict:
+    """JSON이 아닌 파일 내용 확인(선적서류 종류·B/L 근거, PC 안에서만, AI·Drive 없음) → 파일별 {name, sha256, content_types}.
+    본문 글자는 서버 메모리에만 두고 돌려주지 않는다. 분류·미리보기는 sha256로 이 결과를 쓴다(12/10).
+    name = 고른 이름(폴더 선택이면 경로 포함), 내용 판별은 파일 이름(경로 뺌)으로."""
+    service.get_shipper(shipper_id)
+    out = []
+    for f, name in zip(files, _upload_names(files, names), strict=True):
+        base = name.rsplit("/", 1)[-1]
+        got = shipping_upload.summary(base, shipping_upload.inspect_bytes(base, f.file.read()))
+        out.append({**got, "name": name})
+    return {"files": out}
 
 
 @router.post("/shippers/{shipper_id}/reference-upload/classify")
@@ -285,6 +322,7 @@ def save_reference_upload(
     files: list[UploadFile] = File(...),
     key: str = Form(...),
     items: str = Form(...),
+    names: str = Form(""),
 ) -> dict:
     """미리보기와 같은 분류·경로일 때만(key) 사본 저장. items = 고른 파일 전체(JSON 글자, send·담당자 지정),
     files = send인 파일만."""
@@ -293,7 +331,7 @@ def save_reference_upload(
         parsed = ReferenceItems.model_validate({"items": json.loads(items)})
     except (ValueError, ValidationError):
         raise AppError("invalid_files", "보낸 파일 목록을 확인하세요.", 422) from None
-    payloads = {f.filename or "": f.file.read() for f in files}
+    payloads = {n: f.file.read() for f, n in zip(files, _upload_names(files, names), strict=True)}
     if sorted(payloads) != sorted(i.name for i in parsed.items if i.send):
         raise AppError("invalid_files", "보낸 파일과 목록이 다릅니다.", 422)
     return reference_upload.plan(

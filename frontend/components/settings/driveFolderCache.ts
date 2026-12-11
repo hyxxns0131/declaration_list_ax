@@ -5,6 +5,7 @@
 // - [폴더 열기] 주소도 같은 화주 항목에 함께 둔다(목록과 같은 조회에서 받은 주소만, 다른 화주 주소가 섞이지 않게).
 // - 같은 화주로 동시에 부르면 요청 하나를 같이 쓴다(중복 요청 방지).
 // - 화주를 지우면 forget(id). 연결 폴더가 바뀌는 것은 [다시 불러오기](서버 자동 연결)로만 일어나고, 그 결과로 항목을 바꾼다.
+// - 12/11: 다른 부품(자료 폴더 정리 [사본 저장])이 refresh로 항목을 바꾸면 UPDATED 알림(화주 id)을 보내 목록 화면이 다시 읽게 한다.
 import { ApiError, tokenStore } from "@/lib/api/client";
 import {
   getDriveFolder,
@@ -13,6 +14,9 @@ import {
 } from "@/lib/api/settings";
 
 export type OpenLink = { url: string; label: string };
+
+/** 항목이 바뀌었다는 알림(window 이벤트, detail = 화주 id) */
+export const UPDATED = "drive-folder-cache-updated";
 
 export interface DriveFolderEntry {
   shipperId: string;
@@ -78,6 +82,7 @@ export function refresh(shipperId: string): Promise<DriveFolderEntry> {
     if (owner === me && tickets.get(shipperId) === ticket) {
       if (data.status === "connected") entries.set(shipperId, entry);
       else entries.delete(shipperId); // 연결이 없어졌으면 예전 목록도 버린다
+      if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent(UPDATED, { detail: shipperId }));
     }
     return entry;
   })().finally(() => {
