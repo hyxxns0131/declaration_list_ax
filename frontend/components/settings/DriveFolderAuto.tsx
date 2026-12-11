@@ -6,7 +6,7 @@
 // [다시 불러오기]만 새로 조회해 성공하면 교체한다. 갱신 중·실패에도 기억한 목록은 그대로 둔다.
 import { useEffect, useRef, useState } from "react";
 
-import { peek, refresh, type DriveFolderEntry } from "@/components/settings/driveFolderCache";
+import { peek, refresh, UPDATED, type DriveFolderEntry } from "@/components/settings/driveFolderCache";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { colors, font, radius, space } from "@/components/ui/tokens";
@@ -64,6 +64,17 @@ export function DriveFolderAuto({ shipperId }: { shipperId: string }) {
     fetchNow(false);
     // fetchNow는 shipperId만 쓴다(화주가 바뀔 때만 다시 실행)
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shipperId]);
+
+  // 다른 부품이 목록을 새로 받으면(자료 폴더 정리 저장 뒤, 12/11) 기억한 목록을 다시 읽는다
+  useEffect(() => {
+    const onUpdated = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== shipperId) return;
+      const cached = peek(shipperId);
+      if (cached) setShown(cached);
+    };
+    window.addEventListener(UPDATED, onUpdated);
+    return () => window.removeEventListener(UPDATED, onUpdated);
   }, [shipperId]);
 
   const view = shown && shown.shipperId === shipperId ? shown : null;

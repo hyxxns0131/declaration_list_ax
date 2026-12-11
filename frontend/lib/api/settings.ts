@@ -344,7 +344,7 @@ export const getRuleVersion = (id: string, versionId: number) =>
     `${versionsBase(id)}/${encodeURIComponent(String(versionId))}`,
   );
 
-/** '자료 폴더 정리' 파일 1개(12/10 자동 분류): JSON은 내용(text)을 같이 보낸다. models·record = 담당자 지정(빈 값이면 자동). 승인일은 보내지 않는다(원본에서만, 12/10 HS).
+/** '자료 폴더 정리' 파일 1개(12/10 자동 분류): name = 고른 이름([폴더 선택]이면 '폴더/…/파일' 경로, 12/11). JSON은 내용(text)을 같이 보낸다. models·record = 담당자 지정(빈 값이면 자동). 승인일은 보내지 않는다(원본에서만, 12/10 HS).
  * send=false = 이미 배치한 파일(같이 고른 근거로만 쓰고 보내지 않음) */
 export interface ReferenceItem {
   name: string;
@@ -352,6 +352,8 @@ export interface ReferenceItem {
   models: string[];
   record: string;
   send: boolean;
+  sha256?: string; // JSON이 아닌 파일: 내용 확인(inspectReferenceUpload) 결과 키 — 선적서류 종류·B/L 판별(12/10)
+  bl?: string; // 선적서류 B/L 담당자 지정(내용 근거와 다르면 서버가 받지 않음)
 }
 
 /** 파일·작업 상태: planned 배치 예정, need_check 담당자 확인 필요, saved 새로 업로드, already 이미 배치됨, failed 실패, skipped 미처리 */
@@ -362,6 +364,7 @@ export interface ReferenceTarget {
   bundle: string;
   status: ReferenceFileStatus;
   reason: string;
+  new_folder?: boolean; // 선적서류 B/L 폴더를 새로 만드는지(같은 B/L 폴더가 있으면 재사용 = false)
 }
 
 export interface ReferenceFileView {
@@ -375,6 +378,13 @@ export interface ReferenceFileView {
   status: ReferenceFileStatus;
   reason: string;
   targets: ReferenceTarget[];
+  group?: "shipping" | "reference"; // 선적서류(화주 폴더 / 선적서류 / B/L) · 참고자료(모델·실적 기준)
+  bl?: string;
+  bl_options?: string[]; // B/L 후보(여러 개라 보류일 때 고르기)
+  folder?: string; // [폴더 선택] B/L 폴더 묶음(고른 폴더 경로). 빈 값 = 낱개 파일
+  bl_folder?: string; // 실제 B/L 폴더 경로(화주 폴더부터)
+  bl_folder_new?: boolean;
+  place_note?: string; // 기존 폴더 재사용 근거
 }
 
 export interface ReferencePlan {
@@ -402,6 +412,21 @@ export interface ReferenceProgress {
 
 const referenceUploadPath = (id: string) => `/settings/shippers/${encodeURIComponent(id)}/reference-upload`;
 
+/** 파일 내용 확인(JSON 아닌 파일): 선적서류 종류·B/L 근거. 본문은 서버(PC)에만 두고 sha256 키만 돌려받는다(12/10) */
+export interface ReferenceInspect {
+  name: string;
+  sha256: string;
+  content_types: string[];
+}
+
+/** names = 고른 이름(폴더 선택이면 '폴더/…/파일' 경로, files와 같은 순서) */
+export function inspectReferenceUpload(id: string, files: File[], names: string[]) {
+  const body = new FormData();
+  for (const file of files) body.append("files", file);
+  body.set("names", JSON.stringify(names));
+  return api<{ files: ReferenceInspect[] }>(`${referenceUploadPath(id)}/inspect`, { method: "POST", body });
+}
+
 export const classifyReferenceUpload = (id: string, items: ReferenceItem[]) =>
   api<ReferencePlan>(`${referenceUploadPath(id)}/classify`, { method: "POST", body: JSON.stringify({ items }) });
 
@@ -412,9 +437,10 @@ export const getReferenceUploadProgress = (id: string, key: string) =>
   api<ReferenceProgress>(`${referenceUploadPath(id)}/progress?key=${encodeURIComponent(key)}`);
 
 /** 고른 목록 전체(items)와 보낼 파일(send)만 올린다. 보낸 JSON은 서버가 받은 내용으로 다시 분류한다 */
-export function saveReferenceUpload(id: string, items: ReferenceItem[], files: File[], key: string) {
+export function saveReferenceUpload(id: string, items: ReferenceItem[], files: File[], names: string[], key: string) {
   const body = new FormData();
   for (const file of files) body.append("files", file);
+  body.set("names", JSON.stringify(names));
   body.set("key", key);
   body.set("items", JSON.stringify(items));
   return api<ReferencePlan>(referenceUploadPath(id), { method: "POST", body });
