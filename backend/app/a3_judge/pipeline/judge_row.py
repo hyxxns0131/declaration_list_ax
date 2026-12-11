@@ -115,7 +115,9 @@ def _mark_part_names(row: HistoryRow) -> None:
     """부분품 행이면 한글·영문 제품명에 '부분품'·'SPARE PARTS'가 보이게(12/11 SAMC 회의 LSY):
     본품과 같은 모델로 나뉜 행이 왜 따로인지 이름만 보고 알게. 프로그램 값만, 이미 들어 있으면 그대로.
     담당자 확정 값(final_value)은 건드리지 않는다."""
-    if not row.is_part:
+    # 확실한 부분품만(12/11 LSY): CI 부분품 줄(부분품 시트·SPARE/부품 글자)을 본품 모델로 합친 행 = part_lines 있음.
+    # 'parts' 같은 낱말 하나로만 부분품이 된 행은 이름을 바꾸지 않는다
+    if not (row.is_part and row.part_lines):
         return
     for col, mark, fmt in (
         (C_NAME_KO, PART_KO, "{v} " + PART_KO),

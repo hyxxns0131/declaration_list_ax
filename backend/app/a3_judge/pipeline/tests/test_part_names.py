@@ -5,7 +5,10 @@ from app.core.schema.history import C_NAME_EN, C_NAME_KO, HistoryRow
 
 
 def _row(ko: str, en: str, part: bool = True) -> HistoryRow:
-    r = HistoryRow(row_id="r", shipper_id="A", model="ABC-100", is_part=part)
+    r = HistoryRow(
+        row_id="r", shipper_id="A", model="ABC-100", is_part=part,
+        part_lines=["INNER POT x1"] if part else [],
+    )  # fmt: skip
     r.set_ai(C_NAME_KO, ko)
     r.set_ai(C_NAME_EN, en)
     return r
@@ -42,3 +45,10 @@ def test_model_tag_before_part_word():
         style_name("전기밥솥(CR-0675FW) 부분품", "CR-0675FW", True) == "전기밥솥(CR-0675FW) 부분품"
     )
     assert style_name("전기밥솥(CR-0675FW) 부분품", "CR-0675FW", False) == "전기밥솥 부분품"
+
+
+def test_uncertain_part_not_marked():
+    r = HistoryRow(row_id="r", shipper_id="A", model="ABC-100", is_part=True)
+    r.set_ai(C_NAME_KO, "전기밥솥")
+    _mark_part_names(r)
+    assert r.text(C_NAME_KO) == "전기밥솥"
