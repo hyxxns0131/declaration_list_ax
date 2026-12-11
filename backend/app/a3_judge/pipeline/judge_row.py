@@ -39,7 +39,7 @@ from app.a3_judge.spec_class.classify import judge_spec
 from app.a3_judge.spec_class.parse import canonical, parse_spec
 from app.a3_judge.spec_class.tables import RULE_KEY as RULE_KEY_SPEC
 from app.a4_settings.engine import service as engine
-from app.core.schema.fields import Evidence, Field
+from app.core.schema.fields import Evidence
 from app.core.schema.history import (
     C_BL,
     C_MAKER,
@@ -47,7 +47,6 @@ from app.core.schema.history import (
     C_NAME_EN,
     C_NAME_KO,
     C_NOTE,
-    C_PRICE,
     C_RECORD,
     C_SPEC,
     COLOR_COLUMN,
@@ -161,33 +160,13 @@ def _en_from_same_ko(row: HistoryRow, history: list[HistoryRow]) -> None:
         return
 
 
-PART_GUESS = "부분품 추정 · 확인 필요"
-
-
-def _part_guess_note(row: HistoryRow, history: list[HistoryRow]) -> None:
-    """같은 B/L에 같은 모델의 금액 있는 행이 있는데 이 행만 금액 0이면 비고에 '부분품 추정 · 확인 필요'(12/11 LSY B안).
-    이름·flag는 바꾸지 않고 ⚠️ 없이 비고 한 줄만(무상 부품인지 교체용 본품인지 서류로 알 수 없음)."""
-    note = row.cells.setdefault(C_NOTE, Field())
-    lines = [ln for ln in str(note.ai_value or "").splitlines() if ln.strip()]
-    lines = [ln for ln in lines if not ln.startswith(PART_GUESS)]
-    price = row.val(C_PRICE)
-    guess = (
-        not (row.is_part and row.part_lines)
-        and bool(row.model)
-        and isinstance(price, int | float)
-        and price == 0
-        and any(
-            h.row_id != row.row_id
-            and h.model.strip().upper() == row.model.strip().upper()
-            and h.text(C_BL) == row.text(C_BL)
-            and isinstance(h.val(C_PRICE), int | float)
-            and h.val(C_PRICE) > 0
-            for h in history
-        )
-    )
-    if guess:
-        lines.append(f"{PART_GUESS}: 같은 B/L·같은 모델 중 이 줄만 금액 0")
-    note.ai_value = "\n".join(lines) or None
+def _drop_part_guess(row: HistoryRow) -> None:
+    """12/11에 넣었다 뺀 비고 '부분품 추정 · 확인 필요' 줄을 지운다(12/12 SAMC: 금액 0 같은 모델 줄은 무상 본품, 부분품 아님)."""
+    cell = row.cells.get(C_NOTE)
+    if cell is None or not cell.ai_value:
+        return
+    lines = [ln for ln in str(cell.ai_value).splitlines() if not ln.startswith("부분품 추정 · 확인 필요")]
+    cell.ai_value = "\n".join(lines) or None
 
 
 def _names(
@@ -1255,14 +1234,17 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
     if not got and not (cell and cell.value):
         got = _spec_from_row_name(row)
     if got:
+        # 세트(성적서 검체가 부위마다 다른 구분, 'A / B')는 SAMC 답(12/10)대로 정상 신고 방식이다:
+        # 행을 나누지 않고 실적접수번호 칸에 구분마다 한 줄. 그래서 확인 필요(노랑)·비고 ⚠를 띄우지 않는다(12/11 LSY).
+        multi = _multi_spec_note(got[0], got[1]) is not None and "검체" in got[1]
         row.set_ai(
             C_SPEC,
             got[0],
             [ev(_spec_src(got[1]), "spec_class", got[1])],
-            flag="need_check",
+            flag="ok" if multi else "need_check",
             memo=got[1],
         )
-        row.set_note(TAG_SPEC, _multi_spec_note(got[0], got[1]))
+        row.set_note(TAG_SPEC, None if multi else _multi_spec_note(got[0], got[1]))
         return
     if not (cell and cell.value):
         # 12/04 LSY: 재질이 유리제·도자기제·법랑·옹기류면 재질 구분은 필수 → 입력 필요(비고 ⚠️, 품목사항 막음).
@@ -2097,7 +2079,7 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
 
     _names(row, past, from_main, product, ctx.item_codes.get(re.sub(r"\s", "", row.model or "")))
     _en_from_same_ko(row, ctx.history)
-    _part_guess_note(row, ctx.history)
+    _drop_part_guess(row)
     _mark_part_names(row)
 
     order = list(ctx.rule("material_source_order", []) or []) or None  # type: ignore[call-overload]

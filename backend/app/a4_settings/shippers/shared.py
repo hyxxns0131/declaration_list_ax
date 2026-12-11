@@ -276,6 +276,22 @@ def push_after_save(shipper_id: str, user_token: str | None) -> dict:
     return result
 
 
+def push_delete(shipper_id: str, user_token: str | None) -> dict:
+    """이 PC에서 화주를 지운 뒤 공유 표에도 삭제 표시를 올린다(PM 요청 12/11) → 다른 PC에서도 숨겨진다.
+    연결이 안 되면 이 PC 삭제는 그대로 두고 pending을 돌려준다(화면은 안내만)."""
+    try:
+        public_db.delete_shared_shipper(shipper_id, user_token, deleted_by="program")
+    except AppError as e:
+        if e.code in _offline_codes():
+            return {
+                "status": "pending",
+                "message": "공유 표에 아직 못 올려 다른 PC에는 남아 있습니다. 연결 뒤 다시 삭제해 주세요.",
+            }
+        raise
+    local_db.audit("shipper_shared_delete", shipper_id, "")
+    return {"status": "ok"}
+
+
 def create(customs_code: str, shipper_name: str, user_token: str | None, rules_dir: Path) -> dict:
     """화주 추가: 공유 표가 id·가명을 정하고 → 이 PC 사본에 같은 id로 만든다.
     공유 표가 아직 없으면(마이그레이션 적용 전) 지금처럼 이 PC에서만 만든다."""

@@ -454,5 +454,12 @@ def run(shipper_id: str, body: DryRunIn) -> dict:
 
 
 @router.delete("/shippers/{shipper_id}")
-def delete(shipper_id: str) -> dict:
-    return service.delete_shipper(shipper_id)
+def delete(shipper_id: str, request: Request) -> dict:
+    out = service.delete_shipper(shipper_id)
+    # 공유 표에도 삭제 표시(PM 요청 12/11): 다른 PC에서도 숨겨지게. 실패해도 이 PC 삭제는 끝난 상태
+    try:
+        out["shared"] = shared.push_delete(shipper_id, _token(request))
+    except Exception as e:
+        log.warning("shared shipper delete failed: %s", shipper_id)
+        out["shared"] = {"status": "error", "message": getattr(e, "message", "공유 표 삭제 실패")}
+    return out

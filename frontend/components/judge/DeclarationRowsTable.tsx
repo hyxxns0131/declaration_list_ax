@@ -236,6 +236,8 @@ export function DeclarationRowsTable({
                 {COLS.map((column, c) => {
                   const value = values[r][c];
                   const level = cellLevel(row, column, req);
+                  // 구글 시트에서 고친 칸(12/11 LSY): 검역이력 표와 같은 보라 테두리
+                  const fromSheet = (row.cells[column]?.evidence ?? []).some((e) => e.source === "MANUAL" && e.ref === "sheet");
                   return (
                     <td
                       key={column}
@@ -247,7 +249,8 @@ export function DeclarationRowsTable({
                           ? { position: "relative" as const, paddingLeft: row.parent_row_id ? 30 : undefined }
                           : {}),
                         ...(row.parent_row_id ? { fontSize: font.sm } : {}),
-                        outline: "none",
+                        outline: fromSheet ? `2px solid ${SHEET_PURPLE}` : "none",
+                        outlineOffset: fromSheet ? -2 : undefined,
                         // 탭 4는 선택 테두리 없음(12/01). 빨강 칸만 왼쪽 굵은 줄
                         boxShadow:
                           level === "red"
@@ -443,6 +446,7 @@ export function DeclarationRowsTable({
 
 
 /** 세트 나눔 연결선(12/10 LSY): 원래 행 첫 칸 글자 아래에서 내려와 짝 행 글자 앞으로 둥글게 꺾이는 굵은 선 */
+const SHEET_PURPLE = "#7b1fa2"; // 구글 시트에서 고친 칸(FinalEditTable과 같은 색)
 const SET_LINE = `3px solid ${colors.primary}55`; // 웹 강조색(tokens)을 연하게(12/10 LSY)
 const SET_X = 10;
 function SetLine({ parent, child }: { parent: boolean; child: boolean }) {

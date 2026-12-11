@@ -52,6 +52,7 @@ def test_sheet_values_checkbox_first_no_group_col():
     """12/04 LSY: 시트는 맨 앞 체크박스 → 바로 B/L, 구분 열은 시트에 안 씀. 신고건 사이 빈 행엔 체크박스 없음."""
     from app.a3_judge.history_sheet.service import (
         CHECK_HEAD,
+        ID_HEAD,
         checkbox_requests,
         sheet_ids,
         sheet_values,
@@ -62,7 +63,8 @@ def test_sheet_values_checkbox_first_no_group_col():
     ids = sheet_ids([a, b, c], order)
     sv = sheet_values(build_values("A", [a, b, c], order, "t"), ids, {"b"})
     assert sv[0][0] is False
-    assert sv[1] == [CHECK_HEAD, *COLUMNS]
+    assert sv[1] == [CHECK_HEAD, *COLUMNS, ID_HEAD]  # 맨 끝 숨긴 행 id 열(12/12 양방향)
+    assert sv[2][-1] == "a" and sv[3][-1] == "b"
     assert sv[2][:2] == [False, "BL1"] and sv[3][:2] == [True, "BL2"]  # 체크 남김
     assert sv[4] == [] and sv[5][:2] == [False, "BL3"]
     ranges = [
@@ -106,7 +108,7 @@ def test_sheet_note_one_line():
     a = _row("a", "BL1")
     a.set_ai("비고", "⚠️ 가: 하나\n⚠️ 나: 둘")
     sv = sheet_values(build_values("A", [a], [["a"]], "t"), sheet_ids([a], [["a"]]))
-    assert sv[2][-1] == "⚠️ 가: 하나 ⚠️ 나: 둘"
+    assert sv[2][-2] == "⚠️ 가: 하나 ⚠️ 나: 둘"
 
 
 def test_header_ui_blue_bold():

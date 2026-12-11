@@ -150,11 +150,25 @@ def lines_incomplete(doc: ParsedDocument) -> bool:
     return any(getattr(ln, k) is None for ln in doc.lines for k in need)
 
 
+def _part_only_with_words(lines: list) -> None:
+    """AI가 부분품이라고 한 줄도 품명·모델에 부분품 글자(SPARE·PARTS·부품 등)가 있을 때만 부분품으로(12/12 SAMC:
+    부분품 글자 없는 무상 본품 1대(금액 0)가 부분품으로 합쳐져 '부분품' 행이 됨). 추측으로 부분품을 만들지 않는다."""
+    from app.a0_reader.classify.service import norm
+    from app.a0_reader.extract.grid_parse import PART_WORDS
+
+    for ln in lines:
+        if getattr(ln, "is_part", False):
+            text = norm(f"{ln.description} {ln.model}")
+            if not any(w in text for w in (*PART_WORDS, "accessor")):
+                ln.is_part = False
+
+
 def merge_lines(doc: ParsedDocument, ai_lines: list, source: str) -> int:
     """규칙으로 읽은 품목 줄의 빈 칸만 AI 줄 값으로 채운다(모델 코드로 짝짓기). 채운 칸 수.
     규칙 줄이 없으면 AI 줄을 그대로 쓴다. 규칙 값은 덮지 않는다."""
     if not ai_lines:
         return 0
+    _part_only_with_words(ai_lines)
     no_models = not any(ln.model for ln in doc.lines)
     if not doc.lines or no_models:
         # 규칙 줄이 없거나 모델 코드를 하나도 못 읽었으면 AI 줄을 통째로 쓴다.

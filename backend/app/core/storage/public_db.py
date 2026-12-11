@@ -277,3 +277,10 @@ def save_shipper_settings(
     if rows[0]["conflict"]:
         raise SharedConflict(int(rows[0]["revision"]))
     return int(rows[0]["revision"])
+
+
+def delete_shared_shipper(shipper_id: str, user_token: str | None, deleted_by: str = "") -> None:
+    """공유 표에서 화주를 삭제 표시(status=deleted, 행은 남김). 다른 PC는 다음 받기 때 숨긴다.
+    함수 delete_shipper는 supabase/migrations/20261211000000_delete_shipper.sql (PM 요청 12/11, PM 적용 전이면 shared_not_ready)."""
+    token = _need_login(user_token)
+    _rpc("delete_shipper", {"p_shipper_id": shipper_id, "p_deleted_by": deleted_by}, token)

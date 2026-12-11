@@ -272,7 +272,7 @@ def test_unrelated_save_does_not_list_switch(rules):
 
 # ── false = 기존 동작, true = LSY 로직 연결 ──────────────────────────
 def test_off_keeps_existing_row_behavior(rules):
-    """A사 설정(false)과 키가 아예 없는 설정의 판단 결과가 같다: 한 행 + 재질 구분 여럿 확인 표시."""
+    """A사 설정(false)과 키가 아예 없는 설정의 판단 결과가 같다: 한 행 + 재질 구분 여럿(확인 표시 없음, SAMC 답 12/10)."""
     no_key = engine.merge_rules({}, {}, "T")
     assert not hasattr(no_key, KEY) or getattr(no_key, KEY) is False
     want = _shape(_judge(no_key))
@@ -280,7 +280,8 @@ def test_off_keeps_existing_row_behavior(rules):
         out = _judge(engine.get_rules(sid, rules))
         assert _shape(out) == want
         assert len(out) == 1 and " / " in out[0].text(C_SPEC)
-        assert out[0].cells[C_SPEC].flag != "ok"  # 확인 표시가 남는다
+        # SAMC 답(12/10): 세트 'A / B'는 정상 신고 방식 → 확인 표시 없음(LSY 9963132, KHS 요청 12/11)
+        assert out[0].cells[C_SPEC].flag == "ok"
 
 
 def test_on_uses_spec_split_logic(rules):
