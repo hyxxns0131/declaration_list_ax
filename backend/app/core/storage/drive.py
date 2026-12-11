@@ -303,6 +303,8 @@ def inbox_folders(shipper_id: str) -> tuple[list[tuple[str, list[tuple[str, byte
 # 팀 폴더는 공유 드라이브(KITA 협업 폴더)에 있다 → 목록·받기마다 공유 드라이브 항목을 포함하라고 알려야 보인다.
 # 실제 선적서류 위치(팀 '공유 드라이브 지도' 11/28): 선적서류 공유/{A기업|B기업}/{1,2,3…} (폴더 1개 = 선적 1건).
 SHIPPING_FOLDER_NAME = "선적서류 공유"
+# 화주 폴더 안 선적서류 자리(12/11 팀 구조): {전체 폴더}/{A사}/선적서류/{B/L 폴더 이름은 무엇이든}/서류
+SHIPPER_SHIPPING_DIR = "선적서류"
 _found: dict[str, str] = {}
 SHEET_MIME = "application/vnd.google-apps.spreadsheet"
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -393,8 +395,28 @@ def is_doc(f: dict) -> bool:
     return f.get("mimeType") == SHEET_MIME or str(f.get("name", "")).lower().endswith(DOC_EXTS)
 
 
-def shipment_folders() -> tuple[list[dict], str]:
+def shipper_shipping_folder(shipper_folder: str, h: dict[str, str] | None = None) -> str:
+    """연결된 화주 폴더 바로 아래 '선적서류' 폴더 id(띄어쓰기 무시). 없거나 못 읽으면 ''."""
+    h = h or google_auth.headers()
+    if not h or not shipper_folder:
+        return ""
+    try:
+        kids = _children(shipper_folder, h)
+    except httpx.HTTPError:
+        return ""
+    hit = [
+        k
+        for k in kids
+        if k.get("mimeType") == FOLDER_MIME and same_name(k.get("name"), SHIPPER_SHIPPING_DIR)
+    ]
+    return str(hit[0]["id"]) if len(hit) == 1 else ""
+
+
+def shipment_folders(
+    only: list[tuple[str, str, str]] | None = None,
+) -> tuple[list[dict], str]:
     """선적 건 후보: 서류 파일이 바로 들어 있는 폴더(폴더 1개 = 선적서류 1건, RULES 11-1).
+    only: 훑을 시작 폴더 [(키, 화면 이름, id)] — 주면 roots() 대신 그것만(화주 '선적서류' 폴더, 12/11).
     [{root, folder_id, path:[이름...], files:[{id, name, mimeType, size}]}], 이유(연결 안 되면)."""
     st = status()
     if not st["ok"]:
@@ -405,7 +427,7 @@ def shipment_folders() -> tuple[list[dict], str]:
     out: list[dict] = []
     opened = 0
     try:
-        for key, _label, root_id in roots():
+        for key, _label, root_id in only if only is not None else roots():
             queue: list[tuple[str, list[str]]] = [(root_id, [])]
             while queue and opened < MAX_FOLDERS:
                 fid, path = queue.pop(0)
