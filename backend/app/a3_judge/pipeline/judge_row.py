@@ -107,6 +107,29 @@ def other_model_tags_off(text: str, model: str) -> str:
 ITEM_NAME_NOTE = "선적서류 수입신고서 품목코드 줄의 한글 품명(글자 읽기 값일 수 있음) — 확인 필요"
 
 
+PART_KO = "부분품"
+PART_EN = "SPARE PARTS"
+
+
+def _mark_part_names(row: HistoryRow) -> None:
+    """부분품 행이면 한글·영문 제품명에 '부분품'·'SPARE PARTS'가 보이게(12/11 SAMC 회의 LSY):
+    본품과 같은 모델로 나뉜 행이 왜 따로인지 이름만 보고 알게. 프로그램 값만, 이미 들어 있으면 그대로.
+    담당자 확정 값(final_value)은 건드리지 않는다."""
+    if not row.is_part:
+        return
+    for col, mark, fmt in (
+        (C_NAME_KO, PART_KO, "{v} " + PART_KO),
+        (C_NAME_EN, PART_EN, PART_EN + " FOR {v}"),
+    ):
+        cell = row.cells.get(col)
+        if cell is None or cell.final_value is not None:
+            continue
+        v = str(cell.ai_value or "").strip()
+        if not v or mark in v.upper() or mark in v or "SPARE PART" in v.upper():
+            continue
+        cell.ai_value = fmt.format(v=v)
+
+
 def _names(
     row: HistoryRow,
     past: HistoryRow | None,
@@ -2013,6 +2036,7 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
     product = product_for(row, ctx) if use_product else None
 
     _names(row, past, from_main, product, ctx.item_codes.get(re.sub(r"\s", "", row.model or "")))
+    _mark_part_names(row)
 
     order = list(ctx.rule("material_source_order", []) or []) or None  # type: ignore[call-overload]
     m = resolve_material(

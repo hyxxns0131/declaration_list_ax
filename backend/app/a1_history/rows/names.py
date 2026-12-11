@@ -16,6 +16,9 @@ def style_name(name: str, model: str, with_model: bool) -> str:
     name, model = name.strip(), model.strip()
     if not name or not model:
         return name
+    # 부분품 행: '전기밥솥(CR-0675FW) 부분품'처럼 모델 괄호 뒤에 '부분품'(12/11 LSY, PM 임시 권한)
+    if name.endswith(" 부분품") and name != "부분품":
+        return f"{style_name(name[: -len(' 부분품')], model, with_model)} 부분품"
     tag = re.compile(r"\s*\(" + re.escape(model) + r"\)", re.I)
     if with_model:
         return name if tag.search(name) else f"{name}({model})"

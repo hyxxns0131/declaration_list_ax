@@ -1,7 +1,9 @@
 from app.a3_judge.material.codes import normalize
 from app.a3_judge.rule_check.material_rule import check_material, typo_guess
 
-KNOWN = frozenset({"무착색유리제(가열조리용)", "착색유리제(가열조리용)", "무착색유리제", "스테인레스", "고무제"})
+KNOWN = frozenset(
+    {"무착색유리제(가열조리용)", "착색유리제(가열조리용)", "무착색유리제", "스테인레스", "고무제"}
+)
 
 
 def test_typo_one_letter_missing_with_close_sibling():
