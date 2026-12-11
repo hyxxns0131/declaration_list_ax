@@ -289,12 +289,15 @@ export function JudgeEvidence({
                     <li key={`${e.ref}-${i}`}>
                       <strong>{JUDGE.sources[e.source] ?? e.source}</strong>{" "}
                       {e.note}
-                      {/* 성적서에 없는 항목(비소 등) 직접 넣기(12/09 LSY) — 담당자 확정 값이 있으면 숨김 */}
-                      {e.ref.startsWith(REPORT_GAP) && cell?.final_value == null && (
+                      {/* 성적서에 없는 항목(비소 등) 직접 넣기(12/09 LSY) — 넣기 칸은 확정 값이 있으면 숨김.
+                          이미 넣은 값의 [지우기]는 확정 뒤에도 보인다(12/11: 확정하면 지울 수 없던 문제) */}
+                      {e.ref.startsWith(REPORT_GAP) && (e.source === "MANUAL" || cell?.final_value == null) && (
                         <ReportGapBox
                           shipperId={row.shipper_id}
                           gapRef={e.ref}
                           entered={e.source === "MANUAL"}
+                          confirmed={cell?.final_value != null}
+                          clearConfirmed={() => patchCell(row.row_id, { column, clear: true })}
                           onSaved={() => {
                             onChanged();
                             onClose();

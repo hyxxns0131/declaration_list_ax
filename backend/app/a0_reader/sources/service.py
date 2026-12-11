@@ -20,14 +20,21 @@ from app.a1_history.rows import service as rows_service
 from app.core import llm
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.core.storage import drive, local_db, public_db
+from app.core.storage import drive, google_auth, local_db, public_db
 
 SHIPPING_CATEGORIES = ("shipping_docs", "intake")
 CATEGORY_LABEL = {"shipping_docs": "선적서류", "intake": "서류 접수"}
 # 검역 리스트가 아닌 서류(성적서·수입신고서는 탭 2, 검역 이력·품목사항 시트는 결과물)
 SKIP_KINDS = {"test_report", "import_decl", "history_sheet", "item_sheet"}
 # 서류 접수/{화주}/현품사진 및 한글표시 사항/{모델}/ 은 모델 자료(재질 근거 ④, 탭 4)라 선적 건이 아니다(공유 드라이브 지도 11/28)
-SKIP_PATH_WORDS = ("현품사진", "정밀실적", "처리완료", "처리 완료", "확인 필요", "결과물")  # 결과물 = 프로그램이 만든 시트
+SKIP_PATH_WORDS = (
+    "현품사진",
+    "정밀실적",
+    "처리완료",
+    "처리 완료",
+    "확인 필요",
+    "결과물",
+)  # 결과물 = 프로그램이 만든 시트
 DOC_EXTS = {".pdf", ".xlsx", ".xlsm", ".xls", ".csv", ".jpg", ".jpeg", ".png"}
 MAX_IMPORT = 20  # 한 번에 가져올 선적 건 수 상한(화면이 오래 멈추지 않게)
 
@@ -349,8 +356,26 @@ def _matches(path: list[str], shipper_id: str, display: str) -> bool:
     return any(seg.strip() in keys or seg.startswith(samc_shipper(shipper_id)) for seg in path)
 
 
+def shipper_shipping_root(shipper_id: str) -> tuple[str, str, str] | None:
+    """기업 설정에 연결된 화주 폴더(JUJ, 경로 잡기) 안 '선적서류' 폴더 → (키, 화면 이름, id). 없으면 None(12/11 LSY).
+    폴더 id는 서버 안에서만 쓴다(응답·로그에 넣지 않음)."""
+    from app.a4_settings.drive_folders.service import folder_id_for
+
+    base = folder_id_for(shipper_id)
+    sub = drive.shipper_shipping_folder(base) if base else ""
+    if not sub:
+        return None
+    return ("shipper", f"{samc_shipper(shipper_id)} › {drive.SHIPPER_SHIPPING_DIR}", sub)
+
+
 def drive_shipments(shipper_id: str, display: str = "", all_shippers: bool = False) -> dict:
-    items, why = drive.shipment_folders()
+    # 1순위(12/11 팀 구조): 연결된 화주 폴더 › 선적서류 › B/L 폴더(이름은 무엇이든 폴더 1개 = 선적 1건).
+    # 처리완료·결과물은 화주 폴더 바로 아래 다른 폴더라 여기서는 보지 않는다. 없으면 예전처럼 공유 폴더를 훑는다
+    own = None if all_shippers else shipper_shipping_root(shipper_id)
+    items, why = drive.shipment_folders([own]) if own else drive.shipment_folders()
+    if own:
+        for it in items:
+            it["label"] = f"{own[1]} › " + " / ".join(it["path"])
     if why and not items:
         return {"ok": False, "reason": why, "shipments": []}
     done = _imported_refs(shipper_id, "drive")
@@ -359,14 +384,14 @@ def drive_shipments(shipper_id: str, display: str = "", all_shippers: bool = Fal
         # 현품사진·라벨 폴더는 모델 자료(탭 4)라 이 탭에 보이지 않는다(HS 요청 11/30)
         if any(w in seg for seg in it["path"] for w in SKIP_PATH_WORDS):
             continue
-        mine = _matches(it["path"], shipper_id, display)
+        mine = bool(own) or _matches(it["path"], shipper_id, display)
         if not all_shippers and not mine:
             continue
         hit = sum(f["id"] in done for f in it["files"])
         out.append(
             {
                 "key": it["folder_id"],
-                "label": _drive_label(it),
+                "label": it.get("label") or _drive_label(it),
                 "category": "",
                 "shipper": samc_shipper(shipper_id) if mine else "",
                 "files": [
@@ -395,6 +420,7 @@ def drive_import(shipper_id: str, keys: list[str], labels: dict[str, str] | None
     if not drive.status()["ok"]:
         raise AppError("drive_off", f"드라이브 미연결: {drive.status()['reason']}", 503)
     results = []
+    moves = _own_moves(shipper_id, keys)
     for key in keys:
         label = (labels or {}).get(key) or key
         try:
@@ -406,10 +432,50 @@ def drive_import(shipper_id: str, keys: list[str], labels: dict[str, str] | None
             if not got:
                 results.append(_failed(label, "폴더에 서류 파일이 없습니다."))
                 continue
-            results.append(import_files(shipper_id, "drive", label, got))
+            res = import_files(shipper_id, "drive", label, got)
+            results.append(res)
+            # 다 읽어 검역 리스트에 들어갔으면 그 폴더를 화주 폴더/처리완료로 옮긴다(12/11 팀 구조).
+            # 화주 '선적서류' 폴더에서 가져온 건만(공유 폴더 등 다른 곳의 자료는 옮기지 않음)
+            if (
+                moves is not None
+                and res["status"] != "failed"
+                and (res["rows"] or res["status"] == "skipped")
+            ):
+                moves.append((key, res))
         except httpx.HTTPError as e:
             results.append(_failed(label, f"드라이브 받기 실패({type(e).__name__})"))
+    _move_done(shipper_id, moves or [])
     return _summary(results, "drive", shipper_id)
+
+
+def _own_moves(shipper_id: str, keys: list[str]) -> list | None:
+    """고른 폴더가 모두 이 화주 '선적서류' 폴더 안이면 옮길 목록(빈 list), 아니면 None(옮기지 않음)."""
+    own = shipper_shipping_root(shipper_id)
+    if not own:
+        return None
+    items, _ = drive.shipment_folders([own])
+    inside = {it["folder_id"] for it in items}
+    return [] if set(keys) <= inside else None
+
+
+def _move_done(shipper_id: str, moves: list) -> None:
+    """가져온 선적 건 폴더 → 처리완료. 결과는 각 건의 archived(moved·already·conflict·error)에 적는다."""
+    if not moves:
+        return
+    from app.a1_history.archive.service import move_folder_done
+
+    h = google_auth.headers()
+    for key, res in moves:
+        out = (
+            move_folder_done(shipper_id, key, h)
+            if h
+            else {"status": "error", "reason": "google_login_required"}
+        )
+        res["archived"] = out["status"]
+        if out["status"] not in ("moved", "already"):
+            res.setdefault("warnings", []).append(
+                f"처리완료로 옮기지 못함({out['status']} {out['reason']})".strip()
+            )
 
 
 def sources_status(session_token: str | None) -> dict:

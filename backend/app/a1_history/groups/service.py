@@ -187,3 +187,25 @@ def undo(shipper_id: str, row_ids: list[str] | None = None, declaration_id: str 
     local_db.audit("group_undo", shipper_id, f"rows={len(target)}")
     recompute(shipper_id)
     return {"rows": len(target)}
+
+
+def restore(shipper_id: str, groups: dict[str, str | None]) -> dict:
+    """묶음 되돌리기(12/11 LSY, PM 임시 권한): 하기 전 묶음(행 → 사람이 정한 신고건 번호, 없으면 자동)을
+    한 번에 다시 얹고 자동 묶기는 1번만 돈다. 전에는 화면이 신고건마다 옮기기를 따로 불러 묶기가 여러 번 돌아 느렸다.
+    승인 행은 건드리지 않는다. 이미 하기 전 상태였던 묶음이라 규칙 기간 검사는 하지 않는다."""
+    rows = work_db.get_rows(list(groups))
+    changed = []
+    for r in rows:
+        if r.shipper_id != shipper_id or r.locked:
+            continue
+        g = groups.get(r.row_id) or None
+        if r.group_override == g:
+            continue
+        r.group_override = g
+        r.group_note = f"MANUAL: 담당자가 신고건 {g}(으)로 정함" if g else ""
+        changed.append(r)
+    if changed:
+        work_db.save_rows(changed)
+        local_db.audit("group_restore", shipper_id, f"rows={len(changed)}")
+        recompute(shipper_id)
+    return {"rows": len(changed)}

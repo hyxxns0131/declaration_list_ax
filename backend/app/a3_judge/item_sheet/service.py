@@ -11,7 +11,7 @@ from datetime import date
 from app.a3_judge.grouping.keys import row_key
 from app.a3_judge.item_sheet.build import HEADERS, build_item_sheet
 from app.a3_judge.item_sheet.period_rules import PeriodRules
-from app.a3_judge.item_sheet.record_map import record_map
+from app.a3_judge.item_sheet.record_map import record_map, row_record_nos
 from app.a3_judge.item_sheet.validate import check_one_declaration
 from app.a3_judge.item_sheet.writer import write_xlsx
 from app.a4_settings.engine.service import get_rules
@@ -47,7 +47,7 @@ def preview(row_ids: list[str], user_token: str | None = None) -> dict:
     key = row_key(rows[0], settings or get_rules(shipper_id))  # 화면 표시용 키(보류여도 모양만)
     arrivals = sorted({r.text(C_ARRIVAL) for r in rows if r.text(C_ARRIVAL)})
     bls = sorted({r.text(C_BL) for r in rows if r.text(C_BL)})
-    records = sorted({r.text(C_RECORD).split(" ")[0] for r in rows if r.text(C_RECORD)})
+    records = sorted({no for r in rows for no in row_record_nos(r)})
     return {
         "ok": not reasons,
         "reasons": reasons,

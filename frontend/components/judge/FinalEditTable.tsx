@@ -24,7 +24,7 @@ import { toTsv } from "@/components/judge/useSheetGrid";
 import { Button } from "@/components/ui/Button";
 import { ErrorLine } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
-import { getEditChecks, moveToGroup, patchCell, undoGroups } from "@/lib/api/history";
+import { getEditChecks, moveToGroup, patchCell, restoreGroupsApi, undoGroups } from "@/lib/api/history";
 import type { EditChecks, EditLevel } from "@/lib/api/history";
 import { getDeclarations } from "@/lib/api/judge";
 import type { HistorySheetOut } from "@/lib/api/judge";
@@ -103,7 +103,7 @@ const tdBase = {
   borderRight: `1px solid ${COL_LINE}`, // 세로 구분선(엑셀 격자, 12/08 진하게)
   userSelect: "none" as const, // 끌어서 칸 고를 때 브라우저 글자 선택(회색 칠) 막음 — 복사는 Ctrl+C(칸 단위), 12/08 LSY
   fontSize: font.sm,
-  whiteSpace: "nowrap",
+  whiteSpace: "pre", // 줄바꿈 없이 한 줄, 칸 안 '\n'만 줄 나눔(세트 실적접수번호, 12/10)
   maxWidth: 260,
   overflow: "hidden",
   textOverflow: "ellipsis",
@@ -722,19 +722,12 @@ export function FinalEditTable({
   const snapGroups = () => Object.fromEntries(data.map((r) => [r.row_id, r.group_override ?? null]));
   // 묶음 되돌리기: 하기 전 손 묶음 그대로 다시 옮기고, 그때 자동이던 행은 자동으로. 옮길 신고건이 없어졌으면 새 신고건으로(같은 행끼리는 그대로 묶임)
   const restoreGroups = async (prev: Record<string, string | null>) => {
-    const byTarget = new Map<string, string[]>();
-    const toAuto: string[] = [];
-    for (const [id, g] of Object.entries(prev)) {
-      if (g == null) toAuto.push(id);
-      else byTarget.set(g, [...(byTarget.get(g) ?? []), id]);
-    }
+    // 바뀐 행만 보내고 서버가 한 번에 얹은 뒤 자동 묶기를 1번만 돈다(12/11: 신고건마다 따로 불러 느렸음)
+    const diff = Object.fromEntries(
+      Object.entries(prev).filter(([id, g]) => (data.find((r) => r.row_id === id)?.group_override ?? null) !== g),
+    );
     await groupAct(async () => {
-      for (const [g, ids] of byTarget) {
-        const now = ids.filter((id) => data.find((r) => r.row_id === id)?.group_override !== g);
-        if (!now.length) continue;
-        await moveToGroup(shipperId, now, g).catch(() => moveToGroup(shipperId, now, "new"));
-      }
-      if (toAuto.length) await undoGroups(shipperId, { rowIds: toAuto });
+      if (Object.keys(diff).length) await restoreGroupsApi(shipperId, diff);
       return F.groupUndone;
     }, false);
   };

@@ -126,6 +126,38 @@ def move_done(shipper_id: str, label: str, h: dict[str, str]) -> dict:
         return {"status": ERROR, "reason": f.code}
 
 
+def move_folder_done(shipper_id: str, folder_id: str, h: dict[str, str]) -> dict:
+    """드라이브에서 가져온 선적 건 폴더(id를 앎) → 연결 화주 폴더/처리완료(12/11 LSY, PM 임시 권한).
+    폴더 이름이 무엇이든(B/L·날짜·아무 이름) 옮긴다. 처리완료에 같은 이름이 이미 있으면 옮기지 않는다(conflict).
+    지우기·복사 없음, 부모만 바꾼다. {status, reason}"""
+    try:
+        r = drive.google_request(
+            "GET",
+            f"{drive.API}/{folder_id}",
+            params={"fields": "name,parents", "supportsAllDrives": "true"},
+            headers=h,
+            timeout=30,
+        )
+        _check(r)
+        meta = r.json() or {}
+        parents = [str(p) for p in meta.get("parents") or []]
+        done = drive_folders.base_child(shipper_id, DONE_DIR, h)
+        if done in parents:
+            return {"status": ALREADY, "reason": ""}
+        if len(parents) != 1:
+            return {"status": AMBIGUOUS, "reason": ""}
+        if _folders_named(done, (str(meta.get("name", "")),), h):
+            return {"status": CONFLICT, "reason": ""}
+        _patch_parent(folder_id, done, parents[0], h)
+        return {"status": MOVED, "reason": ""}
+    except AppError as e:
+        return {"status": ERROR, "reason": e.code}
+    except _Fail as f:
+        return {"status": ERROR, "reason": f.code}
+    except httpx.HTTPError:
+        return {"status": ERROR, "reason": "google_error"}
+
+
 def _done_folder(shipper_folder: str, h: dict[str, str]) -> str | None:
     """연결 화주 폴더 안 기존 '처리완료'('처리 완료' 포함) 폴더 id. 없으면 None(여기서 만들지 않음)."""
     hits = [

@@ -18,6 +18,7 @@ GET   /history/{row_id}/review                    검수 패널 데이터
 POST  /history/{row_id}/confirm                   확인함 / 확인 취소(선택 사항, 11/30)
 POST  /history/groups/move                        ③ 행을 다른 신고건으로 옮기기·새 신고건으로 나누기(target="new") — HS 11/30
 POST  /history/groups/merge                       ③ 두 신고건 합치기
+POST  /history/groups/restore                     ③ 묶음 되돌리기: 하기 전 묶음을 한 번에 다시 얹기(12/11)
 POST  /history/groups/undo                        ③ 사람이 정한 신고건 되돌리기(자동 묶기로)
 """
 
@@ -86,6 +87,11 @@ class GroupMergeIn(BaseModel):
     into_id: str
 
 
+class GroupRestoreIn(BaseModel):
+    shipper_id: str
+    groups: dict[str, str | None]  # 행 → 사람이 정한 신고건 번호(없으면 자동)
+
+
 class GroupUndoIn(BaseModel):
     shipper_id: str
     row_ids: list[str] = []
@@ -100,6 +106,11 @@ def group_move(body: GroupMoveIn) -> dict:
 @router.post("/groups/merge")
 def group_merge(body: GroupMergeIn) -> dict:
     return groups_service.merge(body.shipper_id, body.from_id, body.into_id)
+
+
+@router.post("/groups/restore")
+def group_restore(body: GroupRestoreIn) -> dict:
+    return groups_service.restore(body.shipper_id, body.groups)
 
 
 @router.post("/groups/undo")
