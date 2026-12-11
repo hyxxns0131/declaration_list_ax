@@ -516,11 +516,13 @@ def test_legacy_saved_gieop_link_still_valid(rules, monkeypatch):
         store.save(
             {"version": 1, "folders": {"A": {"folder_id": "ID-X", "label": "B사", "saved_at": "x"}}}
         )
-    assert service.folder_id_for("A", rules) is None  # 다른 화주 이름이면 무효
+    # 12/11: 폴더 ID로 저장된 연결은 이름을 보지 않는다(쓸 수 있는지는 드라이브를 읽는 resolve·open_url이 확인)
+    assert service.folder_id_for("A", rules) == "ID-X"
+    assert service.folder_id_for("NOPE", rules) is None  # 없는 화주면 None
 
 
 def test_stale_link_re_searched_with_new_priority(rules, monkeypatch):
-    """저장된 폴더가 없어졌거나 이름이 바뀌면 새로 찾고, 이때는 A사를 우선한다."""
+    """저장된 폴더가 없어지면 새로 찾고, 이때는 A사를 우선한다. 같은 ID가 이름만 바뀌었으면 그대로 둔다(12/11)."""
     with service.registry.locked():
         store.save(
             {
@@ -533,7 +535,7 @@ def test_stale_link_re_searched_with_new_priority(rules, monkeypatch):
     assert out["label"] == "A사" and store.load()["folders"]["A"]["folder_id"] == "ID-SA"
     _drive(monkeypatch, _tree(("A 예전", "ID-SA"), ("A기업", "ID-GI2")))  # 같은 ID지만 이름이 바뀜
     out = service.auto_folder("A", rules)
-    assert out["label"] == "A기업" and service.folder_id_for("A", rules) == "ID-GI2"
+    assert out["label"] == "A 예전" and service.folder_id_for("A", rules) == "ID-SA"
 
 
 def test_ambiguous_top_name_does_not_fall_back(rules, monkeypatch):
@@ -752,7 +754,6 @@ def test_open_url_not_linked_or_login_or_missing_shipper(rules, monkeypatch):
         404,
         403,
         {"name": "A사", "trashed": True},
-        {"name": "A사 예전"},
         {"name": "A사", "mimeType": "application/pdf"},
     ],
 )
@@ -763,6 +764,15 @@ def test_open_url_unavailable_folder(rules, monkeypatch, meta):
     e = _err(service.open_url, "A", rules)
     assert (e.status, e.code) == (409, "folder_unavailable")
     assert "ID-A" not in e.message
+
+
+def test_open_url_renamed_linked_folder_still_opens(rules, monkeypatch):
+    """12/11: 연결한 폴더 이름이 지금 후보와 달라도(이름 바뀜) 접수 폴더 아래·휴지통 밖이면 연다."""
+    _drive(monkeypatch, _two_shipper_tree())
+    service.auto_folder("A", rules)
+    _meta(monkeypatch, {"ID-A": {"name": "A사 예전"}})
+    out = service.open_url("A", rules)
+    assert out["label"] == "A사 예전" and out["url"].endswith("ID-A")
 
 
 def test_open_url_drive_error_message_has_no_id(rules, monkeypatch):
@@ -849,7 +859,6 @@ def test_valid_link_not_listed_is_checked_directly_and_kept(rules, monkeypatch):
         404,  # 지워짐
         {"name": "A기업", "trashed": True},  # 휴지통
         {"name": "A기업", "parents": ["SOMEWHERE-ELSE"]},  # 접수 폴더 밖으로 옮겨짐
-        {"name": "A기업 보관"},  # 허용되지 않는 이름
     ],
 )
 def test_invalid_link_re_searched_in_order(rules, monkeypatch, meta):
@@ -963,8 +972,11 @@ def test_pick_folder_prefers_saved_link(rules, monkeypatch):
     _link_saved("A", "x2", "A기업")
     items = [_folder("A사", "x1"), _folder("A기업", "x2")]
     assert service.pick_folder("A", items, rules) == ("connected", "A기업", "x2")
-    # 저장된 폴더 이름이 허용되지 않는 이름으로 바뀌었으면 새로 찾기
+    # 12/11: 저장된 폴더 이름이 바뀌어도 같은 ID가 목록에 있으면 그 폴더(이름 맞추기는 새로 찾을 때만)
     items = [_folder("A사", "x1"), _folder("다른 이름", "x2")]
+    assert service.pick_folder("A", items, rules) == ("connected", "다른 이름", "x2")
+    # 저장된 폴더가 목록에 없으면 새로 찾기
+    items = [_folder("A사", "x1")]
     assert service.pick_folder("A", items, rules) == ("connected", "A사", "x1")
 
 

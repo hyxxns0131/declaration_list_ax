@@ -313,11 +313,13 @@ def _remember(shipper_id: str, own: str, folder_id: str, rules_dir: Path) -> Non
         return
     try:
         with registry.locked():
-            # 드라이브 조회 사이에 화주가 삭제·변경됐을 수 있다(delete_shipper도 같은 잠금을 쓴다)
-            if not _named(own, folder_labels(shipper_id, rules_dir)):
-                raise AppError("not_found", "화주 설정이 없습니다.", 404)
+            # 드라이브 조회 사이에 화주가 삭제·변경됐을 수 있다(delete_shipper도 같은 잠금을 쓴다).
+            # 새로 찾은 폴더는 지금 후보 이름이어야 하고, 이미 연결된 같은 폴더는 이름이 달라도 된다(12/11)
+            labels = folder_labels(shipper_id, rules_dir)
             data = store.load()
             old = data["folders"].get(shipper_id) or {}
+            if not _named(own, labels) and str(old.get("folder_id") or "") != folder_id:
+                raise AppError("not_found", "화주 설정이 없습니다.", 404)
             data["folders"][shipper_id] = {
                 "folder_id": folder_id,
                 "label": own,
@@ -369,13 +371,14 @@ def _folder_meta(folder_id: str, h: dict[str, str]) -> dict | None:
     return _meta_raw(folder_id, h)[1]
 
 
-def _usable(meta: dict | None, labels: list[str], inbox_id: str) -> bool:
-    """지금 접수 폴더 바로 아래에 있는, 휴지통에 없는, 허용된 이름(A사·A기업·A)의 폴더인지."""
+def _usable(meta: dict | None, inbox_id: str) -> bool:
+    """저장된 연결 폴더가 아직 쓸 수 있는지: 지금 접수 폴더 바로 아래에 있는, 휴지통에 없는 폴더.
+    이름은 보지 않는다(12/11): 이름 맞추기는 새로 찾을 때(_search)만. 이미 폴더 ID로 연결한 폴더는 이름이
+    지금 후보와 달라도(예: 화면 등록 화주 'C'인데 예전에 연결한 'C기업') 그대로 인정한다."""
     return bool(
         meta
         and not meta.get("trashed")
         and meta.get("mimeType") == drive.FOLDER_MIME
-        and _named(meta.get("name"), labels)
         and inbox_id in (meta.get("parents") or [])
     )
 
@@ -392,10 +395,8 @@ def open_url(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
     ):  # 상위 공용 폴더는 열지 않음
         raise AppError("folder_not_linked", _NOT_LINKED, 409)
     meta = _folder_meta(folder_id, h)
-    # 같은 ID가 지금 접수 폴더 아래에 허용된 이름으로 있을 때만(밖으로 옮겨졌거나 지워졌으면 열지 않음)
-    if not _usable(
-        meta, folder_labels(shipper_id, rules_dir), get_settings().drive_inbox_folder_id
-    ):
+    # 같은 ID가 지금 접수 폴더 바로 아래에 있을 때만(밖으로 옮겨졌거나 지워졌으면 열지 않음). 이름은 보지 않는다
+    if not _usable(meta, get_settings().drive_inbox_folder_id):
         raise AppError("folder_unavailable", _UNAVAILABLE, 409)
     return {"label": str(meta["name"]), "url": FOLDER_URL.format(folder_id)}
 
@@ -822,8 +823,8 @@ def _kept(
     shipper_id: str, labels: list[str], inbox: list[dict], h: dict[str, str]
 ) -> tuple[tuple[str, str, str] | None, str | None]:
     """저장된 연결 확인 → (유지할 연결|None, 유효하지 않다고 확인된 저장 ID|None).
-    같은 ID가 접수 폴더 아래에 허용된 이름으로 있으면 유지(이름이 바뀌었으면 지금 이름으로).
-    목록에 없으면 그 폴더만 다시 물어 본다: 404·휴지통·접수 폴더 밖·허용되지 않는 이름 → 유효하지 않음.
+    같은 ID가 접수 폴더 바로 아래에 있으면 이름과 상관없이 유지한다(12/11 — 이름 맞추기는 새로 찾을 때만).
+    목록에 없으면 그 폴더만 다시 물어 본다: 404·휴지통·접수 폴더 밖 → 유효하지 않음.
     403(권한)·통신 오류는 확인하지 못한 것이므로 저장값을 건드리지 않고 오류로 끝낸다."""
     entry = store.load()["folders"].get(shipper_id)
     if not entry or not entry.get("folder_id"):
@@ -834,10 +835,12 @@ def _kept(
         return None, fid
     listed = next((c for c in inbox if str(c["id"]) == fid), None)
     if listed is not None:
-        name = listed.get("name")
-        return (
-            ((CONNECTED, _label(name, labels), fid), None) if _named(name, labels) else (None, fid)
-        )
+        if listed.get("mimeType") not in (
+            None,
+            drive.FOLDER_MIME,
+        ):  # 폴더가 아닌 것이 저장돼 있으면 무효
+            return None, fid
+        return (CONNECTED, _label(listed.get("name"), labels), fid), None
     status, meta = _meta_raw(fid, h)
     if status == 403:
         raise AppError(
@@ -845,7 +848,7 @@ def _kept(
             "연결된 드라이브 폴더를 확인할 권한이 없습니다. 기존 연결은 그대로 두었습니다.",
             409,
         )
-    if _usable(meta, labels, inbox_id):  # 목록 상한 등으로 빠졌을 뿐 그대로 있음
+    if _usable(meta, inbox_id):  # 목록 상한 등으로 빠졌을 뿐 그대로 있음
         return (CONNECTED, _label(meta["name"], labels), fid), None  # type: ignore[index]
     return None, fid
 
@@ -941,7 +944,7 @@ def pick_folder(
     """서버 안에서만 쓰는 공개 함수(12/09, 자료 찾기 a3 model_docs용): 호출하는 쪽이 이미 읽은 접수 폴더 목록에서
     이 화주 폴더를 고른다. 드라이브를 더 부르지 않고 연결도 저장하지 않는다.
     → (connected, 이름, ID) | (not_found, 'A사·A기업·A') | (ambiguous, 이름). 화주가 없으면 AppError(404).
-    1) 저장된 연결이 목록에 허용된 이름(화주명 또는 A사·A기업·A)으로 있으면 그 폴더(A사 폴더가 따로 있어도)
+    1) 저장된 연결이 목록에 있으면 이름과 상관없이 그 폴더(A사 폴더가 따로 있어도, 12/11)
     2) 아니면 [다시 불러오기]와 같은 순서로 찾기(여러 개면 고르지 않음, 다른 화주에 연결된 폴더 뺌).
        화면에서 등록한 화주는 연결 전 폴더를 고르지 않고 (confirm_needed, 이름)(12/11).
     저장된 폴더가 목록에 안 보일 때(목록 상한 등)의 확인·연결 정리는 [다시 불러오기]·[검색 확인](resolve)이 한다."""
@@ -949,8 +952,8 @@ def pick_folder(
     folders = [c for c in inbox_items if c.get("id") and c.get("mimeType") == drive.FOLDER_MIME]
     saved = folder_id_for(shipper_id, rules_dir)
     listed = next((c for c in folders if str(c["id"]) == saved), None) if saved else None
-    if listed is not None and _named(listed.get("name"), labels):
-        return (CONNECTED, _label(listed["name"], labels), str(listed["id"]))
+    if listed is not None:
+        return (CONNECTED, _label(listed.get("name"), labels), str(listed["id"]))
     found = _search(labels, folders, _taken_ids(shipper_id, rules_dir))
     if found[0] == CONNECTED and by_entered_name(shipper_id):
         # 화면에서 등록한 화주는 아직 연결(확인)하지 않은 폴더를 여기서 고르지 않는다 — 자료가 든 폴더일 수 있어
@@ -961,13 +964,15 @@ def pick_folder(
 
 def folder_id_for(shipper_id: str, rules_dir: Path = RULES_DIR) -> str | None:
     """서버 안에서만 쓰는 공개 함수: 연결된 폴더 ID. API 응답으로 내보내지 않는다.
-    화주가 없거나(삭제됨) 저장된 이름이 지금 이 화주의 후보(A사·A기업·A)가 아니면 None."""
+    화주가 없으면(삭제됨) None. 저장된 이름은 보지 않는다(12/11): 폴더 ID로 연결한 폴더는 이름이 지금 후보와
+    달라도(예: 화면 등록 화주 'C'에 예전에 연결한 'C기업') 그대로 쓴다. 폴더가 아직 쓸 수 있는지(휴지통·접수 폴더
+    아래)는 드라이브를 읽는 쪽(resolve·open_url)이 확인한다."""
     try:
-        labels = folder_labels(shipper_id, rules_dir)
+        folder_labels(shipper_id, rules_dir)  # 없는(삭제된) 화주면 None
     except AppError:
         return None
     entry = store.load()["folders"].get(shipper_id)
-    if not entry or not _named(entry.get("label"), labels) or not entry.get("folder_id"):
+    if not entry or not entry.get("folder_id"):
         return None
     return str(entry["folder_id"])
 
