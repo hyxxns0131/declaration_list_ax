@@ -1,6 +1,6 @@
 "use client";
 // 검역 신고 리스트 › ① 전체 등록 사항 맨 위 '서류 불러오기' 줄(12/06 탭 간소화). 동작은 그대로.
-// 12/07 LSY 간소화(PM 위임): [⇪ 내 PC에서 올리기 ▾](선적서류 / 수입신고서·성적서) · [드라이브 아이콘 + 드라이브에서 가져오기](접수 폴더 → 수입신고서·성적서 → 품목코드 차례로)
+// 12/11 LSY: 드라이브 버튼 = 선적서류만, 폴더 골라 가져오기 버튼으로 꺼냄, 수입신고서·성적서는 ⋯ 메뉴. 12/07 LSY 간소화(PM 위임): [⇪ 내 PC에서 올리기 ▾](선적서류 / 수입신고서·성적서) · [드라이브 아이콘 + 드라이브에서 가져오기](접수 폴더 → 수입신고서·성적서 → 품목코드 차례로)
 // · [⋯](처음부터 다시 · 유니패스 모델 연결 · 드라이브에서 하나씩 고르기) · [⟳ 새로고침]. 선적 건 카드(접힘)는 그대로. 담당: KHS · LSY
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -140,7 +140,7 @@ export function DocImportBar({
     setNote("");
     await fromShipFolders();
     if (inboxOn) await scan();
-    await reg.fromDrive();
+    // 수입신고서·성적서는 매번 읽지 않는다(12/11 LSY: 처음 한 번·새로 생겼을 때만 ⋯ 메뉴, 선적서류 한 건 4분)
     setDriveDone(true); // 끝나면 '다 됐어요'(기다리지 않게, 12/07). 판단 다시 하기는 onImported
     onImported?.();
   };
@@ -168,10 +168,13 @@ export function DocImportBar({
         >
           <DriveIcon /> {busy === "inbox" || reg.busy ? B.driveBusy : B.drive}
         </button>
+        <button type="button" style={pillSecondary} disabled={!shipperId || busy !== "" || reg.busy} onClick={() => setPicker((v) => !v)}>
+          {picker ? B.pickClose : B.pick}
+        </button>
         <Menu label="⋯" disabled={!shipperId || busy !== "" || reg.busy} title={B.moreHint}>
+          <MenuItem onClick={() => void reg.fromDrive()}>{B.regNew}</MenuItem>
           <MenuItem onClick={() => void reg.fromDrive(true)}>{B.again}</MenuItem>
           <MenuItem onClick={reg.fromRounds}>{B.rounds}</MenuItem>
-          <MenuItem onClick={() => setPicker((v) => !v)}>{picker ? B.pickClose : B.pick}</MenuItem>
         </Menu>
         <button type="button" style={{ ...pillSecondary, marginLeft: "auto" }} disabled={!shipperId || busy !== ""} onClick={refresh}>
           ⟳ {busy === "refresh" ? T.loading : B.refresh}
