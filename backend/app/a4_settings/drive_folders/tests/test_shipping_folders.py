@@ -8,11 +8,13 @@ A사·B사·신규 화주: 폴더 선택 → 미리보기(쓰기 없음) → 저
 - [처리완료로 옮기기](archive_ready): 완료 조건('자료 추가 필요' 칸 없음) B/L만 archive.move_done(폴더 이름)."""
 
 import hashlib
+from io import BytesIO
 from json import loads
 from types import SimpleNamespace
 
 import httpx
 import pytest
+from openpyxl import Workbook
 
 from app.a0_reader.sources import service as sources
 from app.a1_history.archive import service as archive
@@ -20,7 +22,15 @@ from app.a1_history.rows import service as rows_service
 from app.a4_settings.drive_folders import reference_upload as refs
 from app.a4_settings.drive_folders import service as folders
 from app.a4_settings.drive_folders import shipping_upload as ship
-from app.a4_settings.drive_folders.tests.test_shipping_upload import BL1, BL2, BL3, bl_doc, ci, pl
+from app.a4_settings.drive_folders.tests.test_shipping_upload import (
+    BL1,
+    BL2,
+    BL3,
+    bl_doc,
+    ci,
+    pdf,
+    pl,
+)
 from app.core.errors import AppError
 from app.core.storage import drive
 
@@ -474,23 +484,18 @@ def test_imported_folder_moves_by_id_after_import_and_conflict_is_kept(mock_driv
     assert again["archived"] == archive.ALREADY and len(mock_drive.patches) == 1
 
 
-def test_parent_folder_mixing_bl_folder_and_unknown_folder_is_held(mock_drive):
-    """고른 폴더에 파일이 바로 없고 'B/L 근거 있는 하위 폴더 + 없는 하위 폴더'면 같은 건인지 몰라 묶음 전체 확인."""
+def test_parent_folder_with_bl_folder_and_photo_folder_is_one_shipment(mock_drive):
+    """고른 폴더에 파일이 바로 없고 '선적서류 하위 폴더 1개 + 사진 하위 폴더'면 사진 폴더는 그 선적 건의 내부 구조(12/11 보완)."""
     pairs = [
         entry("상위/x1/PL.xlsx", pl("INV-1", BL1)),
         entry("상위/자료/p.png", PHOTO),
     ]
     preview, _ = run("A", pairs, save=False)
-    f = by(preview)["상위/자료/p.png"]
-    assert f["status"] == "need_check" and "같은 B/L" in f["reason"] and f["bl_options"] == [BL1]
-    picked = [
-        entry("상위/x1/PL.xlsx", pl("INV-1", BL1), bl=BL1),
-        entry("상위/자료/p.png", PHOTO, bl=BL1),
-    ]
-    preview, _ = run("A", picked, save=False)
-    assert (
-        by(preview)["상위/자료/p.png"]["targets"][0]["path"] == f"A사/{SD}/2026.12 {BL1}/자료/p.png"
-    )
+    files = by(preview)
+    assert {f["folder"] for f in files.values()} == {"상위"}
+    assert all(f["status"] == "planned" and f["bl"] == BL1 for f in files.values())
+    assert files["상위/자료/p.png"]["targets"][0]["path"] == f"A사/{SD}/2026.12 {BL1}/자료/p.png"
+    assert files["상위/x1/PL.xlsx"]["targets"][0]["path"] == f"A사/{SD}/2026.12 {BL1}/x1/PL.xlsx"
 
 
 def test_bundle_roots_pure():
@@ -501,10 +506,8 @@ def test_bundle_roots_pure():
     assert (
         roots["t/a/1.pdf"] == "t/a" and roots["t/b/2.pdf"] == "t/b"
     )  # 하위 폴더마다 다른 B/L → 나눔
-    assert (
-        roots["u/s/2.png"] == "u"
-    )  # 파일이 바로 있으면 고른 폴더 = B/L 폴더 1개(하위 폴더 그대로)
-    assert roots["v/d/2.png"] == "v" and mixed == {"v"}
+    assert roots["u/s/2.png"] == "u"  # 파일이 바로 있으면 고른 폴더 = 선적 건 1개(하위 폴더 그대로)
+    assert roots["v/d/2.png"] == "v" and not mixed  # 선적서류 폴더 1개 + 사진 폴더 → 한 건
 
 
 def test_upload_list_import_rows_then_done_move_connected(mock_drive, monkeypatch):
@@ -550,3 +553,298 @@ def test_upload_list_import_rows_then_done_move_connected(mock_drive, monkeypatc
     (again,) = sources.drive_import("B", [bl_id])["results"]
     assert again["status"] == "skipped" and "archived" not in again
     assert len(mock_drive.patches) == 1 and BL1 in kids(mock_drive.tree, "db")
+
+
+# ── 상위 폴더 안 B/L 하위 폴더 2개(12/11 실제 구조 재현, 가상 서류) ─────────────────────
+# 상위 '<B/L1> <모델>' 폴더 안에 '<B/L2> <모델> 외'와 '<B/L1> <모델>' 하위 폴더, 각 CI·PL 엑셀(B/L·인보이스 칸 없음) +
+# 원산지증명서 PDF + 제목 없는 B/L PDF(본문에 그 B/L 번호만 적힘). 실제 서류에서 B/L 칸·제목을 못 읽던 모양 그대로.
+def _ci_pl_no_numbers() -> bytes:
+    wb = Workbook()
+    for title in ("COMMERCIAL INVOICE", "PACKING LIST"):
+        ws = wb.create_sheet(title.split()[-1])
+        ws.append([title])
+        ws.append(["Model", "Description", "Qty", "Amount"])
+        ws.append(["M-01", "RICE COOKER", 10, 100])
+    del wb["Sheet"]
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _untitled_bl(number: str | None) -> bytes:
+    lines = ["SHIPPER: VIRTUAL TRADING", "CONSIGNEE: TO ORDER"]
+    return pdf(*lines, f"No. {number}") if number else pdf(*lines)
+
+
+def _two_bl_parent(with_numbers: bool = True) -> list[tuple[dict, bytes]]:
+    top = f"{BL1} M-01"
+    out = []
+    for sub, bl in ((f"{BL2} M-02 외", BL2), (f"{BL1} M-01", BL1)):
+        out += [
+            entry(f"{top}/{sub}/CI PL.xls", _ci_pl_no_numbers()),
+            entry(f"{top}/{sub}/CO.pdf", pdf("CERTIFICATE OF ORIGIN", "Exporter: VIRTUAL TRADING")),
+            entry(f"{top}/{sub}/BL.pdf", _untitled_bl(bl if with_numbers else None)),
+        ]
+    return out
+
+
+def test_parent_with_two_bl_subfolders_splits_and_reads_bl_from_content(mock_drive):
+    """하위 폴더마다 묶음. B/L은 B/L PDF 본문에 적힌 번호(폴더 이름의 번호와 같음)로 정하고, 서로 다른 B/L을 합치지 않는다."""
+    pairs = _two_bl_parent()
+    preview, saved = run("A", pairs)
+    files = by(preview)
+    top = f"{BL1} M-01"
+    assert {f["folder"] for f in files.values()} == {f"{top}/{BL2} M-02 외", f"{top}/{BL1} M-01"}
+    for n, f in files.items():
+        want = BL2 if f"/{BL2} " in n else BL1
+        assert f["status"] == "planned" and f["bl"] == want, (n, f["reason"])
+        # 새 B/L 폴더는 고른 하위 폴더 이름 그대로, 같은 B/L 폴더가 이미 있으면(A사 '2026.12 <B/L1>') 그 폴더 재사용
+        dest = f"2026.12 {BL1}" if want == BL1 else f"{BL2} M-02 외"
+        assert f["targets"][0]["path"] == f"A사/{SD}/{dest}/{n.rsplit('/', 1)[-1]}"
+        assert any("폴더 이름의 번호와 같음" in e for e in f["evidence"])
+    assert saved["saved"] == 6 and saved["failed"] == 0
+    sa = kids(mock_drive.tree, "sa")
+    assert set(kids(mock_drive.tree, sa[f"{BL2} M-02 외"]["id"])) == {
+        "CI PL.xls",
+        "CO.pdf",
+        "BL.pdf",
+    }
+    assert {"CI PL.xls", "CO.pdf", "BL.pdf"} <= set(
+        kids(mock_drive.tree, sa[f"2026.12 {BL1}"]["id"])
+    )
+
+
+def test_parent_with_unreadable_bls_holds_each_subfolder_separately(mock_drive):
+    """번호를 못 읽으면 상위 폴더 전체가 아니라 하위 묶음마다 보류하고, 묶음마다 따로 지정한다. 이름만으로 정하지 않는다."""
+    pairs = _two_bl_parent(with_numbers=False)
+    preview, _ = run("A", pairs, save=False)
+    files = by(preview)
+    top = f"{BL1} M-01"
+    a, b = f"{top}/{BL2} M-02 외", f"{top}/{BL1} M-01"
+    assert {f["folder"] for f in files.values()} == {a, b}  # 상위 폴더 하나로 합치지 않음
+    assert all(f["status"] == "need_check" and not f["bl"] for f in files.values())
+    assert f"폴더 이름에는 {BL2} - 이름만으로 정하지 않음" in files[f"{a}/BL.pdf"]["reason"]
+    # 한 묶음만 지정 → 그 묶음만 진행, 다른 묶음은 계속 보류
+    picked = [(dict(i, bl=BL2) if i["name"].startswith(a + "/") else i, d) for i, d in pairs]
+    preview, saved = run("A", picked)
+    files = by(preview)
+    assert all(
+        f["status"] == "planned" and f["bl"] == BL2
+        for n, f in files.items()
+        if n.startswith(a + "/")
+    )
+    assert all(f["status"] == "need_check" for n, f in files.items() if n.startswith(b + "/"))
+    assert saved["saved"] == 3 and list(
+        kids(mock_drive.tree, kids(mock_drive.tree, "sa")[f"{BL2} M-02 외"]["id"])
+    )
+
+
+def test_bundle_roots_splits_by_shipping_docs_without_bl():
+    names = [
+        "p/x/ci.xls",
+        "p/x/bl.pdf",
+        "p/y/ci.xls",
+        "q/x/ci.xls",
+        "q/y/p.png",
+        "r/x/ci.xls",
+        "r/y/ci.xls",
+    ]
+    docs = {"p/x/ci.xls", "p/y/ci.xls", "q/x/ci.xls", "r/x/ci.xls", "r/y/ci.xls"}
+    bl_of = {"r/x/ci.xls": {BL1}, "r/y/ci.xls": {BL1}}
+    roots, mixed = refs.bundle_roots(names, bl_of, docs)
+    assert (
+        roots["p/x/bl.pdf"] == "p/x" and roots["p/y/ci.xls"] == "p/y"
+    )  # B/L 못 읽어도 선적서류 폴더 2개 → 나눔
+    assert (
+        roots["q/y/p.png"] == "q" and "q" not in mixed
+    )  # 선적서류 폴더 1개 + 사진 폴더 → 한 건(근거 없어 mixed 아님)
+    assert roots["r/y/ci.xls"] == "r"  # 둘 다 같은 B/L 하나로 읽힘 → 한 건
+
+
+# ── 12/11 보완: 제목·양식에 기대지 않는 번호 읽기 + 여러 선적 폴더 나누기 ──
+INV_A, INV_B = "JHR20261201", "IHE20261202"
+CNTR = "CSQU3054383"  # ISO 6346 확인 숫자가 맞는 컨테이너 번호(가상)
+
+
+def _book(*sheets: tuple[str, list[list[object]]]) -> bytes:
+    """시트 여러 개 엑셀. sheets = (시트 이름, 줄들)."""
+    wb = Workbook()
+    del wb["Sheet"]
+    for title, rows in sheets:
+        ws = wb.create_sheet(title)
+        for r in rows:
+            ws.append(r)
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def _scan_pdf(tag: str) -> bytes:
+    """글자 없는 PDF(스캔본 모양). 같은 바이트가 다른 테스트 캐시와 겹치지 않게 꼬리표를 붙인다."""
+    return pdf() + f"\n% {tag}".encode()
+
+
+def _paths(f: dict) -> list[str]:
+    return [t["path"] for t in f["targets"]]
+
+
+def test_untitled_docs_other_layouts_and_multi_sheet_read_bl(mock_drive):
+    """제목('BILL OF LADING') 없는 B/L·다른 양식·여러 시트: 표기 뒤 다음 줄·띄어 쓴 번호, 다른 시트 한글 표기 옆 칸,
+    'No. & Date of Invoice' 아래 칸 인보이스 번호. 하위 폴더마다 나누고 B/L마다 따로 저장한다."""
+    pairs = [
+        entry(
+            "묶음/s1/BL.pdf",
+            pdf(
+                "SHIPPER: VIRTUAL TRADING",
+                "CONSIGNEE: TO ORDER",
+                "B / L   Number :",
+                "FGLGZ 2611010",
+            ),
+        ),
+        entry("묶음/s1/CI.xlsx", ci(INV_A)),
+        entry(
+            "묶음/s2/docs.xlsx",
+            _book(
+                (
+                    "CI",
+                    [["COMMERCIAL INVOICE"], ["No. & Date of Invoice:"], [f"{INV_B}  2026.12.02"]],
+                ),
+                ("PL", [["PACKING LIST"], ["Shipper", "X"], ["선하증권 번호", None, BL2]]),
+            ),
+        ),
+        entry("묶음/s2/HBL.pdf", pdf("SEA WAYBILL", f"HBL NO.: {BL2}")),
+    ]
+    preview, saved = run("A", pairs)
+    files = by(preview)
+    assert {f["folder"] for f in files.values()} == {"묶음/s1", "묶음/s2"}
+    for n, f in files.items():
+        want = BL1 if n.startswith("묶음/s1/") else BL2
+        assert f["status"] == "planned" and f["bl"] == want, (n, f["reason"])
+    assert any("다음 줄" in e for e in files["묶음/s1/BL.pdf"]["evidence"])
+    assert any("B/L 번호 표기" in e for e in files["묶음/s2/docs.xlsx"]["evidence"])
+    assert _paths(files["묶음/s1/CI.xlsx"]) == [
+        f"A사/{SD}/2026.12 {BL1}/CI.xlsx"
+    ]  # 같은 B/L 폴더 재사용
+    assert _paths(files["묶음/s2/docs.xlsx"]) == [f"A사/{SD}/{BL2}/docs.xlsx"]  # 새 B/L 폴더
+    assert saved["saved"] == 4 and saved["failed"] == 0
+
+
+def test_scanned_bl_read_by_local_ocr(mock_drive, monkeypatch):
+    """스캔 B/L: 기존 OCR 경로(PC 안)로 읽은 글자에서 표기 뒤 번호. 근거에 OCR 확인 필요를 남긴다."""
+    monkeypatch.setattr(
+        ship,
+        "_ocr",
+        lambda path: ["SEA WAYBILL", "SHIPPER: VIRTUAL TRADING", "B / L No.", "SHAZ 26110042"],
+    )
+    pairs = [
+        entry("스캔건/scan 001.pdf", _scan_pdf("ocr-bl")),
+        entry("스캔건/CI.xlsx", ci("INV-31")),
+    ]
+    preview, _ = run("A", pairs, save=False)
+    files = by(preview)
+    assert all(f["status"] == "planned" and f["bl"] == BL2 for f in files.values()), files
+    ev = " ".join(files["스캔건/scan 001.pdf"]["evidence"])
+    assert "OCR" in ev and "B/L 번호" in ev
+
+
+def test_number_conflicts_hold_only_that_bundle(mock_drive):
+    """번호 충돌: 폴더 이름(BL2) ↔ 내용(BL1)이면 그 묶음만 보류. 폴더 이름의 번호가 인보이스 번호·컨테이너 번호·모델명이면
+    B/L로 쓰지 않는다. 정상 묶음(본문에 폴더 이름의 B/L만 적힌 제목 없는 B/L)은 막히지 않고 저장된다."""
+    top = "상위"
+    good = f"{top}/{BL3} CAF-E0820TB"
+    pairs = [
+        # ① 폴더 이름 BL2, 내용 표기 BL1 → 충돌
+        entry(f"{top}/{BL2} M-02/BL.pdf", pdf("SHIPPER: X", f"B/L No: {BL1}")),
+        entry(f"{top}/{BL2} M-02/CI.xlsx", ci("INV-41")),
+        # ② 폴더 이름의 번호 = 인보이스 번호(B/L 본문에도 적힘) → B/L 아님
+        entry(f"{top}/{INV_A} M-03/CI.xlsx", ci(INV_A)),
+        entry(f"{top}/{INV_A} M-03/BL.pdf", pdf("SHIPPER: X", f"INVOICE: {INV_A}")),
+        # ③ 폴더 이름의 번호 = 컨테이너 번호 → B/L 아님
+        entry(f"{top}/{CNTR} M-04/CI.xlsx", ci("INV-43")),
+        entry(f"{top}/{CNTR} M-04/BL.pdf", pdf("SHIPPER: X", f"CONTAINER {CNTR}")),
+        # ④ 정상: 제목·표기 없는 B/L 본문에 폴더 이름의 B/L, 모델 코드(CAF-E0820TB)는 CI 품목 줄·B/L 품명에 같이 적힘
+        entry(f"{good}/CI.xlsx", xlsx_ci_with_model("INV-44", "CAF-E0820TB")),
+        entry(f"{good}/BL.pdf", pdf("SHIPPER: X", f"No. {BL3}", "RICE COOKER CAF-E0820TB")),
+    ]
+    preview, saved = run("A", pairs)
+    files = by(preview)
+    folders_seen = {f["folder"] for f in files.values()}
+    assert len(folders_seen) == 4  # 상위 폴더 하나로 합치지 않음
+    c1 = files[f"{top}/{BL2} M-02/BL.pdf"]
+    assert c1["status"] == "need_check" and "B/L 근거가 서로 다름" in c1["reason"]
+    assert set(c1["bl_options"]) == {BL1, BL2}
+    for k, num, why in (
+        (f"{top}/{INV_A} M-03/BL.pdf", INV_A, "인보이스"),
+        (f"{top}/{CNTR} M-04/BL.pdf", CNTR, "컨테이너 번호"),
+    ):
+        f = files[k]
+        assert f["status"] == "need_check" and not f["bl"], f["reason"]
+        assert num not in f["bl_options"] and why in f["reason"], f["reason"]
+    for n in (f"{good}/CI.xlsx", f"{good}/BL.pdf"):
+        assert files[n]["status"] == "planned" and files[n]["bl"] == BL3, files[n]["reason"]
+    assert "CAFE0820TB" not in files[f"{good}/BL.pdf"]["bl_options"]
+    assert saved["saved"] == 2 and saved["failed"] == 0
+
+
+def xlsx_ci_with_model(invoice: str, model: str) -> bytes:
+    return _book(
+        (
+            "CI",
+            [
+                ["COMMERCIAL INVOICE"],
+                ["Invoice No", invoice],
+                ["Model", "Description", "Qty", "Amount"],
+                [model, "RICE COOKER", 10, 100],
+            ],
+        )
+    )
+
+
+def test_nested_shipping_folder_photo_inside_and_unread_bundle_does_not_block(mock_drive):
+    """'자료/선적서류/{a, b, c}'를 통째로 고름: 깊이와 상관없이 선적 폴더마다 나눈다. a의 사진 폴더는 a 안 구조 그대로,
+    내용을 읽지 못한 c는 따로 보류되고 a·b는 그대로 진행·저장된다."""
+    root = "자료/선적서류"
+    pairs = [
+        entry(f"{root}/a/PL.xlsx", pl("INV-51", BL1)),
+        entry(f"{root}/a/사진/p1.png", PHOTO),
+        entry(f"{root}/b/PL.xlsx", pl("INV-52", BL2)),
+        ({"name": f"{root}/c/scan.pdf", "sha256": "f" * 64}, b"unread"),  # 내용 확인 결과 없음
+    ]
+    preview, saved = run("A", pairs)
+    files = by(preview)
+    assert files[f"{root}/a/사진/p1.png"]["folder"] == f"{root}/a"
+    assert _paths(files[f"{root}/a/사진/p1.png"]) == [f"A사/{SD}/2026.12 {BL1}/사진/p1.png"]
+    assert (
+        files[f"{root}/b/PL.xlsx"]["folder"] == f"{root}/b"
+        and files[f"{root}/b/PL.xlsx"]["bl"] == BL2
+    )
+    c = files[f"{root}/c/scan.pdf"]
+    assert c["folder"] == f"{root}/c" and c["status"] == "need_check"
+    assert all(f["status"] == "planned" for n, f in files.items() if not n.startswith(f"{root}/c/"))
+    assert saved["saved"] == 3 and saved["failed"] == 0
+
+
+def test_bundle_roots_nested_unread_and_attach():
+    names = [
+        "t/선적서류/a/ci.xls",
+        "t/선적서류/b/ci.xls",
+        "u/서류/ci.xls",
+        "u/사진/p.png",
+        "w/a/ci.xls",
+        "w/b/scan.pdf",
+        "w/사진/p.png",
+        "x/서류/1/ci.xls",
+        "x/서류/2/ci.xls",
+        "x/사진/p.png",
+    ]
+    docs = {n for n in names if n.endswith("ci.xls")}
+    roots, mixed = refs.bundle_roots(names, {}, docs, {"w/b/scan.pdf"})
+    assert (
+        roots["t/선적서류/a/ci.xls"] == "t/선적서류/a"
+        and roots["t/선적서류/b/ci.xls"] == "t/선적서류/b"
+    )
+    assert roots["u/사진/p.png"] == "u"  # 선적서류 폴더 1개 + 사진 → 한 건
+    assert roots["w/a/ci.xls"] == "w/a" and roots["w/b/scan.pdf"] == "w/b"  # 판독 못 한 폴더는 따로
+    assert roots["w/사진/p.png"] == "w/사진"  # 여러 건 사이 사진 폴더는 어느 건인지 몰라 따로(지정)
+    assert roots["x/서류/1/ci.xls"] == "x/서류/1" and roots["x/사진/p.png"] == "x/사진"
+    assert not mixed

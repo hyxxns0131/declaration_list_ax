@@ -459,37 +459,75 @@ def _classify_shipping(entries: list[dict]) -> Iterator[_File]:
         yield f
 
 
-def bundle_roots(names: list[str], bl_of: dict[str, set[str]]) -> tuple[dict[str, str], set[str]]:
-    """[폴더 선택] 파일 경로('고른폴더/…/파일') → B/L 폴더 묶음 경로. 순수 함수.
-    고른 폴더에 파일이 바로 있거나 하위 폴더가 하나면 고른 폴더 = B/L 폴더 1개. 파일 없이 하위 폴더만 여럿이고
-    그중 둘 이상이 서로 다른 B/L 근거를 가지면(예: '선적서류' 폴더를 통째로 고름) 하위 폴더마다 B/L 폴더로 본다.
-    bl_of: 파일 경로 → 내용·등록 근거 B/L 후보. 두 번째 값: 애매한 묶음(고른 폴더에 파일이 바로 없고, B/L 근거가 있는
-    하위 폴더와 없는 하위 폴더가 섞임 — 'B/L 폴더 + 사진 폴더'인지 '서로 다른 건'인지 모름) → 담당자 확인."""
+def bundle_roots(
+    names: list[str],
+    bl_of: dict[str, set[str]],
+    docs: set[str] | None = None,
+    unread: set[str] | None = None,
+) -> tuple[dict[str, str], set[str]]:
+    """[폴더 선택] 파일 경로('고른폴더/…/파일') → B/L 폴더 묶음(선적 건) 경로. 순수 함수. 깊이와 상관없이 나눈다(12/11 보완).
+    폴더마다 하위 폴더를 셋으로 본다: 선적서류 폴더(docs — 내용·이름으로 선적서류 종류가 정해진 파일이 있음),
+    판독 못 한 폴더(unread — 내용을 확인하지 못한 파일만), 딸린 폴더(사진·JSON 등 선적서류가 아닌 파일만).
+    - 폴더에 파일이 바로 있으면 그 폴더가 선적 건 1개(하위 폴더는 내부 구조 그대로).
+    - 선적서류 폴더가 하나뿐이면: 딸린 폴더(사진 등)가 있으면 이 폴더가 선적 건(사진 폴더는 내부 구조), 단 그 하위 폴더가
+      다시 여러 건으로 나뉘면 그 건들을 쓴다. 다른 하위 폴더가 없으면 그 폴더 안으로 내려가 본다('화주/선적서류/…'를 고름).
+    - 선적서류·판독 못 한 폴더가 둘 이상이면 하위 폴더마다 나눈다(서로 다른 건을 한 B/L 폴더에 합치지 않음, 판독 못 한 폴더는
+      따로 보류돼 다른 건을 막지 않음). 단 모두 선적서류 폴더이고 모두 같은 B/L 하나로 읽히면 한 건으로 둔다.
+    bl_of: 파일 경로 → 내용·등록 근거 B/L 후보. 두 번째 값(애매한 묶음)은 지금 쓰지 않아 늘 비어 있다(호환용)."""
+    docs = docs or set()
+    unread = unread or set()
+
+    def walk(prefix: tuple[str, ...], files: list[list[str]]) -> dict[str, str]:
+        d = len(prefix)
+        here = "/".join(prefix)
+        whole = {"/".join(p): here for p in files}
+        if any(len(p) == d + 1 for p in files):
+            return whole
+        kids: dict[str, list[list[str]]] = {}
+        for p in files:
+            kids.setdefault(p[d], []).append(p)
+
+        def role(k: str) -> str:
+            keys = ["/".join(p) for p in kids[k]]
+            if any(x in docs or bl_of.get(x) for x in keys):
+                return "docs"
+            return "unread" if any(x in unread for x in keys) else "attach"
+
+        roles = {k: role(k) for k in kids}
+        main = [k for k, r in roles.items() if r != "attach"]
+        if not main:
+            return whole
+        if len(main) == 1:
+            sub = walk((*prefix, main[0]), kids[main[0]])
+            if len(kids) == 1:
+                return sub
+            if len(set(sub.values())) <= 1:
+                return whole  # 선적 건 1개 + 사진 등 딸린 폴더 → 이 폴더가 선적 건
+            out = dict(sub)
+            for k in kids:
+                if k != main[0]:
+                    out.update({"/".join(p): "/".join((*prefix, k)) for p in kids[k]})
+            return out
+        bls = {k: set().union(*(bl_of.get("/".join(p), set()) for p in kids[k])) for k in main}
+        same = {frozenset(v) for v in bls.values()}
+        if all(roles[k] == "docs" for k in main) and len(same) == 1 and len(next(iter(same))) == 1:
+            return whole  # 하위 폴더가 모두 같은 B/L 하나 → 한 건(예: CI 폴더·B/L 폴더로 나눠 둠)
+        out = {}
+        for k in kids:
+            if roles[k] == "attach":
+                out.update({"/".join(p): "/".join((*prefix, k)) for p in kids[k]})
+            else:
+                out.update(walk((*prefix, k), kids[k]))
+        return out
+
     tops: dict[str, list[list[str]]] = {}
     for n in names:
         parts = n.split("/")
         tops.setdefault(parts[0], []).append(parts)
-    out: dict[str, str] = {}
-    mixed: set[str] = set()
+    result: dict[str, str] = {}
     for top, files in tops.items():
-        direct = any(len(p) == 2 for p in files)
-        kids: dict[str, set[str]] = {}
-        for p in files:
-            if len(p) > 2:
-                kids.setdefault(p[1], set()).update(bl_of.get("/".join(p), set()))
-        distinct = {frozenset(v) for v in kids.values() if len(v) == 1}
-        split = not direct and len(kids) > 1 and len(distinct) > 1
-        if (
-            not split
-            and not direct
-            and len(kids) > 1
-            and any(kids.values())
-            and not all(kids.values())
-        ):
-            mixed.add(top)
-        for p in files:
-            out["/".join(p)] = "/".join(p[:2]) if split else top
-    return out, mixed
+        result.update(walk((top,), files))
+    return result, set()
 
 
 def _classify_folders(
@@ -501,7 +539,9 @@ def _classify_folders(
     화주 폴더 / 선적서류 / {B/L 폴더} / 하위 폴더 / 파일 로 둔다. 정하지 못하면 그 묶음 전체 확인 필요."""
     names = [str(i["name"]) for i, _ in pairs]
     bl_of = {k: set((e.get("cands") or {}).keys()) for k, e in entries.items() if "/" in k}
-    roots, mixed = bundle_roots(names, bl_of)
+    docs = {k for k, e in entries.items() if "/" in k and e.get("type") not in (None, "?")}
+    unread = {str(i["name"]) for i, s in pairs if s[0] == "?"}
+    roots, mixed = bundle_roots(names, bl_of, docs, unread)
     bundles: dict[str, list[tuple[dict, tuple]]] = {}
     for item, s in pairs:
         bundles.setdefault(roots[str(item["name"])], []).append((item, s))

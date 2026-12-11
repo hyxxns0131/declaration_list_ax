@@ -26,6 +26,7 @@ from app.a0_reader.classify.service import classify_by_content, classify_by_name
 from app.a0_reader.extract.excel import read_excel_sheets
 from app.a0_reader.extract.grid_parse import parse_grid
 from app.a0_reader.extract.service import bl_from_filename
+from app.a4_settings.drive_folders import bl_read
 from app.core.errors import AppError
 from app.core.storage import drive
 
@@ -40,7 +41,7 @@ LABELS = {
 EXCEL_EXT = {"xlsx", "xlsm", "xls"}
 IMAGE_EXT = {"png", "jpg", "jpeg"}
 SHIP_EXT = EXCEL_EXT | {"pdf"} | IMAGE_EXT
-_BL_RE = re.compile(r"[A-Z0-9]{6,20}")
+_BL_RE = re.compile(r"[A-Z0-9]{6,25}")  # 값 검사만(영문·숫자 6~25자). 모양으로 B/L을 고르지 않음
 _MAX_TEXT = 200_000
 _CACHE_MAX = 300
 
@@ -62,12 +63,16 @@ def _name_type(name: str) -> str | None:
     return t if t in SHIPPING else None
 
 
-def _read(path: Path, ext: str) -> tuple[list[tuple[str, str]], dict[str, str], str, bool]:
-    """→ ([(내용 종류, 근거)], {bl_no, invoice_no}, 전체 글자, OCR 썼는지). 읽지 못하면 예외."""
+def _read(path: Path, ext: str) -> tuple[list[tuple[str, str]], dict[str, str], str, bool, dict]:
+    """→ ([(내용 종류, 근거)], {bl_no, invoice_no}, 전체 글자, OCR 썼는지, 번호들(bl_read.read_numbers)). 읽지 못하면 예외.
+    번호는 모든 시트·모든 줄·표 칸에서 찾는다(제목·첫머리에 기대지 않음, 12/11)."""
     found: list[tuple[str, str]] = []
     head: dict[str, str] = {}
     texts: list[str] = []
     ocr = False
+    lines: list[str] = []
+    grids: list[list[list[object]]] = []
+    models: list[str] = []
     if ext in EXCEL_EXT:
         for sheet, grid in read_excel_sheets(path):
             res = parse_grid(grid)
@@ -82,33 +87,48 @@ def _read(path: Path, ext: str) -> tuple[list[tuple[str, str]], dict[str, str], 
                 if res.head.get(k) and k not in head:
                     head[k] = str(res.head[k])
             texts.append(" ".join(str(c) for row in grid for c in row if c is not None))
+            grids.append(grid)
+            lines += [" | ".join(str(c) for c in row if c not in (None, "")) for row in grid]
+            models += [ln.model for ln in res.lines if ln.model]
     elif ext == "pdf":
         from app.a0_reader.extract.pdf import read_pdf
 
         grid, text = read_pdf(path)
         res = parse_grid(grid)
+        models += [ln.model for ln in res.lines if ln.model]
         if text.strip():
+            lines += text.splitlines()
+            grids.append(grid)
             t = classify_by_content(res.head_text or text[:300])
             if t:
                 found.append((t, "PDF 첫머리 글자"))
+            else:  # 제목이 첫머리가 아닌 양식(실제 원산지증명서: 제목이 본문 뒤쪽, 12/11) — 같은 판별을 본문 전체에
+                t = classify_by_content(text)
+                if t:
+                    found.append((t, "PDF 본문 글자(첫머리 아님)"))
             texts.append(text)
         else:
-            lines = _ocr(path)
-            ocr = bool(lines)
-            t = classify_by_content(" ".join(lines[:8])) if lines else None
+            scan = _ocr(path)
+            ocr = bool(scan)
+            lines += scan  # 번호 찾기도 OCR 글자로(PC 안)
+            t = classify_by_content(" ".join(scan[:8])) if scan else None
             if t:
                 found.append((t, "스캔 PDF 첫머리(PC 안 OCR)"))
-            texts.append(" ".join(lines))
+            elif scan:  # 제목이 첫머리가 아닌 양식 — 같은 판별을 OCR 글자 전체에
+                t = classify_by_content(" ".join(scan))
+                if t:
+                    found.append((t, "스캔 PDF 본문(PC 안 OCR, 첫머리 아님)"))
+            texts.append(" ".join(scan))
             if t == "BL":
                 from app.a0_reader.extract.scan_local import bl_from_lines
 
-                got = bl_from_lines(lines)
+                got = bl_from_lines(scan)
                 if got:
                     head["bl_no"] = got
         for k in ("bl_no", "invoice_no"):
             if res.head.get(k) and k not in head:
                 head[k] = str(res.head[k])
-    return found, head, " ".join(texts), ocr
+    return found, head, " ".join(texts), ocr, bl_read.read_numbers(lines, grids, models)
 
 
 def _ocr(path: Path) -> list[str]:
@@ -137,19 +157,21 @@ def inspect_bytes(name: str, data: bytes) -> dict:
         "ocr": False,
         "read_failed": False,
         "_text": "",
+        "_nums": {"bl": [], "invoice": [], "other": [], "models": []},
     }
     if ext in EXCEL_EXT or ext == "pdf":
         tmp = Path(tempfile.mkdtemp(prefix="ship-inspect-"))
         path = tmp / f"file.{ext}"
         try:
             path.write_bytes(data)
-            found, head, text, ocr = _read(path, ext)
+            found, head, text, ocr, nums = _read(path, ext)
             out.update(
                 content=found,
                 bl_no=norm_bl(head.get("bl_no")),
                 invoice_no=str(head.get("invoice_no") or "").strip(),
                 ocr=ocr,
                 _text=_squash(text),
+                _nums=nums,
             )
         except Exception:  # 손상·암호 파일 등: 내용 확인 못함(원문은 남기지 않음)
             out["read_failed"] = True
@@ -199,6 +221,17 @@ def doc_type(name: str, insp: dict) -> tuple[str | None, list[str], list[str]]:
                 [
                     f"서류 종류 확인 필요: 파일 이름은 {LABELS[name_t]}이지만 {why}"
                     " - 파일 이름만으로 정하지 않습니다"
+                ],
+                [],
+            )
+        labeled = [v for v, _ in insp.get("_nums", {}).get("bl", [])]
+        if labeled and ext in SHIP_EXT and ext not in IMAGE_EXT:
+            # 제목도 이름 단서도 없지만 본문에 B/L 번호 표기가 있음(제목 없는 B/L·스캔본, 12/11) → B/L 서류로 보고 확인 필요
+            return (
+                "BL",
+                [
+                    "서류 종류 확인 필요: 서류 제목은 못 찾았지만 본문에 B/L 번호 표기"
+                    f"({', '.join(labeled)})가 있어 B/L로 봄 - 확인하세요"
                 ],
                 [],
             )
@@ -267,43 +300,107 @@ def bl_registry(shipper_id: str) -> BlRegistry:
     return BlRegistry(mine, invoices, other - mine)
 
 
+def _invoices(insp: dict) -> set[str]:
+    """서류 하나의 인보이스 번호들(A0 머리 칸 + 표기 뒤 값, 정규화)."""
+    got = {bl_read.norm_no(insp.get("invoice_no"))} | set(insp.get("_nums", {}).get("invoice", []))
+    return {v for v in got if v}
+
+
+def _bl_fields(insp: dict) -> set[str]:
+    """서류 하나의 B/L 번호 칸·표기 값들(A0 머리 칸 + 표기 뒤 값)."""
+    got = {insp.get("bl_no") or ""} | {v for v, _ in insp.get("_nums", {}).get("bl", [])}
+    return {v for v in got if _BL_RE.fullmatch(v)}
+
+
+def not_bl(entries: list[dict]) -> tuple[set[str], set[str]]:
+    """같이 고른 서류 전체에서 B/L이 아닌 것으로 확인된 번호(인보이스·다른 번호 표기·컨테이너)와 모델명."""
+    others: set[str] = set()
+    models: set[str] = set()
+    for e in entries:
+        nums = e["insp"].get("_nums", {})
+        others |= _invoices(e["insp"]) | set(nums.get("other", []))
+        models |= set(nums.get("models", []))
+    return others, models
+
+
 def resolve_bls(entries: list[dict], reg: BlRegistry) -> None:
-    """선적서류 파일들의 B/L을 정한다(제자리 수정). entry: {name, insp, picked, problems, evidence} → bl, bl_options 추가.
-    후보: 내용 B/L 칸 · 내용에 적힌 아는 B/L(같이 고른 B/L 서류·등록) · 인보이스 번호(같이 고른 서류·등록)."""
-    batch_bls = {e["insp"]["bl_no"] for e in entries if _BL_RE.fullmatch(e["insp"]["bl_no"] or "")}
+    """선적서류 파일들의 B/L을 정한다(제자리 수정). entry: {name, key, insp, picked, problems, evidence} → bl, bl_options, cands.
+    후보(내용 근거만, 12/11 보완 — 제목·양식에 기대지 않음):
+    ① 내용 B/L 번호 칸(A0)·B/L 번호 표기 뒤 값(bl_read: 한영 표기·띄어쓰기·같은 줄·옆 칸·아래 칸·다음 줄, 모든 시트)
+    ② 내용에 적힌 아는 B/L(같이 고른 서류의 B/L 칸·등록된 선적 건) ③ 인보이스 번호로 이어짐(같이 고른 서류·등록·
+    그 인보이스 번호가 적힌 B/L 서류) ④ 폴더 이름의 번호가 B/L 서류(종류 B/L) 내용에도 그대로 적혀 있음(표기 없는 실제 B/L PDF).
+    ②·④는 인보이스·주문·컨테이너 번호·모델명으로 확인된 값이면 쓰지 않고, ④는 CI·PL 본문에 B/L 표기 없이
+    적힌 번호(품목·인보이스 쪽)도 쓰지 않는다. 폴더·파일 이름만으로는 정하지 않는다."""
+    fields = {id(e): _bl_fields(e["insp"]) for e in entries}
+    batch_bls = set().union(*fields.values()) if fields else set()
     by_invoice: dict[str, set[str]] = {}
     for e in entries:
-        inv = e["insp"]["invoice_no"].upper()
-        if inv and _BL_RE.fullmatch(e["insp"]["bl_no"] or ""):
-            by_invoice.setdefault(inv, set()).add(e["insp"]["bl_no"])
+        for inv in _invoices(e["insp"]):
+            if fields[id(e)]:
+                by_invoice.setdefault(inv, set()).update(fields[id(e)])
+    others, models = not_bl(entries)
     known = batch_bls | reg.bls
+    reg_inv: dict[str, set[str]] = {}
+    for (
+        k,
+        v,
+    ) in reg.invoices.items():  # 등록 정보 인보이스 번호도 영문·숫자만으로 비교('INV-7' = 'INV 7')
+        reg_inv.setdefault(bl_read.norm_no(k), set()).update(v)
+    cipl = [
+        o
+        for o in entries
+        if o.get("type") in ("CI", "PL") or {t for t, _ in o["insp"]["content"]} & {"CI", "PL"}
+    ]
+
+    def in_items(bl: str) -> bool:
+        """CI·PL 본문에 B/L 표기 없이 적힌 번호 = 품목(모델)·인보이스 쪽 번호로 본다(실제 서류: 폴더 이름의 모델 코드가
+        CI 품목 줄·B/L 품명에 같이 적힘, 12/11). B/L 표기 뒤에 적혔으면 그 서류의 B/L 칸 값이라 빼지 않는다."""
+        return any(bl in o["insp"]["_text"] and bl not in fields[id(o)] for o in cipl)
+
     for e in entries:
         insp = e["insp"]
         cands: dict[str, list[str]] = {}
+        ocr = "(PC 안 OCR - 원본 확인)" if insp["ocr"] else ""
 
         def add(bl: str, why: str, cands: dict[str, list[str]] = cands) -> None:
             if _BL_RE.fullmatch(bl) and why not in cands.setdefault(bl, []):
                 cands[bl].append(why)
 
         if insp["bl_no"]:
-            add(
-                insp["bl_no"],
-                "내용 B/L 번호 칸" + ("(PC 안 OCR - 원본 확인)" if insp["ocr"] else ""),
-            )
+            add(insp["bl_no"], "내용 B/L 번호 칸" + ocr)
+        for v, where in insp.get("_nums", {}).get("bl", []):
+            add(v, f"내용 B/L 번호 표기({where})" + ocr)
         for bl in sorted(known):
-            if len(bl) >= 8 and bl in insp["_text"]:
+            if (
+                len(bl) >= 8
+                and bl in insp["_text"]
+                and bl not in fields[id(e)]  # 이 서류의 B/L 칸 값이면 이미 ①로 들어감
+                and not bl_read.excluded(bl, others - batch_bls, models)
+            ):
                 add(
                     bl,
                     "내용에 적힌 B/L 번호("
-                    + ("같이 고른 B/L 서류" if bl in batch_bls else "등록된 선적 건")
+                    + ("같이 고른 서류의 B/L 칸" if bl in batch_bls else "등록된 선적 건")
                     + ")",
                 )
-        inv = insp["invoice_no"].upper()
-        if inv:
-            for bl in sorted(by_invoice.get(inv, set())):
-                add(bl, f"같이 고른 서류와 인보이스 번호 같음({insp['invoice_no']})")
-            for bl in sorted(reg.invoices.get(inv, set())):
-                add(bl, f"등록된 선적 건의 인보이스 번호({insp['invoice_no']})")
+        for bl in (
+            bl_read.folder_numbers(str(e.get("key") or e["name"])) if e.get("type") == "BL" else []
+        ):
+            if (
+                bl in insp["_text"]
+                and not bl_read.excluded(bl, others, models)
+                and not in_items(bl)
+            ):
+                add(bl, "내용에 적힌 번호(폴더 이름의 번호와 같음)" + ocr)
+        for inv in sorted(_invoices(insp)):
+            for bl in sorted(by_invoice.get(inv, set()) - fields[id(e)]):
+                add(bl, f"같이 고른 서류와 인보이스 번호 같음({inv})")
+            for bl in sorted(reg_inv.get(inv, set())):
+                add(bl, f"등록된 선적 건의 인보이스 번호({inv})")
+            for o in entries:  # 이 인보이스 번호가 적힌 다른 서류(B/L 등)의 B/L 칸
+                if o is not e and len(inv) >= 6 and inv in o["insp"]["_text"]:
+                    for bl in sorted(fields[id(o)]):
+                        add(bl, f"인보이스 번호({inv})가 적힌 {o['name']}의 B/L")
         name_bl = norm_bl(bl_from_filename(e["name"]))
         picked = norm_bl(e.get("picked"))
         e["bl"] = ""
@@ -314,7 +411,7 @@ def resolve_bls(entries: list[dict], reg: BlRegistry) -> None:
         e["bl_options"] = options
         if picked:
             if not _BL_RE.fullmatch(picked):
-                e["problems"].append("지정한 B/L 번호 확인 필요(영문·숫자 6~20자)")
+                e["problems"].append("지정한 B/L 번호 확인 필요(영문·숫자 6~25자)")
             elif cands and picked not in cands:
                 e["problems"].append(
                     f"지정한 B/L({picked})이 내용 근거({', '.join(sorted(cands))})와 다름 - 파일을 확인하세요"
@@ -368,6 +465,13 @@ def bundle_bl(
                     cands[bl].append(tag)
     name_bl = norm_bl(bl_from_filename(folder))
     name_bl = name_bl if _BL_RE.fullmatch(name_bl) else ""
+    not_bl_note = ""
+    if name_bl:
+        others, models = not_bl(docs)
+        why = bl_read.excluded(name_bl, others, models)
+        if why:  # 폴더 이름의 번호가 이 묶음 서류에서 인보이스·컨테이너 번호·모델명으로 확인됨 → B/L 선택지·충돌에서 뺌
+            not_bl_note = f"(폴더 이름의 {name_bl}은 {why}라 B/L로 보지 않음)"
+            name_bl = ""
     picked = norm_bl(picked)
     options = sorted(cands) or ([name_bl] if name_bl else [])
     problems: list[str] = []
@@ -379,7 +483,7 @@ def bundle_bl(
         )
     if picked:
         if not _BL_RE.fullmatch(picked):
-            problems.append("지정한 B/L 번호 확인 필요(영문·숫자 6~20자)")
+            problems.append("지정한 B/L 번호 확인 필요(영문·숫자 6~25자)")
         elif cands and picked not in cands:
             problems.append(
                 f"지정한 B/L({picked})이 내용 근거({', '.join(sorted(cands))})와 다름 - 폴더를 확인하세요"
@@ -404,7 +508,7 @@ def bundle_bl(
     elif len(cands) > 1:
         problems.append(f"폴더 안 B/L 후보가 여러 개({', '.join(sorted(cands))}) - B/L을 고르세요")
     elif docs:
-        hint = f"(폴더 이름에는 {name_bl} - 이름만으로 정하지 않음)" if name_bl else ""
+        hint = f"(폴더 이름에는 {name_bl} - 이름만으로 정하지 않음)" if name_bl else not_bl_note
         problems.append(f"B/L을 찾지 못함{hint} - B/L을 고르거나 입력하세요")
     if bl and bl in reg.other:
         problems.append(f"다른 화주에 등록된 B/L({bl}) - 화주를 확인하세요")
