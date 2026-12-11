@@ -48,10 +48,10 @@ def test_invoice_labels_and_other_numbers():
             "P/O NO: PO7788123",
         ],
         [],
-        models=["CAF-E0820TB"],
+        models=["VMK-X0001AB"],
     )
     assert nums["invoice"] == ["JHR20261201"] and nums["bl"] == []
-    assert "PO7788123" in nums["other"] and nums["models"] == ["CAFE0820TB"]
+    assert "PO7788123" in nums["other"] and nums["models"] == ["VMKX0001AB"]
     assert br.find_labeled(br.INVOICE_LABEL, ["Invoice No: INV2026001"]) == [
         ("INV2026001", "같은 줄")
     ]
@@ -68,12 +68,12 @@ def test_container_check_digit_and_exclusion():
     assert br.containers("CNTR: CSQU 305438 3 / SEAL 123") == ["CSQU3054383"]
     assert br.excluded("CSQU3054383", set(), set()) == "컨테이너 번호"
     assert br.excluded("JHR20261201", {"JHR20261201"}, set()).startswith("다른 번호")
-    assert br.excluded("CAFE0820TB", set(), {"CAFE0820TB"}) == "모델명"
-    assert br.excluded(BL1, {"JHR20261201"}, {"CAFE0820TB"}) == ""
+    assert br.excluded("VMKX0001AB", set(), {"VMKX0001AB"}) == "모델명"
+    assert br.excluded(BL1, {"JHR20261201"}, {"VMKX0001AB"}) == ""
 
 
 def test_folder_numbers_folder_segments_only():
-    path = f"{BL1} CAF-E0820TB/{BL2} 외/JHR20261201 CI.xls"
+    path = f"{BL1} VMK-X0001AB/{BL2} 외/JHR20261201 CI.xls"
     got = br.folder_numbers(path)
     assert BL1 in got and BL2 in got and "JHR20261201" not in got  # 파일 이름은 보지 않음
     assert br.folder_numbers("JHR20261201 CI.xls") == []

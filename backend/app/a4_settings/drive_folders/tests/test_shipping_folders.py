@@ -751,7 +751,7 @@ def test_number_conflicts_hold_only_that_bundle(mock_drive):
     """번호 충돌: 폴더 이름(BL2) ↔ 내용(BL1)이면 그 묶음만 보류. 폴더 이름의 번호가 인보이스 번호·컨테이너 번호·모델명이면
     B/L로 쓰지 않는다. 정상 묶음(본문에 폴더 이름의 B/L만 적힌 제목 없는 B/L)은 막히지 않고 저장된다."""
     top = "상위"
-    good = f"{top}/{BL3} CAF-E0820TB"
+    good = f"{top}/{BL3} VMK-X0001AB"
     pairs = [
         # ① 폴더 이름 BL2, 내용 표기 BL1 → 충돌
         entry(f"{top}/{BL2} M-02/BL.pdf", pdf("SHIPPER: X", f"B/L No: {BL1}")),
@@ -762,9 +762,9 @@ def test_number_conflicts_hold_only_that_bundle(mock_drive):
         # ③ 폴더 이름의 번호 = 컨테이너 번호 → B/L 아님
         entry(f"{top}/{CNTR} M-04/CI.xlsx", ci("INV-43")),
         entry(f"{top}/{CNTR} M-04/BL.pdf", pdf("SHIPPER: X", f"CONTAINER {CNTR}")),
-        # ④ 정상: 제목·표기 없는 B/L 본문에 폴더 이름의 B/L, 모델 코드(CAF-E0820TB)는 CI 품목 줄·B/L 품명에 같이 적힘
-        entry(f"{good}/CI.xlsx", xlsx_ci_with_model("INV-44", "CAF-E0820TB")),
-        entry(f"{good}/BL.pdf", pdf("SHIPPER: X", f"No. {BL3}", "RICE COOKER CAF-E0820TB")),
+        # ④ 정상: 제목·표기 없는 B/L 본문에 폴더 이름의 B/L, 모델 코드(VMK-X0001AB)는 CI 품목 줄·B/L 품명에 같이 적힘
+        entry(f"{good}/CI.xlsx", xlsx_ci_with_model("INV-44", "VMK-X0001AB")),
+        entry(f"{good}/BL.pdf", pdf("SHIPPER: X", f"No. {BL3}", "RICE COOKER VMK-X0001AB")),
     ]
     preview, saved = run("A", pairs)
     files = by(preview)
@@ -782,7 +782,7 @@ def test_number_conflicts_hold_only_that_bundle(mock_drive):
         assert num not in f["bl_options"] and why in f["reason"], f["reason"]
     for n in (f"{good}/CI.xlsx", f"{good}/BL.pdf"):
         assert files[n]["status"] == "planned" and files[n]["bl"] == BL3, files[n]["reason"]
-    assert "CAFE0820TB" not in files[f"{good}/BL.pdf"]["bl_options"]
+    assert "VMKX0001AB" not in files[f"{good}/BL.pdf"]["bl_options"]
     assert saved["saved"] == 2 and saved["failed"] == 0
 
 
