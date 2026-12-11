@@ -161,6 +161,30 @@ def pair_lines(ci: ParsedDocument | None, pl: ParsedDocument | None) -> list[_Li
     return out
 
 
+def merge_same_model(lines: list[DocumentLine]) -> tuple[list[DocumentLine], list[int]]:
+    """같은 B/L에서 모델·부분품 여부·색이 같은 줄을 한 줄로(12/12 SAMC: 담당자 검역이력은 CI 900개 줄 + 무상 1개 줄을
+    한 행 901개로 씀). 수량·카톤·순중량·금액은 합계(하나라도 모르면 비움), 카톤당 수량은 같을 때만.
+    돌려주는 두 번째 값 = 새 줄마다 원래 첫 줄의 번호(출처 찾기용). 모델이 빈 줄은 합치지 않는다."""
+    out: list[DocumentLine] = []
+    first: list[int] = []
+    key_at: dict[tuple, int] = {}
+    for i, ln in enumerate(lines):
+        key = (ln.model.strip().upper(), ln.is_part, ln.color.strip(), ln.outer_color.strip())
+        if not key[0] or key not in key_at:
+            if key[0]:
+                key_at[key] = len(out)
+            out.append(ln.model_copy())
+            first.append(i)
+            continue
+        m = out[key_at[key]]
+        for f in ("quantity", "cartons", "net_kg", "amount"):
+            a, b = getattr(m, f), getattr(ln, f)
+            setattr(m, f, None if a is None or b is None else a + b)
+        if m.qty_per_carton != ln.qty_per_carton:
+            m.qty_per_carton = None
+    return out, first
+
+
 def intake_line(intake: ParsedDocument | None, line: DocumentLine) -> DocumentLine | None:
     """입고리스트에서 같은 모델(부분품 여부까지 같은) 줄 하나. 같은 모델이 여러 줄이면 색이 하나로 같을 때만."""
     if not intake:
@@ -207,8 +231,8 @@ def build_rows(
     present = {d.doc_type for d in docs}
     bl_no = find_bl(docs)
     pairs = pair_lines(ci, pl)
-    lines = [p.merged() for p in pairs]
-    src_of = {id(m): p for m, p in zip(lines, pairs, strict=True)}
+    lines, first = merge_same_model([p.merged() for p in pairs])
+    src_of = {id(m): pairs[i] for m, i in zip(lines, first, strict=True)}
 
     merged_parts = None
     if getattr(settings, "merge_spare_parts", False):
