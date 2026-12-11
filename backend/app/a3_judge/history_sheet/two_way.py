@@ -118,6 +118,34 @@ def deleted_rows(shipper_id: str) -> list[dict]:
     return [d for d in data if d.get("row", {}).get("shipper_id") == shipper_id]
 
 
+def restore_deleted(shipper_id: str, row_id: str) -> dict:
+    """[되돌리기] 시트에서 지워 보관한 행을 프로그램에 다시 넣고 보관 목록에서 뺀다.
+    다음 시트 맞추기 때 시트에도 다시 쓰인다(기준 사본에 없는 id라 다시 지워지지 않음)."""
+    from app.a1_history.rows import service as rows
+    from app.core.errors import AppError
+
+    p = _deleted_path()
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = []
+    hit = next(
+        (
+            d
+            for d in data
+            if d.get("row", {}).get("shipper_id") == shipper_id
+            and d.get("row", {}).get("row_id") == row_id
+        ),
+        None,
+    )
+    if hit is None:
+        raise AppError("not_found", "보관된 지운 행이 없습니다.", 404)
+    rows.restore_row(HistoryRow.model_validate(hit["row"]))
+    data.remove(hit)
+    p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"ok": True, "row_id": row_id}
+
+
 def apply(shipper_id: str, d: dict) -> dict:
     """diff 결과를 프로그램에 반영. {edits, conflicts, added, deleted, skipped} 개수."""
     from app.a1_history.rows import service as rows

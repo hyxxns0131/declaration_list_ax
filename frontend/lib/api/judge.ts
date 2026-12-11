@@ -145,6 +145,25 @@ export async function downloadItemReview(
   saveBlob(await apiBlob(`/judge/item-sheet/review${q}`), filename);
 }
 
+/** 이미 만든 검역이력 구글 시트 주소(쓰지 않음, 12/11 LSY). */
+export const getHistorySheetLink = (shipperId: string) =>
+  api<{ ok: boolean; url: string }>(`/judge/history-sheet/link${qs({ shipper_id: shipperId })}`);
+
+/** 구글 시트에서 지워 PC에 보관한 행(12/11 LSY) — 되돌리기용. */
+export type SheetDeletedRow = { row_id: string; at: string; bl: string; name: string };
+export const listSheetDeleted = (shipperId: string) =>
+  api<{ rows: SheetDeletedRow[] }>(`/judge/history-sheet/deleted${qs({ shipper_id: shipperId })}`);
+export const restoreSheetDeleted = (shipperId: string, rowId: string) =>
+  api<{ ok: boolean }>(
+    `/judge/history-sheet/deleted/${encodeURIComponent(rowId)}/restore${qs({ shipper_id: shipperId })}`,
+    { method: "POST" },
+  );
+
+/** 검토용 전체 엑셀(12/11 LSY): 검역이력 전체(구글 시트와 같은 값·순서). */
+export async function downloadHistoryXlsx(shipperId: string, filename: string): Promise<void> {
+  saveBlob(await apiBlob(`/judge/history-sheet/xlsx${qs({ shipper_id: shipperId })}`), filename);
+}
+
 export interface LabelTerm {
   raw: string;
   code_name: string;

@@ -45,9 +45,31 @@ def test_too_many_deleted_blocked():
 
 def test_no_id_column_does_nothing():
     got = [HEAD[:-1], [False, "BL1", "999", "10"]]
-    assert diff(_base(), got, _base()["rows"]) == {"edits": [], "conflicts": [], "added": [], "deleted": []}
+    assert diff(_base(), got, _base()["rows"]) == {
+        "edits": [],
+        "conflicts": [],
+        "added": [],
+        "deleted": [],
+    }
 
 
 def test_to_value():
     assert to_value("가격(수출국)", "4,668") == 4668
     assert to_value("B/L Number", "001") == "001"
+
+
+def test_restore_deleted_puts_row_back(tmp_path, monkeypatch):
+    """시트에서 지운 행 되돌리기: 프로그램에 다시 넣고 보관 목록에서 뺀다."""
+    from app.a3_judge.history_sheet import two_way
+    from app.core.schema.history import HistoryRow
+
+    monkeypatch.setattr(two_way, "_deleted_path", lambda: tmp_path / "del.json")
+    row = HistoryRow(row_id="r1", shipper_id="A")
+    two_way._keep_deleted(row)
+    got = []
+    import app.a1_history.rows.service as rows
+
+    monkeypatch.setattr(rows, "restore_row", lambda r: got.append(r.row_id) or r)
+    assert two_way.restore_deleted("A", "r1") == {"ok": True, "row_id": "r1"}
+    assert got == ["r1"]
+    assert two_way.deleted_rows("A") == []

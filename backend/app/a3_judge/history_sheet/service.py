@@ -738,3 +738,27 @@ def _sync_locked(
         "at": now,
         "pulled": pulled,
     }
+
+
+def history_xlsx(shipper_id: str) -> bytes:
+    """검토용 전체 엑셀(LSY 12/11): 검역이력 전체(구글 시트와 같은 값·순서, 신고건 사이 빈 행)를 xlsx 1장으로."""
+    from io import BytesIO
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    rows = work_db.list_rows(shipper_id)
+    order = [d.row_ids for d in work_db_more.list_declarations(shipper_id)]
+    now = datetime.now().strftime("%Y-%m-%d %H:%M")
+    values = alias_values(build_values(shipper_id, rows, order, now))  # 화주명은 별칭만
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "검역이력"
+    for line in values:
+        ws.append(list(line))
+    for cell in ws[2]:
+        cell.font = Font(bold=True)
+    ws.freeze_panes = "A3"
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()

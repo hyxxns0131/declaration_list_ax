@@ -26,7 +26,7 @@ import { ErrorLine } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { getEditChecks, moveToGroup, patchCell, restoreGroupsApi, undoGroups } from "@/lib/api/history";
 import type { EditChecks, EditLevel } from "@/lib/api/history";
-import { getDeclarations } from "@/lib/api/judge";
+import { getDeclarations, getHistorySheetLink } from "@/lib/api/judge";
 import type { HistorySheetOut } from "@/lib/api/judge";
 import { fmtCell, shown } from "@/lib/format";
 import { useDragAutoScroll } from "@/components/judge/autoScroll";
@@ -1000,6 +1000,19 @@ export function FinalEditTable({
     }
   };
 
+  // 고치기 전에도 시트 링크를 띄운다(12/11 LSY)
+  const [sheetUrl, setSheetUrl] = useState("");
+  useEffect(() => {
+    let live = true;
+    getHistorySheetLink(shipperId)
+      .then((o) => live && setSheetUrl(o.url))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [shipperId]);
+  const linkUrl = (sync.out?.ok && sync.out.url) || sheetUrl;
+
   const status = (() => {
     if (sync.state === "waiting") return { text: F.waiting, color: colors.muted };
     if (sync.state === "busy") return { text: F.syncing, color: colors.muted };
@@ -1013,8 +1026,8 @@ export function FinalEditTable({
     <div style={{ display: "grid", gap: space.xs }}>
       <div style={{ fontSize: font.sm, color: status.color }} aria-live="polite">
         {status.text}{" "}
-        {sync.out?.ok && sync.out.url && (
-          <a href={sync.out.url} target="_blank" rel="noreferrer">
+        {linkUrl && (
+          <a href={linkUrl} target="_blank" rel="noreferrer">
             {F.open}
           </a>
         )}
