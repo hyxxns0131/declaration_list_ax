@@ -18,7 +18,14 @@ const H = REGISTRY.home;
 
 type Item = AlertItem & { shipperId: string; shipperName: string };
 
-const ONE_MONTH = 30; // 1개월 이내 = D-30 이하(예전 만료 알림 1개월 기준과 같음)
+// 12/11 SAMC 회의: 1개월 이내(0~30)·1~3개월(31~90)·1년(91~365) 3칸. 만료까지 남은 날(days_left) 기준, 칸끼리 겹치지 않음
+const PERIOD_DAYS = { near: 30, later: 90, year: 365 } as const;
+type Period = keyof typeof PERIOD_DAYS;
+const PERIODS: readonly Period[] = ["near", "later", "year"];
+const ONE_MONTH = PERIOD_DAYS.near; // 남은 날 빨간 강조(urgent)는 1개월 이내만
+/** 남은 날 → 기간 칸(1년 넘으면 null). 아래 끝은 앞 칸의 위 끝 + 1 */
+const periodOf = (daysLeft: number): Period | null =>
+  daysLeft < 0 ? null : PERIODS.find((p) => daysLeft <= PERIOD_DAYS[p]) ?? null;
 
 function ExpiryIcon({ kind }: { kind: "calendar" | "clock" | "factory_code" | "record" }) {
   return <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -69,7 +76,7 @@ export function ExpiryGrid({ reloadKey }: { reloadKey: number }) {
     if (!shippers.length) return;
     setError(null);
     try {
-      const outs = await Promise.all(shippers.map((s) => getAlerts(s.shipper_id).then((o) => ({ s, o }))));
+      const outs = await Promise.all(shippers.map((s) => getAlerts(s.shipper_id, PERIOD_DAYS.year).then((o) => ({ s, o }))));
       const tag = (s: (typeof shippers)[number], a: AlertItem): Item => ({ ...a, shipperId: s.shipper_id, shipperName: s.display_name });
       setItems(outs.flatMap(({ s, o }) => o.items.map((a) => tag(s, a))));
       setExpired(outs.flatMap(({ s, o }) => (o.expired ?? []).map((a) => tag(s, a))));
@@ -84,21 +91,14 @@ export function ExpiryGrid({ reloadKey }: { reloadKey: number }) {
     void load();
   }, [load, reloadKey]);
 
-  const near = (items ?? []).filter((a) => a.days_left <= ONE_MONTH).sort((a, b) => a.days_left - b.days_left);
-  const later = (items ?? []).filter((a) => a.days_left > ONE_MONTH).sort((a, b) => a.days_left - b.days_left);
-  const total = items?.length ?? 0;
+  const sorted = [...(items ?? [])].sort((a, b) => a.days_left - b.days_left);
+  const byPeriod = (p: Period) => sorted.filter((a) => periodOf(a.days_left) === p);
+  const total = sorted.filter((a) => periodOf(a.days_left) !== null).length;
   const count = (n: number) => items === null ? "–" : Math.round(n * entrance);
-  const [period, setPeriod] = useState<"near" | "later">("near");
-  // 왼쪽 판 4칸 = 기간(1개월 이내·1~3개월 사이) × 종류(해외제조업소 코드·정밀검사 실적). 누르면 오른쪽 목록이 그 칸만(HS 12/10)
-  const [kind, setKind] = useState<Item["kind"] | null>(null);
-  const byPeriod = period === "near" ? near : later;
-  const list = kind ? byPeriod.filter((a) => a.kind === kind) : byPeriod;
-  const cells = (["near", "later"] as const).flatMap((p) =>
-    (["factory_code", "record"] as const).map((k) => ({
-      p, k,
-      value: (p === "near" ? near : later).filter((a) => a.kind === k).length,
-    })),
-  );
+  const [period, setPeriod] = useState<Period>("near");
+  // 왼쪽 판 3칸 = 기간(해외제조업소 코드 + 정밀검사 실적 합계, 12/11 SAMC 회의). 누르면 오른쪽 목록이 그 기간으로(종류 거르기 없음)
+  const list = byPeriod(period);
+  const cells = PERIODS.map((p) => ({ p, value: byPeriod(p).length }));
   const rows = (entries: Item[]) => entries.map((a) => {
     const k = `${a.shipperId}:${a.kind}:${a.record_no}`;
     return (
@@ -124,15 +124,14 @@ export function ExpiryGrid({ reloadKey }: { reloadKey: number }) {
             <strong>{count(total)}<small>건</small></strong>
             <p>조회된 만료 대상</p>
           </div>
-          <div className="samc-periods samc-periods-4">
-            {cells.map((c) => {
-              const on = period === c.p && kind === c.k;
-              return <button type="button" key={`${c.p}:${c.k}`} className={c.p} aria-pressed={on} onClick={() => { setPeriod(c.p); setKind(on ? null : c.k); }}>
-                <span>{c.p === "near" ? "1개월 이내" : "1~3개월 사이"}</span>
-                <em>{H.boxTitle[c.k]}</em>
+          {/* 3칸 배치: globals.css(PM 소유)의 samc-periods-4는 4칸용이라 열 수만 여기서 3으로 덮는다(CSS 변경은 PM 요청) */}
+          <div className="samc-periods samc-periods-4" role="group" aria-label={H.periodsLabel} style={{ gridTemplateColumns: `repeat(${PERIODS.length}, minmax(0, 1fr))`, gridTemplateRows: "auto" }}>
+            {cells.map((c) => (
+              <button type="button" key={c.p} className={c.p} aria-pressed={period === c.p} onClick={() => setPeriod(c.p)}>
+                <span>{H.periods[c.p]}</span>
                 <strong>{count(c.value)}<small>건</small></strong>
-              </button>;
-            })}
+              </button>
+            ))}
           </div>
         </section>
         {/* 오른쪽 반: 만료 예정 목록(HS 12/10: 중복 카드 4칸 대신 목록을 위로, 반반) */}
@@ -140,10 +139,10 @@ export function ExpiryGrid({ reloadKey }: { reloadKey: number }) {
         <section key={period} className={`expiry-list ${period === "near" ? "urgent" : ""}`}>
           <div className="expiry-list-heading">
             <h2>만료 예정 목록</h2>
-            <div className="samc-list-filters" role="group" aria-label="만료 기간">
-              <button type="button" aria-pressed={period === "near" && !kind} onClick={() => { setPeriod("near"); setKind(null); }}>1개월 이내</button>
-              <button type="button" aria-pressed={period === "later" && !kind} onClick={() => { setPeriod("later"); setKind(null); }}>1~3개월 사이</button>
-              {kind && <button type="button" aria-pressed onClick={() => setKind(null)} title="종류 거르기 풀기">{period === "near" ? "1개월 이내" : "1~3개월 사이"} · {H.boxTitle[kind]} ×</button>}
+            <div className="samc-list-filters" role="group" aria-label={H.periodsLabel}>
+              {PERIODS.map((p) => (
+                <button type="button" key={p} aria-pressed={period === p} onClick={() => setPeriod(p)}>{H.periods[p]}</button>
+              ))}
             </div>
           </div>
           <div className="expiry-table-wrap" aria-live="polite" aria-atomic="false">
