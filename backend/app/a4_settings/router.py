@@ -26,6 +26,8 @@ POST /settings/shippers/{id}/reference-upload/classify  '자료 폴더 정리' �
 POST /settings/shippers/{id}/reference-upload/preview   묶음별 배치 경로 미리보기(Drive 읽기만) — 12/10
 POST /settings/shippers/{id}/reference-upload           사본 저장(작업별 결과: 새로 업로드·이미 배치됨·실패·미처리) — 12/10
 GET  /settings/shippers/{id}/reference-upload/progress  사본 저장 진행(실제 처리한 작업 수) — 12/10
+POST /settings/shippers/{id}/intake-download            [서류 다운로드 받기] 체크한 선적서류 파일 → 1개는 그대로·여러 개는 ZIP(읽기만) — 12/11
+GET  /settings/shippers/{id}/intake-download/{file_id}  위에서 만든 파일 받기(한 번 받으면 지움) — 12/11
 """
 
 import json
@@ -38,7 +40,12 @@ from fastapi import APIRouter, File, Form, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, ValidationError
 from pydantic import Field as PField
 
-from app.a4_settings.drive_folders import copy_upload, reference_upload, shipping_upload
+from app.a4_settings.drive_folders import (
+    copy_upload,
+    intake_download,
+    reference_upload,
+    shipping_upload,
+)
 from app.a4_settings.drive_folders import service as drive_folders
 from app.a4_settings.dry_run.service import dry_run
 from app.a4_settings.engine.service import view_rules
@@ -287,6 +294,36 @@ def drive_folder_base_folders(shipper_id: str) -> dict:
     created}. 이미 있는 것은 다시 쓰므로 여러 번 눌러도 중복되지 않는다. 기본 화주(A사·B사)는 not_applicable."""
     service.get_shipper(shipper_id)  # 없는 화주면 404
     return drive_folders.prepare_drive(shipper_id)
+
+
+class IntakePick(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key: str = PField(min_length=1, max_length=200)
+    ref: str = PField(min_length=1, max_length=200)
+
+
+class IntakeDownloadIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    files: list[IntakePick] = PField(min_length=1, max_length=intake_download.MAX_FILES)
+
+
+@router.post("/shippers/{shipper_id}/intake-download")
+def intake_download_prepare(shipper_id: str, body: IntakeDownloadIn) -> dict:
+    """[서류 다운로드 받기](12/11): 이 화주 '선적서류' 안 접수 폴더(KHS 목록)에서 체크한 파일만 받아 둔다.
+    PC 저장만 — 행 생성·가져옴 기록·드라이브 이동·삭제 없음."""
+    service.get_shipper(shipper_id)  # 없는 화주면 404
+    return intake_download.prepare(shipper_id, [p.model_dump() for p in body.files])
+
+
+@router.get("/shippers/{shipper_id}/intake-download/{file_id}")
+def intake_download_take(shipper_id: str, file_id: str) -> Response:
+    name, data = intake_download.take(shipper_id, file_id)
+    kind = "application/zip" if name.lower().endswith(".zip") else "application/octet-stream"
+    return Response(
+        data,
+        media_type=kind,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"},
+    )
 
 
 class ReferenceItem(BaseModel):

@@ -519,3 +519,25 @@ export function saveReferenceUpload(
   body.set("items", JSON.stringify(items));
   return api<ReferencePlan>(referenceUploadPath(id), { method: "POST", body });
 }
+
+/** [서류 다운로드 받기](12/11): 이 화주 선적서류 접수 폴더(검역 리스트 드라이브 목록)에서 체크한 파일만 PC로. 읽기만 */
+export interface IntakePick {
+  key: string; // 접수 폴더 key(목록 응답 그대로)
+  ref: string; // 파일 ref(목록 응답 그대로)
+}
+export interface IntakeDownloadOut {
+  file_id: string; // 받은 파일이 없으면 ''
+  filename: string;
+  files_ok: number;
+  failed: { name: string; reason: string }[];
+  requested: number;
+  size: number;
+}
+export const INTAKE_DOWNLOAD_MAX = 100;
+export const prepareIntakeDownload = (id: string, files: IntakePick[]) =>
+  api<IntakeDownloadOut>(`/settings/shippers/${encodeURIComponent(id)}/intake-download`, {
+    method: "POST",
+    body: JSON.stringify({ files }),
+  });
+export const takeIntakeDownload = (id: string, fileId: string) =>
+  apiBlob(`/settings/shippers/${encodeURIComponent(id)}/intake-download/${encodeURIComponent(fileId)}`);

@@ -10,6 +10,7 @@
 // 준비 전·실패면 '화주 등록 완료 / 드라이브 준비 실패'와 [드라이브 폴더 준비]·[다시 시도](없는 것만 이어서)를 보인다.
 import { useEffect, useRef, useState } from "react";
 
+import { DriveImportButton } from "@/components/settings/DriveImportButton";
 import { peek, refresh, UPDATED, type DriveFolderEntry } from "@/components/settings/driveFolderCache";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -190,6 +191,15 @@ export function DriveFolderAuto({ shipperId }: { shipperId: string }) {
         <Button small onClick={reload} disabled={busy !== "idle"}>
           {busy === "refreshing" ? D.refreshing : D.retry}
         </Button>
+        {/* [다시 불러오기] 바로 오른쪽(12/11): 연결된 화주 폴더 › 선적서류 안 접수 폴더를 골라 검역 리스트로 가져오기. 좁으면 줄바꿈 */}
+        <DriveImportButton
+          shipperId={shipperId}
+          label={data?.label ?? ""}
+          linkState={data ? data.status : busy === "loading" ? null : "none"}
+          items={data?.items ?? []}
+          namesHidden={data?.names_hidden ?? false}
+          truncated={data?.truncated ?? false}
+        />
       </div>
       {view && data?.status === "connected" && (
         <div style={line}>
