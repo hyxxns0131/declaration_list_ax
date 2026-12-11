@@ -37,3 +37,25 @@ def delete_set(row_id: str) -> dict:
         rows.delete_row(k)
     store.set_off(shipper_id, parent, False)
     return {"removed": len(kids) + 1}
+
+
+def merge_leftovers(shipper_id: str) -> int:
+    """세트 나누기 스위치가 꺼져 있는데 예전에 나눈 짝 행이 남아 있으면 원래 행 하나로 합친다(SAMC 답 12/10:
+    세트는 행을 나누지 않고 실적접수번호 칸 안에서 구분마다 한 줄). 담당자가 고친 값이 있거나 승인된 짝 행은 그대로 둔다.
+    합친 세트 수를 돌려준다."""
+    from app.a3_judge.spec_split.service import SETTING_KEY
+    from app.a4_settings.engine.service import get_rules
+
+    if bool(getattr(get_rules(shipper_id), SETTING_KEY, False)):
+        return 0
+    kids: dict[str, list] = {}
+    for r in work_db.list_rows(shipper_id):
+        if r.parent_row_id:
+            kids.setdefault(r.parent_row_id, []).append(r)
+    n = 0
+    for parent, rows_ in kids.items():
+        if any(k.locked or any(c.final_value is not None for c in k.cells.values()) for k in rows_):
+            continue
+        merge(parent)
+        n += 1
+    return n

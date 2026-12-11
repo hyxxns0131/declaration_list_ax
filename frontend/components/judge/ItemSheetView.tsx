@@ -10,12 +10,13 @@ import { DownloadIcon } from "@/components/judge/DownloadIcon";
 import { useCallback, useEffect, useState } from "react";
 
 import { FinalEditTable } from "@/components/judge/FinalEditTable";
+import { SheetDeletedRows } from "@/components/judge/SheetDeletedRows";
 import { Button } from "@/components/ui/Button";
 import { Card, PageHeader } from "@/components/ui/Card";
 import { EmptyState, ErrorLine, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { getColumns, getHistory } from "@/lib/api/history";
-import { createItemBulk, createItemGoogleSheets, downloadItemBulk, downloadItemReview, getDeclarations } from "@/lib/api/judge";
+import { createItemBulk, createItemGoogleSheets, downloadItemBulk, downloadHistoryXlsx, getDeclarations } from "@/lib/api/judge";
 import { useShipper } from "@/lib/hooks/useShipper";
 import { T } from "@/lib/text/common";
 import { JUDGE } from "@/lib/text/judge";
@@ -92,7 +93,7 @@ export function ItemSheetView({ embedded = false }: { embedded?: boolean } = {})
     setPending("review");
     setError(null);
     try {
-      await downloadItemReview(shipperId, I.reviewFile(shipperId));
+      await downloadHistoryXlsx(shipperId, I.reviewFile(shipperId));
     } catch (e) {
       setError(e);
     } finally {
@@ -157,6 +158,7 @@ export function ItemSheetView({ embedded = false }: { embedded?: boolean } = {})
         ) : (
           <FinalEditTable shipperId={shipperId} rows={rows} decls={decls} columns={cols} onGroupsChanged={load} />
         )}
+        <SheetDeletedRows shipperId={shipperId} onRestored={load} />
       </Card>
 
     </div>

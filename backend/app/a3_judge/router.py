@@ -119,6 +119,61 @@ def history_sheet_sync(shipper_id: str) -> dict:
         return {"ok": False, "reason": e.message}
 
 
+@router.get("/history-sheet/link")
+def history_sheet_link(shipper_id: str) -> dict:
+    """이미 만든 검역이력 구글 시트 주소 + 최종 수정 시각(쓰지 않고 읽기만, 12/11 LSY)."""
+    from app.a3_judge.history_sheet.service import sheet_link
+
+    return sheet_link(shipper_id)
+
+
+@router.get("/history-sheet/xlsx")
+def history_sheet_xlsx(shipper_id: str) -> Response:
+    """검토용 전체 엑셀: 검역이력 전체(LSY 12/11)."""
+    from app.a3_judge.history_sheet.service import history_xlsx
+
+    return Response(
+        history_xlsx(shipper_id),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="history.xlsx"'},
+    )
+
+
+@router.get("/history-sheet/deleted")
+def history_sheet_deleted(shipper_id: str) -> dict:
+    """구글 시트에서 지워 PC에 보관한 행(최근 것 먼저). 화면에는 모델·B/L·지운 시각만."""
+    from app.a3_judge.history_sheet.two_way import deleted_rows
+    from app.core.schema.history import C_BL, C_NAME_KO
+
+    out = []
+    for d in reversed(deleted_rows(shipper_id)):
+        r = d.get("row") or {}
+        cells = r.get("cells") or {}
+
+        def val(col: str, cells: dict = cells) -> str:
+            c = cells.get(col) or {}
+            v = c.get("final_value") if c.get("final_value") is not None else c.get("ai_value")
+            return "" if v is None else str(v)
+
+        out.append(
+            {
+                "row_id": r.get("row_id"),
+                "at": d.get("at", ""),
+                "bl": val(C_BL),
+                "name": val(C_NAME_KO),
+            }
+        )
+    return {"rows": out}
+
+
+@router.post("/history-sheet/deleted/{row_id}/restore")
+def history_sheet_restore(shipper_id: str, row_id: str) -> dict:
+    """시트에서 지운 행 되돌리기(LSY 12/11)."""
+    from app.a3_judge.history_sheet.two_way import restore_deleted
+
+    return restore_deleted(shipper_id, row_id)
+
+
 @router.post("/history-sheet/checks")
 def history_sheet_checks(shipper_id: str) -> dict:
     """화면이 몇 초마다 부른다(12/04 LSY): 시트 A1 체크 → 체크한 행으로 품목사항 시트 만들고 체크 풀기."""
@@ -204,16 +259,28 @@ def rejudge(shipper_id: str, only_if_changed: bool = False) -> dict:
     return {"rejudged": n}
 
 
+def _merge_old_sets(shipper_id: str) -> None:
+    """세트 나누기가 꺼져 있으면 예전에 나눈 짝 행을 원래 행으로 합친다(SAMC 답 12/10, 12/11 LSY). 실패해도 화면은 계속."""
+    from app.a3_judge.spec_split.actions import merge_leftovers
+
+    try:
+        merge_leftovers(shipper_id)
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).warning("merge old set rows failed: %s", shipper_id)
+
+
 @router.post("/declarations")
 def declarations(shipper_id: str) -> list[Declaration]:
     # 자동 묶기 + 담당자가 정한 신고건(KHS ③)을 함께 — 자동만 부르면 수동 조정이 화면에서 사라졌다(12/01)
     from app.a1_history.groups.service import recompute as with_manual
 
+    _merge_old_sets(shipper_id)
     return with_manual(shipper_id)
 
 
 @router.get("/declarations")
 def saved_declarations(shipper_id: str) -> list[Declaration]:
+    _merge_old_sets(shipper_id)
     return work_db_more.list_declarations(shipper_id)
 
 

@@ -16,10 +16,13 @@
 import hashlib
 import json
 import re
+import threading
 from datetime import datetime
 
 from app.a1_history.arrival.service import COLS as ARRIVAL_COLS
 from app.a1_history.rows.steps import REQUIRED_COLUMNS
+from app.a3_judge.history_sheet import two_way
+from app.a3_judge.history_sheet.two_way import ID_HEAD
 from app.a3_judge.item_sheet.alias_mask import alias_values
 from app.a3_judge.item_sheet.google_sheet import (
     DRIVE_FILES,
@@ -161,6 +164,7 @@ def build_values(
 # 체크박스 열(12/04 LSY): 시트 A열 = 체크박스, 그다음 바로 B/L. '구분(같은 신고건 안 차이)'은 프로그램 화면에만(시트에는 안 씀).
 # A1 체크박스 = '만들기' 스위치: 행을 체크하고 A1을 체크하면 프로그램이 체크한 행으로 품목사항 시트를 만들고 체크를 모두 푼다.
 CHECK_HEAD = "체크"
+# 맨 끝 숨긴 열 = 행 id(12/12 양방향: 시트에서 정렬·줄 이동해도 어느 행인지 안 섞이게). 비어 있으면 시트에서 추가한 행
 TRIGGER_TEXT = (
     "품목사항 만들기: 행 왼쪽 칸을 체크한 뒤 A1 칸을 체크하면, 체크한 행으로 품목사항 시트를 만듭니다"
     "(신고건마다 1개, 프로그램이 켜져 있을 때 몇 초 안에). 만든 뒤 체크는 풀립니다."
@@ -179,11 +183,11 @@ def sheet_values(
     keep = checked or set()
     out: list[list[str | bool]] = [
         [False, _stamp(values[0][0])],
-        [CHECK_HEAD, *values[1][:-1]],
+        [CHECK_HEAD, *values[1][:-1], ID_HEAD],
     ]
     for i, v in enumerate(values[2:]):
         # 줄바꿈 없이 한 줄로 쭉(12/04 LSY: 비고 ⚠️ 여러 줄도 엑셀처럼 한 줄, 칸을 누르면 전체)
-        out.append([] if not v else [ids[i] in keep, *(_one_line(x) for x in v[:-1])])
+        out.append([] if not v else [ids[i] in keep, *(_one_line(x) for x in v[:-1]), ids[i]])
     return out
 
 
@@ -363,12 +367,63 @@ def paint_requests(
     return reqs
 
 
+def note_requests(gid: int, width: int, height: int, notes: list[tuple[int, int, str]]) -> list[dict]:
+    """시트에서 고친 칸 메모(12/12 LSY: 색 대신 메모만) + 행 id 열 숨기기(순수 함수).
+    지난 메모는 3행부터 지우고 다시 단다(행 순서가 바뀌면 메모가 다른 칸에 남지 않게)."""
+    reqs: list[dict] = [
+        {
+            "updateCells": {
+                "range": {"sheetId": gid, "startRowIndex": 2, "endRowIndex": max(height, 3),
+                          "startColumnIndex": 0, "endColumnIndex": width},
+                "fields": "note",
+            }
+        },
+        {
+            "updateDimensionProperties": {
+                "range": {"sheetId": gid, "dimension": "COLUMNS",
+                          "startIndex": width - 1, "endIndex": width},
+                "properties": {"hiddenByUser": True},
+                "fields": "hiddenByUser",
+            }
+        },
+    ]  # fmt: skip
+    for r, c, text in notes:
+        reqs.append(
+            {
+                "updateCells": {
+                    "range": {"sheetId": gid, "startRowIndex": r, "endRowIndex": r + 1,
+                              "startColumnIndex": c, "endColumnIndex": c + 1},
+                    "rows": [{"values": [{"note": text}]}],
+                    "fields": "note",
+                }
+            }
+        )  # fmt: skip
+    return reqs
+
+
+def sheet_notes(sheet: list[list[str | bool]], rows: list[HistoryRow]) -> list[tuple[int, int, str]]:
+    """시트에서 고쳐 프로그램에 들어간 칸 → [(행, 열, 메모)] (순수 함수)."""
+    by_id = {r.row_id: r for r in rows}
+    head = [str(h) for h in sheet[1]] if len(sheet) > 1 else []
+    out = []
+    for i, v in enumerate(sheet[2:], start=2):
+        row = by_id.get(str(v[-1])) if v else None
+        if row is None:
+            continue
+        for j, col in enumerate(head[1:-1], start=1):
+            if two_way.sheet_edited(row, col):
+                ev = next(e for e in row.cells[col].evidence if e.ref == "sheet")
+                out.append((i, j, ev.note.replace("MANUAL: ", "")))
+    return out
+
+
 def _paint(
     sid: str,
     values: list[list[str | bool]],
     col: int,
     highlights: list[tuple[int, int]],
     h: dict[str, str],
+    notes: list[tuple[int, int, str]] | None = None,
 ) -> None:
     from app.a3_judge.item_sheet.fit import HISTORY_FILL, sheet_requests
 
@@ -378,6 +433,8 @@ def _paint(
     reqs = sheet_requests(gid, values, skip_rows=1, header_row=1, fill_hex=HISTORY_FILL)
     reqs += paint_requests(gid, values, col, highlights)  # type: ignore[arg-type]
     reqs += checkbox_requests(gid, values)
+    width = len(values[1]) if len(values) > 1 else 1
+    reqs += note_requests(gid, width, len(values), notes or [])
     _call("POST", f"{SHEETS_API}/{sid}:batchUpdate", h, json={"requests": reqs})
 
 
@@ -413,7 +470,9 @@ def _last_digest(shipper_id: str, sid: str) -> str:
     return hit.get("digest", "") if hit.get("id") == sid else ""
 
 
-def _save_digest(shipper_id: str, sid: str, digest: str, ids: list[str] | None = None) -> None:
+def _save_digest(
+    shipper_id: str, sid: str, digest: str, ids: list[str] | None = None, base: dict | None = None
+) -> None:
     p = _cache_path()
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
@@ -424,6 +483,8 @@ def _save_digest(shipper_id: str, sid: str, digest: str, ids: list[str] | None =
         hit["digest"] = digest
         if ids is not None:
             hit["ids"] = ids  # 시트 3행부터 행 id(체크박스 → 행 찾기)
+        if base is not None:
+            hit["base"] = base  # 마지막으로 맞춘 값(양방향 비교, 12/12)
         p.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
@@ -537,6 +598,38 @@ def _checks(shipper_id: str, sid: str, h: dict[str, str]) -> dict:
     return {"trigger": True, "made": made, "failed": why, "keep": set()}
 
 
+_LOCK = threading.Lock()  # 시트 맞추기는 한 번에 하나만(겹쳐 돌면 같은 행을 두 번 추가할 수 있음)
+
+
+def _program_sheet(shipper_id: str) -> tuple[list[HistoryRow], list[list[str]], list[str], list[list[str | bool]]]:
+    rows = work_db.list_rows(shipper_id)
+    order = [d.row_ids for d in work_db_more.list_declarations(shipper_id)]
+    now = datetime.now().strftime("%Y-%m-%d %H:%M")
+    values = alias_values(build_values(shipper_id, rows, order, now))  # 화주명은 별칭(A사·B사)으로만
+    ids = sheet_ids(rows, order)
+    return rows, order, ids, sheet_values(values, ids)
+
+
+def _pull(shipper_id: str, sid: str, h: dict[str, str]) -> dict:
+    """시트에서 사람이 고친 것 → 프로그램(양방향, 12/12). {edits, conflicts, added, deleted, skipped} 또는 {}."""
+    base = _saved(shipper_id).get("base")
+    if not base:
+        return {}  # 처음(아직 맞춘 적 없음): 가져올 것 없음
+    got = _call(
+        "GET", f"{SHEETS_API}/{sid}/values/A2:ZZ", h, params={"valueRenderOption": "FORMATTED_VALUE"}
+    )
+    now_rows = two_way.base_of(_program_sheet(shipper_id)[3])["rows"]
+    d = two_way.diff(base, got.get("values") or [], now_rows)
+    n = two_way.apply(shipper_id, d)
+    if d.get("too_many_deleted"):
+        n["too_many_deleted"] = d["too_many_deleted"]
+    return n
+
+
+def _changed(n: dict) -> bool:
+    return any(n.get(k) for k in ("edits", "conflicts", "added", "deleted"))
+
+
 def process_checks(shipper_id: str) -> dict:
     """화면이 몇 초마다 부른다(12/04 LSY): 시트에서 A1이 체크됐으면 품목사항을 만든다. {ok, trigger, made, failed} 또는 {ok, reason}."""
     h = google_auth.headers()
@@ -544,7 +637,23 @@ def process_checks(shipper_id: str) -> dict:
     if not h or not sid:
         return {"ok": False, "reason": "아직 검역이력 시트가 없거나 구글 로그인이 필요합니다."}
     out = _checks(shipper_id, sid, h)
-    return {"ok": True, "trigger": out["trigger"], "made": out["made"], "failed": out["failed"]}
+    pulled: dict = {}
+    if _LOCK.acquire(blocking=False):  # 다른 맞추기가 돌고 있으면 이번엔 건너뜀
+        try:
+            pulled = _pull(shipper_id, sid, h)
+            if _changed(pulled):  # 가져온 값을 반영해 시트를 다시 씀(메모·맞춘 값 갱신)
+                _sync_locked(shipper_id, sid, _saved(shipper_id).get("url", ""), h, pulled)
+        except Exception:  # noqa: BLE001 — 시트 읽기 실패: 다음에 다시
+            pass
+        finally:
+            _LOCK.release()
+    return {
+        "ok": True,
+        "trigger": out["trigger"],
+        "made": out["made"],
+        "failed": out["failed"],
+        "pulled": pulled,
+    }
 
 
 def sync(shipper_id: str) -> dict:
@@ -558,16 +667,30 @@ def sync(shipper_id: str) -> dict:
     h = google_auth.headers()
     if not h:
         return {"ok": False, "reason": "구글 로그인 필요(token.json 없음 또는 만료)."}
+    folder = shipper_folder(
+        folder, shipper_id, h
+    )  # 화주 폴더(A·B) 안, 품목사항 시트와 같은 곳(12/01)
+    sid, url = _find_or_create(shipper_id, folder, h)
+    with _LOCK:
+        return _sync_locked(shipper_id, sid, url, h)
+
+
+def _sync_locked(
+    shipper_id: str, sid: str, url: str, h: dict[str, str], pulled: dict | None = None
+) -> dict:
+    # 양방향(12/12): 쓰기 전에 시트에서 사람이 고친 것부터 가져온다(안 그러면 덮어써 사라짐).
+    # pulled가 오면 방금 가져온 것 → 다시 가져오지 않는다(시트에서 추가한 행이 두 번 들어가지 않게)
+    if pulled is None:
+        try:
+            pulled = _pull(shipper_id, sid, h)
+        except Exception:  # noqa: BLE001 — 읽기 실패: 이번엔 쓰기만(맞춘 값은 그대로라 다음에 다시 비교)
+            pulled = {}
     rows = work_db.list_rows(shipper_id)
     order = [d.row_ids for d in work_db_more.list_declarations(shipper_id)]
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
     values = alias_values(
         build_values(shipper_id, rows, order, now)
     )  # 화주명은 별칭(A사·B사)으로만
-    folder = shipper_folder(
-        folder, shipper_id, h
-    )  # 화주 폴더(A·B) 안, 품목사항 시트와 같은 곳(12/01)
-    sid, url = _find_or_create(shipper_id, folder, h)
     # 시트 체크박스 먼저(12/04 LSY): A1이 눌렸으면 품목사항 만들고 체크 풀기, 아니면 행 체크를 덮어쓴 뒤에도 남긴다
     try:
         keep = _checks(shipper_id, sid, h)["keep"]
@@ -602,9 +725,61 @@ def sync(shipper_id: str) -> dict:
         params={"valueInputOption": "RAW"},
         json={"range": "A1", "majorDimension": "ROWS", "values": sheet},
     )
-    _save_digest(shipper_id, sid, digest, ids)
-    try:  # 색·체크박스·모양은 보기용이라 실패해도 값 반영은 성공으로 둔다
-        _paint(sid, sheet, sheet[1].index(C_MATERIAL), highlights, h)
+    _save_digest(shipper_id, sid, digest, ids, two_way.base_of(sheet))
+    try:  # 색·체크박스·모양·메모는 보기용이라 실패해도 값 반영은 성공으로 둔다
+        _paint(sid, sheet, sheet[1].index(C_MATERIAL), highlights, h, sheet_notes(sheet, rows))
     except Exception:  # noqa: BLE001
         pass
-    return {"ok": True, "title": sheet_title(shipper_id), "url": url, "rows": len(rows), "at": now}
+    return {
+        "ok": True,
+        "title": sheet_title(shipper_id),
+        "url": url,
+        "rows": len(rows),
+        "at": now,
+        "pulled": pulled,
+    }
+
+
+def history_xlsx(shipper_id: str) -> bytes:
+    """검토용 전체 엑셀(LSY 12/11): 검역이력 전체(구글 시트와 같은 값·순서, 신고건 사이 빈 행)를 xlsx 1장으로."""
+    from io import BytesIO
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    rows = work_db.list_rows(shipper_id)
+    order = [d.row_ids for d in work_db_more.list_declarations(shipper_id)]
+    now = datetime.now().strftime("%Y-%m-%d %H:%M")
+    values = alias_values(build_values(shipper_id, rows, order, now))  # 화주명은 별칭만
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "검역이력"
+    for line in values:
+        ws.append(list(line))
+    for cell in ws[2]:
+        cell.font = Font(bold=True)
+    ws.freeze_panes = "A3"
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def sheet_link(shipper_id: str) -> dict:
+    """검역이력 시트 주소 + 최종 수정 시각(드라이브 기준: 프로그램이 썼든 사람이 시트에서 고쳤든, 12/11 LSY).
+    시각을 못 읽어도(드라이브 미연결) 주소는 돌려준다."""
+    saved = _saved(shipper_id)
+    url, sid = saved.get("url", ""), saved.get("id", "")
+    modified = ""
+    if sid:
+        try:
+            meta = _call(
+                "GET",
+                f"https://www.googleapis.com/drive/v3/files/{sid}",
+                google_auth.headers(),
+                params={"fields": "modifiedTime", "supportsAllDrives": "true"},
+            )
+            t = datetime.fromisoformat(str(meta.get("modifiedTime", "")).replace("Z", "+00:00"))
+            modified = t.astimezone().strftime("%Y-%m-%d %H:%M")
+        except Exception:  # noqa: BLE001 — 시각은 참고용
+            modified = ""
+    return {"ok": bool(url), "url": url, "modified": modified}
