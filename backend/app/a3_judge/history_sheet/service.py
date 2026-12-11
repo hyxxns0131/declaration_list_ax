@@ -36,6 +36,8 @@ from app.core.schema.history import (
     C_MATERIAL,
     C_NAME_EN,
     C_NAME_KO,
+    C_PRICE,
+    C_PRICE_USD,
     C_RECORD,
     C_SPEC,
     COLOR_COLUMN,
@@ -58,10 +60,16 @@ def columns_for(shipper_id: str) -> list[str]:
     return cols
 
 
+# 가격 칸은 '600,000.00'처럼 천 단위 쉼표 + 소수 2자리(12/11 LSY: 4668.493846 같은 긴 소수 안 보이게)
+MONEY_COLS = (C_PRICE, C_PRICE_USD)
+
+
 def _text(row: HistoryRow, col: str) -> str:
     v = row.val(col)
     if v is None:
         return ""
+    if col in MONEY_COLS and isinstance(v, int | float) and not isinstance(v, bool):
+        return f"{v:,.2f}"
     if isinstance(v, float) and v.is_integer():
         return str(int(v))
     return str(v)
