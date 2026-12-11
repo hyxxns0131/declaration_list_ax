@@ -68,6 +68,7 @@ const SEL_EDGE = "#1a73e8"; // 고른 범위 바깥 선
 // 오류 = 굵은 빨간 실선 + 오른쪽 위 빨간 세모 + ⛔, 참고 = 얇은 빨간 점선, 고쳤고 문제없음 = 초록
 const EDIT_RED = "#b3261e";
 const EDIT_GREEN = "#2e7d32";
+const SHEET_PURPLE = "#7b1fa2"; // 구글 시트에서 고친 칸(12/12 양방향, LSY (가): 프로그램 화면만 보라 테두리)
 const editOutline = (level: EditLevel): CSSProperties =>
   level === "error"
     ? { outline: `2px solid ${EDIT_RED}`, outlineOffset: -2 }
@@ -223,7 +224,8 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, sel
         const manual = field?.final_value != null;
         // 고친 칸 검사(12/09): 고친 칸 + 같은 신고건 검사에 걸린 칸(합계·같은 B/L). LSY 배경색은 그대로, 테두리만
         const ed = c > 0 ? edits?.[columns[c - 1]] : undefined;
-        const edLevel: EditLevel | null = ed?.level ?? (manual ? "ok" : null);
+        const fromSheet = manual && (field?.evidence ?? []).some((e) => e.source === "MANUAL" && e.ref === "sheet");
+        const edLevel: EditLevel | null = ed?.level ?? (manual && !fromSheet ? "ok" : null);
         const level = c > 0 && !manual ? cellLevel(line.row, columns[c - 1], req) : null;
         const check = level !== null;
         // 빨강·노랑 모두 칸 전체 칠함(12/08 LSY: 알약은 글자가 잘려 칸 색으로)
@@ -245,7 +247,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, sel
             }}
             onDoubleClick={() => onStart(r, c)}
             // 검역이력은 엑셀처럼 한 줄(12/04 LSY). 마우스를 올리면 전체 — 비고는 ⚠️마다 줄을 나눠 보임
-            title={c === 0 ? undefined : [columns[c - 1] === NOTE_COL ? String(v ?? "").replace(/\s*(?=⚠)/g, "\n").trim() : v, edLevel ? `${F.edit[edLevel]}${ed?.reason ? `: ${ed.reason}` : ""}` : "", check ? (level === "red" ? F.levelRed : F.levelYellow) : "", check && field?.memo ? field.memo : ""].filter(Boolean).join(" · ")}
+            title={c === 0 ? undefined : [columns[c - 1] === NOTE_COL ? String(v ?? "").replace(/\s*(?=⚠)/g, "\n").trim() : v, edLevel ? `${F.edit[edLevel]}${ed?.reason ? `: ${ed.reason}` : ""}` : "", fromSheet ? F.fromSheet : "", check ? (level === "red" ? F.levelRed : F.levelYellow) : "", check && field?.memo ? field.memo : ""].filter(Boolean).join(" · ")}
             style={{
               ...tdBase,
               // 신고건 경계 굵은 선: tr 대신 칸에 그림(선이 칸과 같이 움직이게, 12/05 LSY)
@@ -259,7 +261,7 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, sel
               // 문제 칸(12/04): 빨간 굵은 글자로만 표시(LSY: 색·표시 중 하나만). 빈 칸은 '확인 필요'
               color: check ? ink : c === 0 ? colors.muted : colors.text, // 고칠 수 없는 칸도 진하게(12/04)
               fontWeight: check || edLevel === "error" || (c === 0 && line.newGroup) ? 700 : 400,
-              ...(edLevel && curC !== c ? editOutline(edLevel) : {}),
+              ...(edLevel && curC !== c ? editOutline(edLevel) : fromSheet && curC !== c ? { outline: `2px solid ${SHEET_PURPLE}`, outlineOffset: -2 } : {}),
               ...(edLevel === "error" && c >= STICKY_LEFT.length ? { position: "relative" as const } : {}),
               // 끌어서 고른 범위는 엑셀처럼 연한 파랑으로 칠하고, 지금 칸만 테두리(12/08 LSY — 칸마다 테두리면 따로따로 골라진 것처럼 보였음)
               background: sel && curC !== c
