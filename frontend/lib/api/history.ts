@@ -109,6 +109,13 @@ export const mergeGroups = (shipperId: string, fromId: string, intoId: string) =
     body: JSON.stringify({ shipper_id: shipperId, from_id: fromId, into_id: intoId }),
   });
 
+/** 묶음 되돌리기: 하기 전 묶음(행 → 신고건 번호, null=자동)을 한 번에(12/11) */
+export const restoreGroupsApi = (shipperId: string, groups: Record<string, string | null>) =>
+  api<{ rows: number }>("/history/groups/restore", {
+    method: "POST",
+    body: JSON.stringify({ shipper_id: shipperId, groups }),
+  });
+
 export const undoGroups = (shipperId: string, opts: { rowIds?: string[]; declarationId?: string }) =>
   api<{ rows: number }>("/history/groups/undo", {
     method: "POST",

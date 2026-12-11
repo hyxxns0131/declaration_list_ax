@@ -411,6 +411,7 @@ export const JUDGE = {
     saving: "저장 중…",
     remove: "지우기",
     removeConfirm: "담당자가 넣은 값만 지웁니다(성적서 기록은 그대로). 지울까요?",
+    removeConfirmFinal: "담당자가 넣은 값과 이 칸의 확정 값을 함께 지우고 다시 판단합니다(성적서 기록은 그대로). 지울까요?",
     need: "기준값과 측정값을 모두 넣어 주세요",
     entered: (item: string) => `${item}: 담당자 입력값으로 판단 중`,
   },

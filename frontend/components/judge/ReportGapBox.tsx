@@ -19,10 +19,12 @@ type Props = {
   shipperId: string;
   gapRef: string;
   entered: boolean; // 이미 담당자가 넣은 항목이면 지우기만
+  confirmed?: boolean; // 칸이 이미 확정됨 → 지울 때 확정 값도 같이 풀어 다시 판단되게(12/11)
+  clearConfirmed?: () => Promise<unknown>;
   onSaved: () => void;
 };
 
-export function ReportGapBox({ shipperId, gapRef, entered, onSaved }: Props) {
+export function ReportGapBox({ shipperId, gapRef, entered, confirmed, clearConfirmed, onSaved }: Props) {
   const g = parseGap(gapRef);
   const [limit, setLimit] = useState(g.limit);
   const [result, setResult] = useState("");
@@ -52,7 +54,11 @@ export function ReportGapBox({ shipperId, gapRef, entered, onSaved }: Props) {
     void run(() => putReportItem({ ...key, limit: n, result: result.trim(), memo: memo.trim() }));
   };
   const remove = () => {
-    if (window.confirm(T.removeConfirm)) void run(() => deleteReportItem(key));
+    if (!window.confirm(confirmed ? T.removeConfirmFinal : T.removeConfirm)) return;
+    void run(async () => {
+      if (confirmed && clearConfirmed) await clearConfirmed();
+      await deleteReportItem(key);
+    });
   };
 
   const box = {
