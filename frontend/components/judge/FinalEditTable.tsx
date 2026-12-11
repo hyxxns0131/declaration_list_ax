@@ -103,7 +103,7 @@ const tdBase = {
   borderRight: `1px solid ${COL_LINE}`, // 세로 구분선(엑셀 격자, 12/08 진하게)
   userSelect: "none" as const, // 끌어서 칸 고를 때 브라우저 글자 선택(회색 칠) 막음 — 복사는 Ctrl+C(칸 단위), 12/08 LSY
   fontSize: font.sm,
-  whiteSpace: "pre", // 줄바꿈 없이 한 줄, 칸 안 '\n'만 줄 나눔(세트 실적접수번호, 12/10)
+  whiteSpace: "nowrap", // 한 행 = 한 줄 높이(12/11 LSY). 칸 안 '\n'(세트 실적접수번호)도 한 줄로 이어 씀
   maxWidth: 260,
   overflow: "hidden",
   textOverflow: "ellipsis",

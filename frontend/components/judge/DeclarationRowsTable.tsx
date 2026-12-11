@@ -58,8 +58,8 @@ const td = {
   fontSize: font.md,
   verticalAlign: "top",
   overflow: "hidden",
-  overflowWrap: "anywhere",
-  whiteSpace: "pre-line", // 세트 실적접수번호처럼 칸 안 줄바꿈(12/10)
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap", // 한 행 = 한 줄 높이(12/11 LSY, 구글 시트처럼). 넘치면 '…', 마우스를 올리면 전체
 } as const;
 
 // 칸 너비(px). 이름에 든 낱말로 정한다 — 모든 신고건 표가 같은 값을 쓴다(12/04)
@@ -326,26 +326,17 @@ export function DeclarationRowsTable({
                           />
                         ) : !EDITABLE.has(column) ||
                           (!value && specNotNeeded(row, column, req)) ? (
-                          // 제품명은 줄을 바꿔 전부 보임(12/08 LSY: 영문 제품명이 '…'로 잘려 재질 구분 판단을 못 봄)
+                          // 모든 칸 한 줄(12/11 LSY: 한 행 = 한 줄). 잘린 글자는 마우스를 올리면 전체
                           <span
                             title={value}
-                            style={
-                              column.includes("제품명")
-                                ? {
-                                    display: "inline-block",
-                                    maxWidth: "100%",
-                                    whiteSpace: "normal",
-                                    overflowWrap: "anywhere",
-                                  }
-                                : {
-                                    display: "inline-block",
-                                    maxWidth: "100%",
-                                    whiteSpace: "nowrap",
-                                    overflow: "hidden",
-                                    textOverflow: "ellipsis",
-                                    verticalAlign: "bottom",
-                                  }
-                            }
+                            style={{
+                              display: "inline-block",
+                              maxWidth: "100%",
+                              whiteSpace: "nowrap",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              verticalAlign: "bottom",
+                            }}
                           >
                             {value}
                           </span>
