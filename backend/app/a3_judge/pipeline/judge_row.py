@@ -1234,14 +1234,17 @@ def _spec(row: HistoryRow, ctx: JudgeContext | None = None) -> None:
     if not got and not (cell and cell.value):
         got = _spec_from_row_name(row)
     if got:
+        # 세트(성적서 검체가 부위마다 다른 구분, 'A / B')는 SAMC 답(12/10)대로 정상 신고 방식이다:
+        # 행을 나누지 않고 실적접수번호 칸에 구분마다 한 줄. 그래서 확인 필요(노랑)·비고 ⚠를 띄우지 않는다(12/11 LSY).
+        multi = _multi_spec_note(got[0], got[1]) is not None and "검체" in got[1]
         row.set_ai(
             C_SPEC,
             got[0],
             [ev(_spec_src(got[1]), "spec_class", got[1])],
-            flag="need_check",
+            flag="ok" if multi else "need_check",
             memo=got[1],
         )
-        row.set_note(TAG_SPEC, _multi_spec_note(got[0], got[1]))
+        row.set_note(TAG_SPEC, None if multi else _multi_spec_note(got[0], got[1]))
         return
     if not (cell and cell.value):
         # 12/04 LSY: 재질이 유리제·도자기제·법랑·옹기류면 재질 구분은 필수 → 입력 필요(비고 ⚠️, 품목사항 막음).
