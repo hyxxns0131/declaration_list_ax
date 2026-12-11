@@ -122,6 +122,29 @@ def _model_key(text: str) -> str:
     return re.sub(r"[^0-9A-Z]", "", text.upper())
 
 
+# 품명 안의 모델 코드 후보: 영문과 숫자가 함께 있는 5자 이상 낱말(예: 'RICE COOKER CRP-R1095FGB')
+_DESC_MODEL = re.compile(r"(?<![A-Z0-9-])(?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])[A-Z0-9][A-Z0-9-]{4,}(?![A-Z0-9-])")
+DESC_MODEL_WARNING = "모델 코드: 모델 칸이 비어 품명에서 찾음 - 확인 필요"
+
+
+def fill_model_from_description(doc: ParsedDocument) -> int:
+    """모델 칸이 빈 줄은 품명(DESCRIPTION)에서 모델 코드를 찾는다(12/11 SAMC 피드백: 모델 칸 없는 CI).
+    후보가 딱 1개일 때만 채우고, 출처 'description'과 확인 필요 경고를 남긴다(추측 금지, AGENTS 0-5)."""
+    n = 0
+    for ln in doc.lines:
+        if ln.model or not ln.description:
+            continue
+        found = {m.group(0) for m in _DESC_MODEL.finditer(ln.description.upper())}
+        if len(found) == 1:
+            ln.model = found.pop()
+            n += 1
+    if n:
+        doc.sources["lines.model"] = "description"
+        if DESC_MODEL_WARNING not in doc.warnings:
+            doc.warnings.append(DESC_MODEL_WARNING)
+    return n
+
+
 def lines_incomplete(doc: ParsedDocument) -> bool:
     need = LINE_NEEDS.get(doc.doc_type, ())
     return any(getattr(ln, k) is None for ln in doc.lines for k in need)
@@ -340,6 +363,8 @@ def _extract_grid(
         if got:
             doc.bl_no = got
             doc.sources["bl_no"] = "filename"
+    if doc_type in ("CI", "PL"):
+        fill_model_from_description(doc)
     if doc_type in ("CI", "PL") and not doc.lines and READ_FAIL_WARNING not in doc.warnings:
         doc.warnings.append(READ_FAIL_WARNING)
     for k in NEEDED_HEAD.get(doc_type, ()):

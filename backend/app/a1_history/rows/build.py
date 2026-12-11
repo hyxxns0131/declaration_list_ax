@@ -297,13 +297,13 @@ def build_rows(
 
         currency = (ci.currency if ci else "") or ""
         row.set_ai(C_CURRENCY, currency or None, _ev(ci))
-        row.set_ai(
-            C_PRICE, line.amount, _ev(ci, "CI 금액(Amount)") if line.amount is not None else []
-        )
+        # 소수 찌꺼기 정리(235484.99999999997 → 235485): 엑셀 말고 PDF·AI·저장된 판독값으로 온 금액도(12/11 S열)
+        amount = round(line.amount, 2) if line.amount is not None else None  # 금액은 소수 2자리(12/11 LSY: 4668.493846 → 4668.49)
+        row.set_ai(C_PRICE, amount, _ev(ci, "CI 금액(Amount)") if amount is not None else [])
         if currency == "USD" and line.amount is not None:
             row.set_ai(
                 C_PRICE_USD,
-                line.amount,
+                amount,
                 [Evidence(source="FX", ref="USD", note="CI 통화가 USD라 가격(수출국) 그대로")],
             )
         elif line.amount is not None:

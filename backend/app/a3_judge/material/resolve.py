@@ -28,7 +28,9 @@ class MaterialResult(BaseModel):
     flag: Flag = "ok"
     memo: str = ""
     candidates: list[str] = PField(default_factory=list)  # 다른 근거가 말한 재질(담당자가 고른다)
-    typo_fixes: dict[str, str] = PField(default_factory=dict)  # 오타로 보고 맞춘 것 {원래: 공식 이름} (비고 끝에)
+    typo_fixes: dict[str, str] = PField(
+        default_factory=dict
+    )  # 오타로 보고 맞춘 것 {원래: 공식 이름} (비고 끝에)
 
 
 def resolve_material(

@@ -39,13 +39,15 @@ from app.a3_judge.spec_class.classify import judge_spec
 from app.a3_judge.spec_class.parse import canonical, parse_spec
 from app.a3_judge.spec_class.tables import RULE_KEY as RULE_KEY_SPEC
 from app.a4_settings.engine import service as engine
-from app.core.schema.fields import Evidence
+from app.core.schema.fields import Evidence, Field
 from app.core.schema.history import (
     C_BL,
     C_MAKER,
     C_MATERIAL,
     C_NAME_EN,
     C_NAME_KO,
+    C_NOTE,
+    C_PRICE,
     C_RECORD,
     C_SPEC,
     COLOR_COLUMN,
@@ -105,6 +107,87 @@ def other_model_tags_off(text: str, model: str) -> str:
 
 
 ITEM_NAME_NOTE = "선적서류 수입신고서 품목코드 줄의 한글 품명(글자 읽기 값일 수 있음) — 확인 필요"
+
+
+PART_KO = "부분품"
+PART_EN = "SPARE PARTS"
+
+
+def _mark_part_names(row: HistoryRow) -> None:
+    """부분품 행이면 한글·영문 제품명에 '부분품'·'SPARE PARTS'가 보이게(12/11 SAMC 회의 LSY):
+    본품과 같은 모델로 나뉜 행이 왜 따로인지 이름만 보고 알게. 프로그램 값만, 이미 들어 있으면 그대로.
+    담당자 확정 값(final_value)은 건드리지 않는다."""
+    # 확실한 부분품만(12/11 LSY): CI 부분품 줄(부분품 시트·SPARE/부품 글자)을 본품 모델로 합친 행 = part_lines 있음.
+    # 'parts' 같은 낱말 하나로만 부분품이 된 행은 이름을 바꾸지 않는다
+    if not (row.is_part and row.part_lines):
+        return
+    for col, mark, fmt in (
+        (C_NAME_KO, PART_KO, "{v} " + PART_KO),
+        (C_NAME_EN, PART_EN, PART_EN + " FOR {v}"),
+    ):
+        cell = row.cells.get(col)
+        if cell is None or cell.final_value is not None:
+            continue
+        v = str(cell.ai_value or "").strip()
+        if not v or mark in v.upper() or mark in v or "SPARE PART" in v.upper():
+            continue
+        cell.ai_value = fmt.format(v=v)
+
+
+SAME_KO_EN_NOTE = "확인 필요: 같은 한글 제품명 이력의 영문명"
+
+
+def _en_from_same_ko(row: HistoryRow, history: list[HistoryRow]) -> None:
+    """영문 제품명이 비었으면 한글 제품명(모델 괄호 뗀 것)이 같은 지난 이력의 영문명을 후보로(12/11 SAMC 회의: W열 영문명).
+    가장 최근 행 1개, 모델 괄호는 떼고 쓴다(괄호는 이름 꾸미기에서 이 행 모델로). 확정 값은 그대로."""
+    cell = row.cells.get(C_NAME_EN)
+    if cell is not None and cell.final_value is not None:
+        return
+    if _real_name(row.text(C_NAME_EN), row.model):
+        return
+    ko = strip_model_tags(row.text(C_NAME_KO)).strip()
+    if not ko:
+        return
+    for h in reversed(history):
+        if h.row_id == row.row_id or not h.text(C_NAME_EN):
+            continue
+        if strip_model_tags(h.text(C_NAME_KO)).strip() != ko:
+            continue
+        en = strip_model_tags(h.text(C_NAME_EN)).strip()
+        if not en:
+            continue
+        e = ev("HISTORY", h.row_id, f"이력 {h.text(C_BL)} 같은 한글명 '{ko}'")
+        row.set_ai(C_NAME_EN, en, [e], flag="need_check", memo=SAME_KO_EN_NOTE)
+        return
+
+
+PART_GUESS = "부분품 추정 · 확인 필요"
+
+
+def _part_guess_note(row: HistoryRow, history: list[HistoryRow]) -> None:
+    """같은 B/L에 같은 모델의 금액 있는 행이 있는데 이 행만 금액 0이면 비고에 '부분품 추정 · 확인 필요'(12/11 LSY B안).
+    이름·flag는 바꾸지 않고 ⚠️ 없이 비고 한 줄만(무상 부품인지 교체용 본품인지 서류로 알 수 없음)."""
+    note = row.cells.setdefault(C_NOTE, Field())
+    lines = [ln for ln in str(note.ai_value or "").splitlines() if ln.strip()]
+    lines = [ln for ln in lines if not ln.startswith(PART_GUESS)]
+    price = row.val(C_PRICE)
+    guess = (
+        not (row.is_part and row.part_lines)
+        and bool(row.model)
+        and isinstance(price, int | float)
+        and price == 0
+        and any(
+            h.row_id != row.row_id
+            and h.model.strip().upper() == row.model.strip().upper()
+            and h.text(C_BL) == row.text(C_BL)
+            and isinstance(h.val(C_PRICE), int | float)
+            and h.val(C_PRICE) > 0
+            for h in history
+        )
+    )
+    if guess:
+        lines.append(f"{PART_GUESS}: 같은 B/L·같은 모델 중 이 줄만 금액 0")
+    note.ai_value = "\n".join(lines) or None
 
 
 def _names(
@@ -2013,6 +2096,9 @@ def judge_row_detail(row: HistoryRow, ctx: JudgeContext) -> tuple[HistoryRow, di
     product = product_for(row, ctx) if use_product else None
 
     _names(row, past, from_main, product, ctx.item_codes.get(re.sub(r"\s", "", row.model or "")))
+    _en_from_same_ko(row, ctx.history)
+    _part_guess_note(row, ctx.history)
+    _mark_part_names(row)
 
     order = list(ctx.rule("material_source_order", []) or []) or None  # type: ignore[call-overload]
     m = resolve_material(
