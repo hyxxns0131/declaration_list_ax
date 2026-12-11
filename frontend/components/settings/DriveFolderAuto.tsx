@@ -1,9 +1,13 @@
 "use client";
-// 규칙 설정 › 접수: 드라이브 접수 폴더 자동 표시(12/02). 화주를 고르면 자기 가명 폴더(A사 → A기업)를 서버가 찾아 연결하고
+// 규칙 설정 › 접수: 드라이브 접수 폴더 자동 표시(12/02). 화주를 고르면 화주 폴더(화면에서 등록한 화주는 입력한 화주명, 12/11 —
+// A사·B사는 예전처럼 A사 → A기업)를 서버가 찾아 연결하고
 // 안의 항목을 '접수 건'·'제품 자료'로 나눠 펼치고 접는 목록으로 보여 준다(결과물은 제외, 처리완료는 접수 건에 표시 12/09). 폴더 고르기·연결 버튼은 없다. 폴더·파일 ID는 오지 않고, 이름은 서버가 화주명을 가린 값.
 // 화주명 목록이 없으면 실명을 가릴 수 없어 서버가 이름을 null로 보낸다(종류만). 담당: JUJ
 // 목록 캐시(12/09): 화주마다 처음 한 번만 드라이브에서 조회하고(driveFolderCache), 다시 열면 기억한 목록을 바로 보인다.
 // [다시 불러오기]만 새로 조회해 성공하면 교체한다. 갱신 중·실패에도 기억한 목록은 그대로 둔다.
+// 12/11: 다른 화주에 연결된 폴더는 연결하지 않고(taken), 자료가 든 폴더는 [이 폴더 연결]로 확인받은 뒤에만 연결한다.
+// 12/11: 신규 화주 드라이브 준비(화주명 폴더 + 기본 폴더 4개)는 등록 때 서버가 한 번 한다. 목록을 열 때는 만들지 않고,
+// 준비 전·실패면 '화주 등록 완료 / 드라이브 준비 실패'와 [드라이브 폴더 준비]·[다시 시도](없는 것만 이어서)를 보인다.
 import { useEffect, useRef, useState } from "react";
 
 import { peek, refresh, UPDATED, type DriveFolderEntry } from "@/components/settings/driveFolderCache";
@@ -11,7 +15,13 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { colors, font, radius, space } from "@/components/ui/tokens";
 import { ApiError } from "@/lib/api/client";
-import { prepareBaseFolders, type BaseFolders, type DriveItem } from "@/lib/api/settings";
+import {
+  confirmDriveFolder,
+  prepareBaseFolders,
+  type BaseFolders,
+  type DriveItem,
+  type DriveSetupResult,
+} from "@/lib/api/settings";
 import { SETTINGS } from "@/lib/text/settings";
 
 const D = SETTINGS.drive;
@@ -25,10 +35,14 @@ export function DriveFolderAuto({ shipperId }: { shipperId: string }) {
   const [loadError, setLoadError] = useState<string | null>(null); // 보일 목록이 없을 때의 조회 오류
   const [refreshError, setRefreshError] = useState<string | null>(null); // 기억한 목록은 있는데 새로 조회가 실패
   const seq = useRef(0); // 요청 차례: 화주를 바꾸거나 다시 부른 뒤 늦게 온 응답은 버린다
-  // 기본 폴더 다시 준비(12/09): 버튼 결과. 성공하면 목록을 다시 불러 새 폴더가 보이게 한다
-  const [baseRetry, setBaseRetry] = useState<{ shipperId: string; result: BaseFolders | null; busy: boolean } | null>(
-    null,
-  );
+  // 드라이브 준비 [다시 시도](12/11): 버튼 결과. 끝나면 목록을 다시 불러 연결·새 폴더가 보이게 한다
+  const [baseRetry, setBaseRetry] = useState<{
+    shipperId: string;
+    result: DriveSetupResult | null;
+    busy: boolean;
+  } | null>(null);
+  // [이 폴더 연결](12/11): 진행 중인 화주 id와 실패 문구(다른 화주로 바꾸면 보이지 않음)
+  const [confirming, setConfirming] = useState<{ shipperId: string; busy: boolean; error: string | null } | null>(null);
 
   const fetchNow = (keepShown: boolean) => {
     const my = ++seq.current;
@@ -92,22 +106,52 @@ export function DriveFolderAuto({ shipperId }: { shipperId: string }) {
 
   const line = { fontSize: font.sm, color: colors.muted, marginTop: space.xs } as const;
 
+  const mineConfirm = confirming && confirming.shipperId === shipperId ? confirming : null;
+  const confirmFolder = () => {
+    const token = data?.status === "confirm_needed" ? data.confirm_token : undefined;
+    if (!token) return;
+    const sid = shipperId;
+    setConfirming({ shipperId: sid, busy: true, error: null });
+    confirmDriveFolder(sid, token)
+      .then(() => {
+        setConfirming(null);
+        if (sid === shipperId) fetchNow(false); // 연결된 목록·폴더 열기 주소를 새로 받아 기억한다
+      })
+      .catch((e: unknown) => {
+        setConfirming({ shipperId: sid, busy: false, error: D.errors[codeOf(e)] ?? D.errorDefault });
+      });
+  };
+
   const mineRetry = baseRetry && baseRetry.shipperId === shipperId ? baseRetry : null;
-  const base: BaseFolders | null =
-    data?.status === "connected" ? (mineRetry?.result ?? data.base_folders ?? null) : null;
+  const base: BaseFolders | null = data?.status === "connected" ? (data.base_folders ?? null) : null;
+  const setup = data?.setup ?? null;
+  // 준비 안내: 준비 대상(화면에서 등록한 신규 화주)이고, 폴더가 없거나 연결됐는데 기본 폴더가 준비되지 않았을 때.
+  // 확인 필요·여러 개·다른 화주 연결은 위 안내대로 사람이 정리한 뒤 [다시 불러오기]/[이 폴더 연결]로 푼다
+  const needSetup =
+    !!setup?.can_prepare &&
+    (data?.status === "not_found" || (data?.status === "connected" && base?.state !== "ready"));
+  const lastTry = mineRetry?.result ?? null;
+  const failReason =
+    lastTry?.state === "failed" ? lastTry.reason : setup?.state === "failed" ? setup.reason : null;
   const retryBase = () => {
     const sid = shipperId;
     setBaseRetry({ shipperId: sid, result: mineRetry?.result ?? null, busy: true });
     prepareBaseFolders(sid)
       .then((result) => {
         setBaseRetry({ shipperId: sid, result, busy: false });
-        if (result.state === "ready" && sid === shipperId) fetchNow(true);
+        // 준비됨이든 사람 확인이 필요한 상태든 목록을 새로 받아 지금 상태(연결·안내)를 보인다. 실패면 기억한 목록 유지
+        if (result.state !== "failed" && sid === shipperId) fetchNow(false);
       })
       .catch((e: unknown) => {
-        const reason = codeOf(e) === "network" ? "network" : codeOf(e) || "unknown";
-        setBaseRetry({ shipperId: sid, result: { state: "failed", created: [], reason }, busy: false });
+        const reason = codeOf(e) || "unknown";
+        setBaseRetry({
+          shipperId: sid,
+          result: { state: "failed", reason, label: "", folder_created: false, created: [] },
+          busy: false,
+        });
       });
   };
+  const done = lastTry?.state === "ready" ? lastTry : null;
 
   return (
     <div>
@@ -154,15 +198,25 @@ export function DriveFolderAuto({ shipperId }: { shipperId: string }) {
       )}
       {base?.state === "ready" && (
         <div role="status" data-testid="base-folders" style={line}>
-          {D.baseReady(base.created)}
+          {done?.folder_created && `${D.setupFolderCreated(done.label)} `}
+          {D.baseReady(done?.created ?? base.created)}
         </div>
       )}
-      {base?.state === "failed" && (
-        <div role="alert" data-testid="base-folders" style={{ ...line, color: colors.mismatch }}>
-          {D.baseFailed(D.baseReasons[base.reason] ?? (base.reason === "network" ? D.errors.network : D.baseReasonDefault))}
-          {D.basePartial(base.created)}{" "}
+      {needSetup && (
+        <div
+          role={failReason ? "alert" : "status"}
+          data-testid="drive-setup"
+          style={{ ...line, color: failReason ? colors.mismatch : colors.text }}
+        >
+          <div>
+            {failReason
+              ? D.setupFailed(D.baseReasons[failReason] ?? D.baseReasonDefault)
+              : D.setupPending(data?.label ?? "")}
+            {lastTry && D.basePartial(lastTry.created)}
+          </div>
+          {failReason && <div style={{ color: colors.muted }}>{D.setupContinue}</div>}
           <Button small onClick={retryBase} disabled={!!mineRetry?.busy || busy !== "idle"}>
-            {mineRetry?.busy ? D.baseRetrying : D.baseRetry}
+            {mineRetry?.busy ? D.setupBusy : failReason ? D.setupRetry : D.setupButton}
           </Button>
         </div>
       )}
@@ -187,7 +241,7 @@ export function DriveFolderAuto({ shipperId }: { shipperId: string }) {
           {loadError} {D.retryHint}
         </div>
       )}
-      {data?.status === "not_found" && (
+      {data?.status === "not_found" && !needSetup && (
         <div role="alert" style={line}>
           {D.notFound(data.label)}
         </div>
@@ -195,6 +249,22 @@ export function DriveFolderAuto({ shipperId }: { shipperId: string }) {
       {data?.status === "ambiguous" && (
         <div role="alert" style={line}>
           {D.ambiguous(data.label)}
+        </div>
+      )}
+      {data?.status === "taken" && (
+        <div role="alert" style={line}>
+          {D.taken(data.label)}
+        </div>
+      )}
+      {data?.status === "confirm_needed" && (
+        <div role="alert" data-testid="drive-folder-confirm" style={{ ...line, color: colors.text }}>
+          <div>{D.confirmNeeded(data.label)}</div>
+          {data.reregistered && <div style={{ color: colors.needCheck }}>{D.confirmReregistered}</div>}
+          <div style={{ color: colors.muted }}>{D.confirmNoInherit}</div>
+          <Button small onClick={confirmFolder} disabled={!!mineConfirm?.busy || busy !== "idle" || !data.confirm_token}>
+            {mineConfirm?.busy ? D.confirming : D.confirmButton}
+          </Button>
+          {mineConfirm?.error && <div style={{ color: colors.mismatch }}>{mineConfirm.error}</div>}
         </div>
       )}
 

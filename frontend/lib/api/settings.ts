@@ -70,8 +70,11 @@ export interface NewShipperCheck {
 }
 
 /** 신규 화주 등록: 통관고유부호 + 화주명만 보낸다(12/08). 내부 id·가명은 서버가 만든다(응답 settings.shipper_id). */
+/** 등록 응답: 화주 설정 + 이어서 한 드라이브 준비 결과(12/11). 드라이브가 실패해도 등록은 성공이다 */
+export type CreatedShipper = ShipperDetail & { drive_setup?: DriveSetupResult | null };
+
 export const createShipper = (customsCode: string, shipperName: string) =>
-  api<ShipperDetail>("/settings/shippers", {
+  api<CreatedShipper>("/settings/shippers", {
     method: "POST",
     body: JSON.stringify({ customs_code: customsCode, shipper_name: shipperName }),
   });
@@ -99,8 +102,14 @@ export interface DriveItem {
 }
 
 export interface DriveFolderAuto {
-  status: "connected" | "not_found" | "ambiguous";
+  /** taken: 맞는 폴더가 다른 화주에 연결됨 · confirm_needed: 자료가 든 폴더라 사용 여부 확인 필요(12/11) */
+  status: "connected" | "not_found" | "ambiguous" | "taken" | "confirm_needed";
+  /** 화주명 기준 폴더 이름(화면에서 등록한 화주는 입력한 화주명, A사·B사는 예전 이름) */
   label: string;
+  /** confirm_needed일 때만: [이 폴더 연결]에 그대로 돌려줄 확인 토큰(폴더 ID 아님) */
+  confirm_token?: string;
+  /** confirm_needed일 때만: 같은 화주명으로 등록했다 삭제한 화주가 있음(안내 문구용) */
+  reregistered?: boolean;
   /** 접수 건: 선적 건 폴더·서류(화주 폴더 바로 아래의 그 밖 항목과 하위). 처리완료 폴더와 하위는 done=true로 끝에 */
   items: DriveItem[];
   /** 제품 자료: '현품사진 및 한글표시 사항' 폴더와 하위(12/08). 접수 건과 겹치지 않는다 */
@@ -111,6 +120,29 @@ export interface DriveFolderAuto {
   names_hidden: boolean;
   /** 신규 화주 기본 폴더 준비(12/09). 예전 응답에는 없을 수 있다 */
   base_folders?: BaseFolders;
+  /** 신규 화주 드라이브 준비 기록(12/11). null = 준비 대상 아님(A사·B사 등). 예전 응답에는 없을 수 있다 */
+  setup?: DriveSetup | null;
+}
+
+/** 저장된 드라이브 준비 기록(드라이브를 다시 부르지 않은 값). state=null: 아직 준비한 적 없음 */
+export interface DriveSetup {
+  state: "ready" | "failed" | null;
+  /** 실패 이유 코드 또는 사람 확인이 필요한 상태(not_found·ambiguous·taken·confirm_needed) */
+  reason: string;
+  at: string | null;
+  can_prepare: boolean;
+}
+
+/** 드라이브 준비(등록 직후·[다시 시도]) 결과. 폴더 ID는 오지 않는다 */
+export interface DriveSetupResult {
+  state: "ready" | "failed" | "not_applicable" | "not_found" | "ambiguous" | "taken" | "confirm_needed";
+  reason: string;
+  /** 화주 폴더 이름(입력한 화주명) */
+  label: string;
+  /** 이번에 화주 폴더를 새로 만들었는지 */
+  folder_created: boolean;
+  /** 이번에 만든 기본 폴더 이름 */
+  created: string[];
 }
 
 /** 신규 화주 기본 폴더(현품사진 및 한글표시 사항·결과물·처리완료) 준비 결과. ready는 세 폴더를 다시 읽어 확인했을 때만.
@@ -134,6 +166,8 @@ export interface FolderSearchCheck {
     | "busy"
     | "shipper_folder_missing"
     | "shipper_folder_ambiguous"
+    | "shipper_folder_taken"
+    | "shipper_folder_unconfirmed"
     | "docs_folder_missing"
     | "no_sample_folder"
     | "search_folder_differs"
@@ -171,10 +205,17 @@ export interface DriveFolderOpenUrl {
 export const getDriveFolderOpenUrl = (id: string) =>
   api<DriveFolderOpenUrl>(`/settings/shippers/${encodeURIComponent(id)}/drive-folder/open-url`);
 
-/** 기본 폴더 다시 준비(자동 준비 실패 뒤 버튼). 없는 폴더만 만든다 */
+/** 드라이브 준비 [다시 시도](12/11): 등록 때와 같은 준비. 화주명 폴더·기본 폴더 4개 중 없는 것만 만든다(중복 없음) */
 export const prepareBaseFolders = (id: string) =>
-  api<BaseFolders>(`/settings/shippers/${encodeURIComponent(id)}/drive-folder/base-folders`, {
+  api<DriveSetupResult>(`/settings/shippers/${encodeURIComponent(id)}/drive-folder/base-folders`, {
     method: "POST",
+  });
+
+/** [이 폴더 연결](12/11): 자료가 든 화주 폴더를 확인하고 연결. 확인한 뒤 폴더가 바뀌었으면 409 confirm_changed */
+export const confirmDriveFolder = (id: string, token: string) =>
+  api<DriveFolderAuto>(`/settings/shippers/${encodeURIComponent(id)}/drive-folder/confirm`, {
+    method: "POST",
+    body: JSON.stringify({ token }),
   });
 
 export const getDriveFolder = (id: string) =>
@@ -354,7 +395,13 @@ export interface ReferenceItem {
   send: boolean;
   sha256?: string; // JSON이 아닌 파일: 내용 확인(inspectReferenceUpload) 결과 키 — 선적서류 종류·B/L 판별(12/10)
   bl?: string; // 선적서류 B/L 담당자 지정(내용 근거와 다르면 서버가 받지 않음)
+  place?: ReferencePlace; // 배치 위치 직접 지정(이 파일만). 빈 값 = 자동 분류(12/11)
+  place_force?: boolean; // 원본 내용과 다른 지정을 담당자가 재확인함
+  other_ok?: boolean; // 다른 화주에 등록된 실적번호를 담당자가 확인함(개발·프로토타입 모드에서만 경고로, 12/11)
 }
+
+/** 배치 위치: product 현품사진 및 한글표시 사항 · shipping 선적서류 · "" 자동 */
+export type ReferencePlace = "" | "product" | "shipping";
 
 /** 파일·작업 상태: planned 배치 예정, need_check 담당자 확인 필요, saved 새로 업로드, already 이미 배치됨, failed 실패, skipped 미처리 */
 export type ReferenceFileStatus = "planned" | "need_check" | "saved" | "already" | "failed" | "skipped";
@@ -378,14 +425,26 @@ export interface ReferenceFileView {
   status: ReferenceFileStatus;
   reason: string;
   targets: ReferenceTarget[];
-  group?: "shipping" | "reference"; // 선적서류(화주 폴더 / 선적서류 / B/L) · 참고자료(모델·실적 기준)
+  group?: "shipping" | "reference" | "unknown"; // unknown = 배치 위치 확인 필요(12/11) · 선적서류(화주 폴더 / 선적서류 / B/L) · 참고자료(모델·실적 기준)
   bl?: string;
   bl_options?: string[]; // B/L 후보(여러 개라 보류일 때 고르기)
   folder?: string; // [폴더 선택] B/L 폴더 묶음(고른 폴더 경로). 빈 값 = 낱개 파일
   bl_folder?: string; // 실제 B/L 폴더 경로(화주 폴더부터)
   bl_folder_new?: boolean;
   place_note?: string; // 기존 폴더 재사용 근거
+  placement?: "product" | "shipping" | "unknown"; // 최종 배치 위치(12/11)
+  placed_by?: "auto" | "manual"; // 자동 분류 / 담당자 직접 지정
+  place_why?: string; // 배치 위치 근거 한 줄
+  conflict?: boolean; // 직접 지정이 원본 내용과 다름 → 재확인 필요
+  bundle_key?: string; // 보류 묶음 키(위치:폴더)
+  other_owner?: boolean; // 실적번호가 다른 화주에 등록됨
+  owner_confirmable?: boolean; // 개발·프로토타입 모드: '확인함'으로 경고만 남기고 저장 가능
+  owner_warned?: boolean; // 확인함 → 경고만 남김
+  copy_state?: "planned" | "already" | "conflict" | "bad_name"; // 단순 사본: 새로 올림·같은 내용 있음·같은 이름 다른 내용·이름 문제(12/11)
 }
+
+/** 단순 사본 저장 목적지(12/11 HS): 고른 파일·폴더 전체를 이 기본 폴더 아래에 그대로 복사 */
+export type ReferenceDest = "product" | "shipping";
 
 export interface ReferencePlan {
   basis: string;
@@ -401,6 +460,9 @@ export interface ReferencePlan {
   failed?: number;
   skipped?: number;
   files_by_status?: Partial<Record<ReferenceFileStatus, number>>;
+  dest?: ReferenceDest; // 단순 사본: 고른 목적지
+  dest_path?: string; // 단순 사본: 목적지 전체 경로(화주 폴더 / 기본 폴더)
+  conflicts?: number; // 단순 사본: 같은 이름·다른 내용이라 두지 않은 파일 수
 }
 
 /** 사본 저장 진행 상태(서버가 실제로 처리한 작업 수). 시작 전이면 total 0 */
@@ -430,15 +492,27 @@ export function inspectReferenceUpload(id: string, files: File[], names: string[
 export const classifyReferenceUpload = (id: string, items: ReferenceItem[]) =>
   api<ReferencePlan>(`${referenceUploadPath(id)}/classify`, { method: "POST", body: JSON.stringify({ items }) });
 
-export const previewReferenceUpload = (id: string, items: ReferenceItem[]) =>
-  api<ReferencePlan>(`${referenceUploadPath(id)}/preview`, { method: "POST", body: JSON.stringify({ items }) });
+/** dest가 있으면 그 목적지에 전체 단순 사본(자동 분류 없음, 12/11 HS) */
+export const previewReferenceUpload = (id: string, items: ReferenceItem[], dest?: ReferenceDest) =>
+  api<ReferencePlan>(`${referenceUploadPath(id)}/preview`, {
+    method: "POST",
+    body: JSON.stringify(dest ? { items, dest } : { items }),
+  });
 
 export const getReferenceUploadProgress = (id: string, key: string) =>
   api<ReferenceProgress>(`${referenceUploadPath(id)}/progress?key=${encodeURIComponent(key)}`);
 
 /** 고른 목록 전체(items)와 보낼 파일(send)만 올린다. 보낸 JSON은 서버가 받은 내용으로 다시 분류한다 */
-export function saveReferenceUpload(id: string, items: ReferenceItem[], files: File[], names: string[], key: string) {
+export function saveReferenceUpload(
+  id: string,
+  items: ReferenceItem[],
+  files: File[],
+  names: string[],
+  key: string,
+  dest?: ReferenceDest,
+) {
   const body = new FormData();
+  if (dest) body.set("dest", dest);
   for (const file of files) body.append("files", file);
   body.set("names", JSON.stringify(names));
   body.set("key", key);

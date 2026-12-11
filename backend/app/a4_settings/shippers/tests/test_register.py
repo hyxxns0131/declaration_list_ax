@@ -222,7 +222,8 @@ def test_deleted_code_reregisters_as_new_shipper(env):
     assert work_db_more.list_records(new) == []
     assert work_db.list_rows(new) == []
     assert drive_service.folder_id_for(new, env) is None
-    assert drive_service.folder_labels(new, env)[0] == "D사"  # 예전 폴더(C사)를 찾지 않음
+    # 12/11: 폴더는 입력한 화주명(C)으로 찾지만 연결은 저장돼 있지 않다(자료가 든 폴더면 확인 뒤에만 연결)
+    assert drive_service.folder_labels(new, env) == ["C"]
     # 버전 기록은 가명 기준: 새 화주는 D사, 삭제된 화주 기록(C사)과 섞이지 않음
     assert reg[new]["alias"] == "D" and reg[old]["alias"] == "C"
 

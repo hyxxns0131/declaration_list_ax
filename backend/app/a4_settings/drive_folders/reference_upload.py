@@ -15,7 +15,9 @@
 - 담당자 지정(파일별·여러 파일 한꺼번에)은 JSON 내용과 다르면 받지 않는다(원본과 다른 자리에 두지 않음).
 - 시험성적서 하나가 여러 모델이면 모델마다 정밀실적 폴더에 사본(실제 A사 구조: 같은 실적 폴더가 여러 모델 폴더에 있음,
   12/10 읽기만 확인 — 실적 5개 모두 2~12개 모델 폴더). 파일 수와 배치 작업 수를 따로 센다.
-- 다른 화주에만 등록된 실적번호는 확인 필요(화주 섞임 방지).
+- 다른 화주에만 등록된 실적번호는 확인 필요(화주 섞임 방지). 개발·프로토타입 모드(APP_ENV가 rules/customs_code.json dev_envs)에서만
+  담당자가 배치 위치·모델·실적번호를 확인(other_ok)하면 경고로 두고 지금 화주 폴더에 사본만 저장한다(12/11). 실적의 화주 소속·DB·확정값은
+  바꾸거나 승계하지 않는다. 운영 모드는 그대로 막는다. 분류·미리보기·저장 모두 classify() 한 곳(_owner_check)에서 정한다.
 Drive 통신 오류면 거기서 멈추고 남은 작업은 미처리. 진행 상태는 progress()(실제 처리한 작업 수만).
 
 선적서류 함께 올리기(12/10 HS): JSON이 아닌 파일은 먼저 내용으로 선적서류인지 본다(shipping_upload — 파일 이름만으로 정하지 않음).
@@ -25,6 +27,17 @@ Drive 통신 오류면 거기서 멈추고 남은 작업은 미처리. 진행 �
 B/L 폴더 묶음 단위로 B/L을 정하고(묶음 안 서류 내용·등록 정보), 묶음 안 모든 파일·하위 폴더를 그 구조 그대로 둔다(묶음 안 JSON·사진도
 참고자료로 나누지 않음). 확정하지 못하면 그 묶음만 확인 필요. 같은 B/L 폴더는 선적서류 안·예전 자리(화주 폴더 바로 아래)에서
 찾아 재사용하고, 후보가 여럿이면 고르지 않는다. 처리완료로 옮기는 것은 a1_history/archive(완료 조건) 그대로.
+
+배치 위치 판단(12/11 보완): [폴더 선택]으로 고른 파일도 무조건 선적서류로 보지 않고 파일마다 근거로 나눈다.
+- 강한 근거(내용): 수입신고서·시험성적서 JSON 내용(kind·samples, receipt_no 칸)이나 PDF·엑셀 제목(수입신고서·시험성적서)
+  → '현품사진 및 한글표시 사항', CI·PL·B/L·C/O·입고리스트 제목 → '선적서류'.
+- 약한 근거(강한 근거가 없는 파일만): 폴더·파일 이름의 아는 모델명(등록 정보·같이 고른 JSON), 내용에 적힌 아는 모델 코드,
+  같은 폴더(가장 가까운 상위 폴더)의 강한 근거 종류. 파일 이름·확장자·JSON이라는 이유만으로 정하지 않는다.
+- 근거가 없거나 양쪽 근거가 섞이면 그 파일만 '확인 필요'(나머지는 계속). 현품사진 쪽 파일은 모델(또는 실적) 폴더 기준으로
+  내부 폴더 구조를 그대로 둔다(예: 모델 폴더 / 정밀 실적 … / 시험성적서.json). 정밀실적 폴더 이름의 번호·날짜가 원본과 다르면 확인 필요.
+- 담당자 '배치 위치 직접 지정'(item.place = product | shipping, 파일·묶음마다): 강한 근거와 반대면 이유를 보이고
+  재확인(place_force)해야 받는다. 지정해도 필수 정보(모델·실적번호 / B/L), 다른 화주 실적·B/L, 같은 이름 충돌 검사는 그대로.
+- 저장 자리는 연결된 화주 폴더 아래 '현품사진 및 한글표시 사항' 또는 '선적서류'뿐이다(결과물·처리완료에는 새로 두지 않음).
 """
 
 import hashlib
@@ -348,6 +361,14 @@ class _File:
     bl_folder: str = ""  # 미리보기: 실제 B/L 폴더 경로(화주 폴더부터)
     bl_folder_new: bool = False
     place_note: str = ""
+    placement: str = ""  # product | shipping | unknown (12/11)
+    placed_by: str = "auto"  # auto | manual
+    place_why: str = ""  # 배치 위치 근거 한 줄
+    conflict: bool = False  # 직접 지정이 원본 내용과 반대 → 재확인 필요
+    bundle_key: str = ""  # 화면 [지정] 묶음 단위(같은 묶음끼리만 같이 지정)
+    other_owner: bool = False  # 다른 화주에만 등록된 실적번호(12/11, _owner_check)
+    owner_warned: bool = False  # 개발·프로토타입 모드에서 담당자 확인으로 경고만 남김
+    owner_confirmable: bool = False  # 프로토타입 모드: 담당자 확인으로 풀 수 있음
 
 
 def _base(name: str) -> str:
@@ -372,47 +393,543 @@ def _bl_registry(shipper_id: str) -> shipping.BlRegistry:
     return shipping.bl_registry(shipper_id)
 
 
+PRODUCT, SHIP, UNKNOWN = "product", "shipping", "unknown"
+PLACE_LABEL = {PRODUCT: MODEL_DOCS_DIR, SHIP: shipping.SHIP_DIR}
+_PRODUCT_CONTENT = {"IMPORT_DECL": DECL, "TEST_REPORT": REPORT}
+_NO_INSP = {
+    "sha256": "",
+    "content": [],
+    "bl_no": "",
+    "invoice_no": "",
+    "ocr": False,
+    "read_failed": False,
+    "_text": "",
+    "_nums": {"bl": [], "invoice": [], "other": [], "models": []},
+}
+
+
+@dataclass
+class _Role:
+    """파일 1개의 배치 위치 판단: role(product|shipping|unknown), 근거, 확인 필요 이유, 직접 지정 여부, 내용과 반대인지."""
+
+    role: str
+    why: list[str] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+    manual: bool = False
+    conflict: bool = False
+    strong: str = ""  # 강한(내용) 근거 종류: product | shipping | ''
+
+
+def _squash_up(text: str) -> str:
+    return re.sub(r"[^A-Z0-9]", "", text.upper())
+
+
+def _strong(item: dict, s: tuple, p: dict | None) -> tuple[str, list[str]]:
+    """내용 근거만 → ('product'|'shipping'|'', 근거). 파일 이름·확장자만으로는 정하지 않는다."""
+    t, _problems, evidence, insp = s
+    base = _base(str(item["name"]))
+    prod: list[str] = []
+    if p and p["kind"]:
+        prod.append(f"JSON 내용이 {p['kind']}")
+    elif p and p["has_receipt"] and _kind_by_name(base):
+        prod.append(f"JSON에 실적번호 칸(receipt_no)이 있고 파일 이름이 {_kind_by_name(base)}")
+    kinds = {k for k, _ in (insp or {}).get("content", [])}
+    if kinds & set(_PRODUCT_CONTENT) and not kinds & set(shipping.SHIPPING):
+        prod.append(
+            "내용 제목이 "
+            + "·".join(_PRODUCT_CONTENT[k] for k in sorted(kinds & set(_PRODUCT_CONTENT)))
+        )
+    ship = t not in (None, "?") and bool(evidence)
+    if prod and not ship:
+        return PRODUCT, prod
+    if ship and not prod:
+        return SHIP, [f"내용이 {shipping.kind_label(t)}"]
+    return "", []
+
+
+def _known_models(items: list[dict], parsed: list[dict | None], reg: Registry) -> set[str]:
+    known = set(reg.model_records)
+    for item, p in zip(items, parsed, strict=True):
+        if p:
+            known.update(p["models"])
+        known.update(_models_of([m for m in (item.get("models") or []) if isinstance(m, str)]))
+    return {m for m in known if m}
+
+
+def _roles(
+    items: list[dict], ship: list[tuple], parsed: list[dict | None], reg: Registry
+) -> list[_Role]:
+    """파일마다 배치 위치(현품사진 및 한글표시 사항 / 선적서류 / 확인 필요)와 근거. 담당자 지정(place)도 여기서 받는다."""
+    known = _known_models(items, parsed, reg)
+    strong = [_strong(i, s, p) for i, s, p in zip(items, ship, parsed, strict=True)]
+    dirs = [str(i["name"]).split("/")[:-1] for i in items]
+    out: list[_Role] = []
+    for n, (item, s) in enumerate(zip(items, ship, strict=True)):
+        kind, why = strong[n]
+        if kind:
+            r = _Role(kind, why=why, strong=kind)
+        elif not dirs[
+            n
+        ]:  # 낱개 파일: 기존 규칙(내용으로 선적서류가 아니면 참고자료 분류에서 모델·실적 근거를 본다)
+            r = _Role(SHIP if s[0] is not None else PRODUCT)
+            if s[0] is not None and s[0] != "?":
+                r.why = ["파일 이름·B/L 표기로 선적서류로 봄(내용 확인 필요)"]
+        else:
+            r = _weak_role(n, items, ship, strong, dirs, known)
+        _apply_place(item, r)
+        out.append(r)
+    return out
+
+
+def _weak_role(
+    n: int,
+    items: list[dict],
+    ship: list[tuple],
+    strong: list[tuple[str, list[str]]],
+    dirs: list[list[str]],
+    known: set[str],
+) -> _Role:
+    """[폴더 선택] 파일 중 내용 근거가 없는 것: 이름의 아는 모델·내용의 모델 코드·같은 폴더의 강한 근거로 정한다."""
+    t, _problems, _evidence, insp = ship[n]
+    name = _base(str(items[n]["name"]))
+    prod: list[str] = []
+    shipv: list[str] = []
+    seg_models = [d.strip() for d in dirs[n] if d.strip().upper() in known]
+    if seg_models:
+        prod.append(f"폴더 이름이 아는 모델({seg_models[0]})")
+    name_models = _names_models(name.rpartition(".")[0] or name, known)
+    if name_models and not seg_models:
+        prod.append(f"파일 이름에 아는 모델({', '.join(name_models)})")
+    if t not in (None, "?"):
+        shipv.append(f"{shipping.kind_label(t)} 단서(파일 이름·B/L 표기, 내용 제목 없음)")
+    # 같은 폴더: 자기 폴더부터 위로, 강한 근거가 있는 가장 가까운 폴더의 종류
+    mixed = ""
+    for depth in range(len(dirs[n]), 0, -1):
+        prefix = dirs[n][:depth]
+        kinds = {
+            strong[k][0]
+            for k in range(len(items))
+            if k != n and strong[k][0] and dirs[k][:depth] == prefix
+        }
+        if kinds:
+            where = "/".join(prefix)
+            if kinds == {PRODUCT}:
+                prod.append(f"같은 폴더({where})에 수입신고서·시험성적서가 있음")
+            elif kinds == {SHIP}:
+                shipv.append(f"같은 폴더({where})에 선적서류가 있음")
+            else:
+                mixed = where
+            break
+    # 내용의 모델 코드는 선적서류(CI·B/L 품목 줄)에도 늘 적히므로, 선적서류 단서가 하나도 없을 때만 현품사진 근거로 쓴다
+    text = (insp or {}).get("_text") or ""
+    in_text = sorted(m for m in known if len(_squash_up(m)) >= 5 and _squash_up(m) in text)
+    if in_text and not shipv and not prod:
+        prod.append(f"내용에 아는 모델 코드({', '.join(in_text[:3])})")
+    if prod and not shipv:
+        return _Role(PRODUCT, why=prod)
+    if shipv and not prod:
+        return _Role(SHIP, why=shipv)
+    if t == "?":
+        return _Role(UNKNOWN, problems=["파일 내용을 확인하지 못함 - 폴더를 다시 고르세요"])
+    if mixed and not prod and not shipv:
+        return _Role(
+            UNKNOWN,
+            problems=[
+                f"배치 위치 근거가 섞임: 같은 폴더({mixed})에 현품사진 자료와 선적서류가 함께 있어 이 파일이 어느 쪽인지 모름"
+                " - [지정]에서 배치 위치를 고르세요"
+            ],
+        )
+    if prod and shipv:
+        return _Role(
+            UNKNOWN,
+            problems=[
+                "배치 위치 근거가 섞임: 현품사진("
+                + "; ".join(prod)
+                + "), 선적서류("
+                + "; ".join(shipv)
+                + ") - [지정]에서 배치 위치를 고르세요"
+            ],
+        )
+    return _Role(
+        UNKNOWN,
+        problems=[
+            "현품사진 자료인지 선적서류인지 근거가 없음(파일 이름·확장자만으로 정하지 않음) - [지정]에서 배치 위치를 고르세요"
+        ],
+    )
+
+
+def _apply_place(item: dict, r: _Role) -> None:
+    """담당자 '배치 위치 직접 지정'. 내용 근거와 반대면 재확인(place_force) 전에는 받지 않는다."""
+    place = str(item.get("place") or "")
+    if place not in (PRODUCT, SHIP):
+        return
+    if r.strong and r.strong != place:
+        if not item.get("place_force"):
+            r.role, r.manual, r.conflict = place, True, True
+            r.problems = [
+                f"직접 지정({PLACE_LABEL[place]})이 원본 내용과 다름: {'; '.join(r.why)}"
+                " - 내용을 확인한 뒤 '내용과 달라도 이 위치에 둠'을 체크하세요"
+            ]
+            return
+        r.why = [f"직접 지정(원본 내용은 다름: {'; '.join(r.why)} - 담당자 재확인)"]
+    else:
+        r.why = ["직접 지정"] + ([f"자동 판단: {'; '.join(r.why)}"] if r.why else [])
+    r.role, r.manual, r.problems = place, True, []
+
+
+def prototype_mode() -> bool:
+    """개발·프로토타입 모드인지: APP_ENV가 rules/customs_code.json의 dev_envs(신규 화주 등록 개발 모드와 같은 기준)."""
+    from app.a4_settings.shippers import identity
+    from app.a4_settings.shippers.service import code_config
+    from app.core.config import get_settings
+
+    try:
+        return identity.is_dev(get_settings().app_env, code_config())
+    except (OSError, ValueError):
+        return False  # 설정을 못 읽으면 운영처럼 막는다
+
+
+OWNER_WARN = "⚠ 경고: 다른 화주에 등록된 실적번호({rec}) - 개발·프로토타입 모드라 담당자 확인 후 지금 화주 폴더에 사본만 저장(실적 소속·등록 자료는 그대로)"
+
+
+def _owner_check(f: _File, item: dict, proto: bool) -> None:
+    """다른 화주에만 등록된 실적번호. 운영: 확인 필요(차단). 개발·프로토타입: 담당자 확인(other_ok) 전엔 확인 필요, 확인하면 경고만.
+    다른 검증(승인일·동명 충돌·권한·B/L)은 그대로 — 이 검사 하나만 경고로 바꾼다. 등록 자료는 읽기만 한다."""
+    if not f.other_owner:
+        return
+    if not proto:
+        f.problems.append(f"다른 화주에 등록된 실적번호({f.record}) - 화주를 확인하세요")
+    elif not item.get("other_ok"):
+        f.owner_confirmable = True
+        f.problems.append(
+            f"다른 화주에 등록된 실적번호({f.record}) - 개발·프로토타입 모드: 배치 위치·모델·실적번호를 확인한 뒤 "
+            "'확인함'을 체크하면 경고로 두고 지금 화주 폴더에 사본만 저장합니다"
+        )
+    else:
+        f.owner_warned = True
+        f.evidence.insert(0, OWNER_WARN.format(rec=f.record))
+
+
 def classify(
     basis: str | None,
     items: list[dict],
     reg: Registry,
     bl_reg: Callable[[], shipping.BlRegistry] | None = None,
 ) -> list[_File]:
-    """파일마다 모델·실적·승인일과 근거, 배치 폴더를 정한다(Drive 안 봄). items: {name, text?, models?, record?, send?, sha256?, bl?}
-    text = JSON 파일 내용(그 밖은 없음). models·record·bl = 담당자 지정(없으면 자동). 승인일은 원본에서만(지정 없음).
-    선적서류(내용 확인 결과 sha256로 판별)는 B/L 폴더로, 나머지는 참고자료 분류. bl_reg = 등록된 선적 건(필요할 때만 읽음)."""
+    """파일마다 배치 위치·모델·실적·승인일·B/L과 근거, 배치 폴더를 정한다(Drive 안 봄).
+    items: {name, text?, models?, record?, send?, sha256?, bl?, place?, place_force?}. text = JSON 파일 내용.
+    models·record·bl·place = 담당자 지정(없으면 자동). 승인일은 원본에서만(지정 없음). bl_reg = 등록된 선적 건(필요할 때만)."""
     ship = [_shipping_of(i) for i in items]
-    in_folder = ["/" in str(i["name"]) for i in items]
-    refs = [
-        (i, s) for i, s, f in zip(items, ship, in_folder, strict=True) if s[0] is None and not f
+    parsed = [
+        _read_json(i.get("text")) if _base(str(i["name"])).lower().endswith(".json") else None
+        for i in items
     ]
-    if refs and basis not in {"model", "record"}:
+    roles = _roles(items, ship, parsed, reg)
+    in_folder = ["/" in str(i["name"]) for i in items]
+    if any(r.role == PRODUCT for r in roles) and basis not in {"model", "record"}:
         raise AppError("basis_not_set", "자료 폴더 검색 기준을 먼저 저장하세요.", 409)
     cache: list[shipping.BlRegistry] = []
+    proto = prototype_mode()
 
     def reg_once() -> shipping.BlRegistry:
         if not cache:
             cache.append(bl_reg() if bl_reg else shipping.BlRegistry())
         return cache[0]
 
-    ref_files = iter(_classify_refs(basis, [i for i, _ in refs], reg) if refs else [])
-    loose = [
-        (i, s) for i, s, f in zip(items, ship, in_folder, strict=True) if s[0] is not None and not f
-    ]
-    folder_pairs = [(i, s) for i, s, f in zip(items, ship, in_folder, strict=True) if f]
+    def ship_tuple(n: int) -> tuple:
+        t, problems, evidence, insp = ship[n]
+        if roles[
+            n
+        ].manual:  # 직접 지정한 선적서류: 내용 확인 결과가 없어도(JSON 등) 같은 B/L 확인을 거친다
+            return t, problems, evidence, insp or dict(_NO_INSP)
+        return ship[n]
+
+    idx = range(len(items))
+    usable = [n for n in idx if not roles[n].conflict and roles[n].role != UNKNOWN]
+    loose_ref = [n for n in usable if roles[n].role == PRODUCT and not in_folder[n]]
+    folder_ref = [n for n in usable if roles[n].role == PRODUCT and in_folder[n]]
+    loose_ship = [n for n in usable if roles[n].role == SHIP and not in_folder[n]]
+    folder_ship = [n for n in usable if roles[n].role == SHIP and in_folder[n]]
+
+    files: dict[int, _File] = {}
+    for n, f in zip(
+        loose_ref,
+        _classify_refs(basis, [items[n] for n in loose_ref], reg) if loose_ref else [],
+        strict=True,
+    ):
+        files[n] = f
+    for n, f in zip(
+        folder_ref,
+        _classify_product_folder(
+            basis,
+            [items[n] for n in folder_ref],
+            [parsed[n] for n in folder_ref],
+            items,
+            parsed,
+            reg,
+        )
+        if folder_ref
+        else [],
+        strict=True,
+    ):
+        files[n] = f
     # 같이 고른 선적서류 전부(낱개 + 폴더 안)를 B/L 근거로 같이 본다(인보이스 번호·B/L 서류 이어 주기)
-    entries = _ship_entries(loose + [(i, s) for i, s in folder_pairs if s[0] not in (None, "?")])
+    pairs = [(items[n], ship_tuple(n)) for n in loose_ship] + [
+        (items[n], ship_tuple(n))
+        for n in folder_ship
+        if ship_tuple(n)[0] not in (None, "?") or roles[n].manual
+    ]
+    entries = _ship_entries(pairs)
     checkable = [e for e in entries if e["insp"] is not None and e["type"] != "?"]
     if checkable:
         shipping.resolve_bls(checkable, reg_once())
     by_name = {e["key"]: e for e in entries}
-    ship_files = iter(_classify_shipping([by_name[str(i["name"])] for i, _ in loose]))
-    folder_files = iter(_classify_folders(folder_pairs, by_name, reg_once) if folder_pairs else [])
-    out = [
-        next(folder_files) if f else next(ship_files) if s[0] is not None else next(ref_files)
-        for s, f in zip(ship, in_folder, strict=True)
-    ]
+    for n, f in zip(
+        loose_ship,
+        _classify_shipping([by_name[str(items[n]["name"])] for n in loose_ship]),
+        strict=True,
+    ):
+        files[n] = f
+    folder_pairs = [(items[n], ship_tuple(n)) for n in folder_ship]
+    for n, f in zip(
+        folder_ship,
+        _classify_folders(folder_pairs, by_name, reg_once) if folder_pairs else [],
+        strict=True,
+    ):
+        files[n] = f
+    for n in idx:
+        r = roles[n]
+        if n not in files:  # 확인 필요(근거 없음·섞임) 또는 직접 지정이 내용과 반대
+            key = str(items[n]["name"])
+            parent = key.rsplit("/", 1)[0] if "/" in key else ""
+            files[n] = _File(
+                key,
+                "배치 위치 확인 필요"
+                if r.role == UNKNOWN
+                else f"{PLACE_LABEL[r.role]}(직접 지정 재확인)",
+                problems=list(r.problems),
+                copy_name=_base(key),
+                group="unknown"
+                if r.role == UNKNOWN
+                else ("shipping" if r.role == SHIP else "reference"),
+                folder=parent,
+            )
+        f = files[n]
+        f.placement = r.role
+        f.placed_by = "manual" if r.manual else "auto"
+        f.conflict = r.conflict
+        f.place_why = "; ".join(r.why)
+        if r.role in PLACE_LABEL and r.why and not r.conflict:
+            f.evidence.insert(0, f"배치 위치 {PLACE_LABEL[r.role]}: {f.place_why}")
+        f.bundle_key = f"{f.group}:{f.folder}" if f.folder else ""
+        _owner_check(f, items[n], proto)
+    out = [files[n] for n in idx]
     _mark_collisions(out)
+    return out
+
+
+def _classify_product_folder(
+    basis: str,
+    items: list[dict],
+    parsed: list[dict | None],
+    all_items: list[dict],
+    all_parsed: list[dict | None],
+    reg: Registry,
+) -> list[_File]:
+    """[폴더 선택]으로 고른 현품사진 쪽 파일: 모델(실적) 폴더 기준 내부 구조 그대로 → 현품사진 및 한글표시 사항 / {모델|실적} / 하위 폴더 / 파일.
+    모델(실적) 폴더 = 경로 중 처음으로 아는 모델(실적번호 기준이면 12자리 실적번호) 이름인 폴더. 없으면 고른 폴더가 묶음이고
+    모델은 그 묶음 JSON 내용에서 하나일 때만. 근거가 다르거나 모자라면 그 파일만 확인 필요."""
+    known = _known_models(all_items, all_parsed, reg)
+    batch_accepted: dict[str, set[str]] = {}
+    for item, p in zip(all_items, all_parsed, strict=True):
+        if (
+            p
+            and p["accepted"]
+            and _REC_RE.fullmatch(p["record"])
+            and (p["kind"] or _kind_by_name(_base(str(item["name"])))) == DECL
+        ):
+            batch_accepted.setdefault(p["record"], set()).add(p["accepted"].isoformat())
+
+    def root_of(dirs: list[str]) -> int | None:
+        for k, seg in enumerate(dirs):
+            v = seg.strip()
+            if v.upper() in known or (basis == "record" and _REC_RE.fullmatch(v)):
+                return k
+        return None
+
+    rows = []
+    for item in items:
+        dirs = str(item["name"]).split("/")[:-1]
+        k = root_of(dirs)
+        bundle = "/".join(dirs[: k + 1]) if k is not None else dirs[0]
+        rows.append((dirs, k, bundle))
+    bundle_models: dict[str, set[str]] = {}
+    bundle_records: dict[str, set[str]] = {}
+    for (_dirs, _k, bundle), p in zip(rows, parsed, strict=True):
+        if p:
+            bundle_models.setdefault(bundle, set()).update(p["models"])
+            if _REC_RE.fullmatch(p["record"]):
+                bundle_records.setdefault(bundle, set()).add(p["record"])
+
+    out: list[_File] = []
+    for item, p, (dirs, k, bundle) in zip(items, parsed, rows, strict=True):
+        key = str(item["name"])
+        name = _base(key)
+        stem, _, ext = name.rpartition(".")
+        ext = ext.lower()
+        sub = tuple(dirs[k + 1 :] if k is not None else dirs[1:])
+        root_name = dirs[k].strip() if k is not None else ""
+        problems: list[str] = []
+        evidence: list[str] = []
+        kinds = {
+            t for t, _ in (shipping.cached(str(item.get("sha256") or "")) or {}).get("content", [])
+        }
+        if p:
+            kind = p["kind"] or _kind_by_name(name) or DECL
+        elif kinds & set(_PRODUCT_CONTENT):
+            kind = _PRODUCT_CONTENT[sorted(kinds & set(_PRODUCT_CONTENT))[0]]
+        elif ext in shipping.EXCEL_EXT:
+            kind = EXCEL
+        else:
+            kind = REF
+        is_json = ext == "json"
+        f = _File(key, kind, copy_name=name, folder=bundle, sub=sub)
+        if is_json and p is None:
+            problems.append("JSON 내용을 읽지 못함 - 파일을 확인하세요")
+        elif is_json and p and not p["has_receipt"]:
+            problems.append("지원하지 않는 JSON 형식: 실적번호 칸 receipt_no가 없음")
+        if not all(_segment(x) for x in (name, *sub)):
+            problems.append("파일·폴더 이름을 확인하세요")
+
+        # 모델: 담당자 지정 > JSON 내용 > 모델 폴더 이름 > 같은 묶음 JSON(하나일 때) > 파일 이름의 아는 모델
+        content_models = p["models"] if p else []
+        picked_models = _models_of([m for m in (item.get("models") or []) if isinstance(m, str)])
+        root_model = root_name.upper() if root_name and root_name.upper() in known else ""
+        if picked_models:
+            extra = [m for m in picked_models if content_models and m not in content_models]
+            if extra:
+                problems.append(
+                    f"지정한 모델 {', '.join(extra)}이(가) JSON 내용({', '.join(content_models)})에 없음"
+                )
+            else:
+                f.models, note = picked_models, "담당자 지정"
+                evidence.append(f"모델 {', '.join(f.models)}: {note}")
+        elif content_models:
+            f.models = content_models
+            evidence.append(f"모델 {', '.join(f.models)}: JSON 내용")
+            if root_model and root_model not in content_models:
+                problems.append(
+                    f"모델 근거가 서로 다름: {', '.join(content_models)}(JSON 내용), {root_model}(폴더 이름)"
+                )
+        elif root_model:
+            f.models = [root_model]
+            evidence.append(f"모델 {root_model}: 폴더 이름(아는 모델)")
+        elif len(bundle_models.get(bundle, set())) == 1:
+            f.models = sorted(bundle_models[bundle])
+            evidence.append(f"모델 {f.models[0]}: 같은 폴더의 JSON 내용")
+        else:
+            names = _names_models(stem or name, known)
+            if len(names) == 1:
+                f.models = names
+                evidence.append(f"모델 {names[0]}: 파일 이름(아는 모델)")
+            elif names:
+                problems.append(
+                    f"파일 이름에 모델이 여러 개({', '.join(names)}) - 모델을 지정하세요"
+                )
+
+        # 실적번호: 담당자 지정 > JSON 내용 · 정밀실적 폴더 이름 · 실적 폴더 이름(서로 같아야) > 묶음 JSON > 등록 정보
+        rec_folder = next((rf for rf in (record_folder(x) for x in sub) if rf), None)
+        sources: list[tuple[str, str]] = []
+        if p and _REC_RE.fullmatch(p["record"]):
+            sources.append((p["record"], "JSON 내용"))
+        elif p and p["record"]:
+            problems.append(f"JSON 실적번호가 12자리가 아님({p['record']})")
+        if rec_folder:
+            sources.append((rec_folder[0], "정밀실적 폴더 이름"))
+        if basis == "record" and k is not None and _REC_RE.fullmatch(root_name):
+            sources.append((root_name, "실적 폴더 이름"))
+        picked = str(item.get("record") or "").strip()
+        rec_note = ""
+        if picked:
+            content = [v for v, _ in sources]
+            if not _REC_RE.fullmatch(picked):
+                problems.append("지정한 실적번호가 12자리가 아님")
+            elif content and any(v != picked for v in content):
+                problems.append(
+                    f"지정한 실적번호가 원본({', '.join(sorted(set(content)))})과 다름 - 파일을 확인하세요"
+                )
+            else:
+                f.record, rec_note = picked, "담당자 지정"
+        else:
+            f.record, rec_note = _one(sources, "실적번호", problems)
+        if not f.record and not picked and basis == "record":
+            recs = bundle_records.get(bundle, set())
+            where = "같은 폴더의 JSON"
+            if not recs and len(f.models) == 1:
+                recs, where = reg.model_records.get(f.models[0], set()), "등록 정보(모델 → 실적)"
+            if len(recs) == 1:
+                f.record, rec_note = next(iter(recs)), where
+            elif len(recs) > 1:
+                problems.append(
+                    f"실적이 여러 개({', '.join(sorted(recs))}) - 실적번호를 지정하세요"
+                )
+        if f.record:
+            evidence.append(f"실적번호 {f.record}: {rec_note}")
+            f.other_owner = f.record in reg.other_records  # 막을지·경고할지는 _owner_check
+
+        # 승인일(시험성적서): 원본 approval_date · 정밀실적 폴더 날짜 · 같이 고른 수입신고서 · 등록된 실적 승인일 — 다르면 확인 필요
+        if kind == REPORT and f.record:
+            days: list[tuple[str, str]] = []
+            if p and p["approval"]:
+                days.append((p["approval"].isoformat(), "시험성적서 approval_date"))
+            if rec_folder and rec_folder[1]:
+                days.append((rec_folder[1], "정밀실적 폴더 날짜"))
+            days += [
+                (d, "같이 고른 수입신고서 accepted_date")
+                for d in sorted(batch_accepted.get(f.record, set()))
+            ]
+            if reg.record_dates.get(f.record):
+                days.append((reg.record_dates[f.record], "등록된 실적 승인일"))
+            if len({v for v, _ in days}) > 1:
+                problems.append(
+                    "승인일 확인 필요: 원본 날짜가 서로 다름("
+                    + ", ".join(f"{v} {w}" for v, w in days)
+                    + ")"
+                )
+            elif days:
+                f.approved = days[0][0]
+                evidence.append(f"승인일 {f.approved}: {' · '.join(w for _, w in days)}")
+        for m in f.models:
+            if not _segment(m):
+                problems.append(f"모델명에 폴더에 쓸 수 없는 글자가 있음({m})")
+
+        # 사본 이름: 원래 이름(구조 보존). 단 JSON 이름에 서류 종류가 없으면 자료 찾기(a3)가 찾도록 '{실적번호} {종류}.json'
+        if is_json and f.record and kind in (DECL, REPORT) and kind not in re.sub(r"\s", "", name):
+            f.copy_name = f"{f.record} {kind}.json"
+            evidence.append(f"사본 이름 {f.copy_name}: 자료 찾기가 서류 종류를 이름으로 찾음")
+        f.evidence = evidence
+        f.problems = problems
+        if problems:
+            out.append(f)
+            continue
+        if basis == "record":
+            if not f.record:
+                problems.append("소속을 알 수 없음(실적번호 근거 없음) - 실적번호를 지정하세요")
+            else:
+                f.targets = [(MODEL_DOCS_DIR, f.record, *sub)]
+        elif not f.models:
+            problems.append("소속을 알 수 없음(모델 근거 없음) - 모델을 지정하세요")
+        elif kind == REPORT and not rec_folder:
+            if not f.record:
+                problems.append("실적번호 확인 필요 - 지정하세요")
+            elif not f.approved:
+                problems.append("승인일 확인 필요: 원본에 날짜가 없음")
+            else:
+                folder = precise_dir(f.record, date.fromisoformat(f.approved))
+                f.targets = [(MODEL_DOCS_DIR, m, *sub, folder) for m in f.models]
+        else:
+            f.targets = [(MODEL_DOCS_DIR, m, *sub) for m in f.models]
+        out.append(f)
     return out
 
 
@@ -732,8 +1249,7 @@ def _classify_one(
             problems.append(
                 f"모델 {m}의 실적이 여러 개({', '.join(sorted(recs))}) - 실적번호를 지정하세요"
             )
-    if f.record and f.record in reg.other_records:
-        problems.append(f"다른 화주에 등록된 실적번호({f.record}) - 화주를 확인하세요")
+    f.other_owner = bool(f.record) and f.record in reg.other_records  # _owner_check
 
     # 승인일(모델번호 기준 시험성적서만 폴더 이름에 씀, 12/10 HS: 화면 입력칸 없음 — 원본에서만):
     # 시험성적서 JSON approval_date · 같이 고른 같은 실적 수입신고서 accepted_date · 등록된 실적 승인일.
@@ -827,6 +1343,14 @@ def _view(f: _File, paths: list[str], new: list[bool] | None = None) -> dict:
         "bl_folder": f.bl_folder,
         "bl_folder_new": f.bl_folder_new,
         "place_note": f.place_note,
+        "placement": f.placement,
+        "placed_by": f.placed_by,
+        "place_why": f.place_why,
+        "conflict": f.conflict,
+        "bundle_key": f.bundle_key,
+        "other_owner": f.other_owner,  # 다른 화주에 등록된 실적번호(12/11)
+        "owner_warned": f.owner_warned,  # 프로토타입 모드: 담당자 확인으로 경고만
+        "owner_confirmable": f.owner_confirmable,  # 화면에 '확인함' 체크를 보일지(프로토타입 모드·아직 확인 전)
         "targets": [
             {
                 "path": path,

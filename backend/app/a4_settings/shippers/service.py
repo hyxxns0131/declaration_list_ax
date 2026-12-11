@@ -48,6 +48,10 @@ DEFAULT_SHIPPERS = frozenset({"A", "B"})  # 기본 화주: 삭제 불가 (HS 요
 
 # 중복·삭제 사유 코드 (형식 사유는 identity.py)
 DUPLICATE = "duplicate"  # 지금 쓰는 화주(등록 중 포함)의 부호·화주명과 같음
+# 12/11: 이 PC에서 삭제했지만 팀 공유 화주 표(Supabase)에는 아직 살아 있는 화주의 부호. 공유 표 create_shipper가 같은 부호를
+# 그 화주로 돌려주므로(삭제는 공유 표에 반영되지 않음) 새로 등록할 수 없다. 근거: 받기(pull)가 등록부 상태를 공유 표 값
+# (active)으로 맞춰 둔 항목인데 이 PC 설정에는 삭제 표시가 있음. 공유 표에서 삭제되면 받기가 등록부를 deleted로 바꿔 풀린다.
+DELETED_SHARED = "deleted_shared"
 # 삭제된 화주의 부호는 막지 않는다(12/10): 새 id·새 내부 가명으로 따로 만들고, 삭제 전 설정·실적·확정값·
 # 드라이브 연결·버전 기록은 가져오거나 잇지 않는다(모두 id·가명 기준이라 새 화주와 섞이지 않음). 삭제된 쪽 기록은 그대로 둔다.
 
@@ -58,6 +62,7 @@ CODE_MESSAGES = {
     identity.PROD_TEST_BLOCKED: "운영 환경에서는 가상(TEST) 부호를 등록할 수 없습니다.",
     identity.PROD_NOT_READY: "실제 통관고유부호 형식이 확정되기 전이라 운영 환경에서는 등록할 수 없습니다.",
     DUPLICATE: "현재 사용 중인 화주의 통관고유부호입니다.",
+    DELETED_SHARED: "이 PC에서 삭제한 화주의 통관고유부호인데, 팀 공유 화주 목록에는 아직 남아 있어 새로 등록할 수 없습니다(공유 목록 삭제 반영 필요).",
 }
 # 화주명(2차 기업 미팅 12/08: '화주 별칭' → '화주명', 실제 화주명 허용). 응답·오류 문구에 입력값을 넣지 않는다.
 NAME_MESSAGES = {
@@ -461,6 +466,16 @@ def _taken(data: dict, cfg: dict, dev: bool, rules_dir: Path) -> tuple[set, set,
     return codes, aliases, names
 
 
+def _deleted_but_shared(data: dict) -> set[str]:
+    """이 PC에서 삭제 표시했지만 등록부 상태가 공유 표 기준 active인 화주의 부호(원문은 이 PC 등록부에만 있음)."""
+    gone = overrides.deleted_ids()
+    return {
+        str(e["customs_code"])
+        for sid, e in data["shippers"].items()
+        if e.get("status") == registry.ACTIVE and sid in gone and e.get("customs_code")
+    }
+
+
 def _judge(
     code: str, name: str, data: dict, cfg: dict, dev: bool, rules_dir: Path
 ) -> tuple[str | None, str | None]:
@@ -471,6 +486,8 @@ def _judge(
     codes, _aliases, names = _taken(data, cfg, dev, rules_dir)
     if code_reason is None and code in codes:
         code_reason = DUPLICATE
+    elif code_reason is None and code in _deleted_but_shared(data):
+        code_reason = DELETED_SHARED
     if name_reason is None and identity.name_key(name) in names:
         name_reason = DUPLICATE
     return code_reason, name_reason
@@ -510,8 +527,10 @@ def check_new_shipper(customs_code: str, shipper_name: str, rules_dir: Path = RU
 def _raise_reasons(cr: str | None, ar: str | None) -> None:
     if cr is None and ar is None:
         return
-    status = 409 if DUPLICATE in (cr, ar) else 400
     msgs = [m for m in (CODE_MESSAGES.get(cr or ""), NAME_MESSAGES.get(ar or "")) if m]
+    if cr == DELETED_SHARED:
+        raise AppError("deleted_not_synced", " ".join(msgs), 409)
+    status = 409 if DUPLICATE in (cr, ar) else 400
     raise AppError("exists" if status == 409 else "invalid_input", " ".join(msgs), status)
 
 
