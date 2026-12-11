@@ -1,10 +1,18 @@
 """기업 설정 '드라이브 접수 폴더': 화주를 고르면 자기 가명 폴더를 자동으로 찾아 연결하고 안의 항목을 보여 준다.
 담당: JUJ (A4-1, 팀 보안 기준·협의 11/30, 자동 표시 12/02). origin/JUJ(11d8037)의 연결 코드를 재사용.
 
-- 드라이브는 조회만 한다(core/storage/drive.list_children, GET). 폴더 생성·이동·삭제·다운로드는 하지 않는다.
-- 폴더 이름 검색(12/08): 내부 가명(별칭, 사용자가 입력한 화주명이 아님) 기준으로 'A사' → 없으면 'A기업' → 없으면 'A'
-  순서로 찾는다(B사·신규 화주 C사·D사도 같음). 접수 폴더(DRIVE_INBOX_FOLDER_ID) 바로 아래에서 이름이 정확히 같은
-  폴더가 하나면 연결, 앞 순위 이름이 여러 개면 ambiguous(임의로 고르지 않고 뒤 순위로 넘어가지 않음), 모두 없으면 not_found.
+- 드라이브는 조회만 한다(core/storage/drive.list_children, GET). 이동·삭제·다운로드는 하지 않는다.
+  예외(12/11 사용자 승인): 신규 화주 등록 때·[다시 시도] 때만 prepare_drive()가 쓰기용 연습 드라이브(접수 폴더 =
+  DRIVE_WRITE_FOLDER_ID)에 입력한 화주명 폴더와 기본 폴더 4개(선적서류·현품사진 및 한글표시 사항·결과물·처리완료) 중
+  없는 것만 만든다. 목록을 열 때([다시 불러오기] 포함)는 만들지 않는다.
+- 폴더 이름 검색(12/11 보완): 화면에서 등록한 화주는 '사용자가 입력한 화주명'(등록부 shipper_name, 예: 'C사') 하나로
+  찾는다. 내부 가명(K사 등)은 이름을 가리는 용도로만 남기고 드라이브 검색 기준으로 쓰지 않는다. 화주명이 없는 화주(기본
+  A사·B사, 예전 방식 화주)만 예전처럼 가명 기준 'A사' → 'A기업' → 'A' 순서(12/08)로 찾는다(기존 연결 유지).
+  이름 비교는 띄어쓰기·대소문자 무시. 접수 폴더(DRIVE_INBOX_FOLDER_ID) 바로 아래에서 맞는 폴더가 하나면 연결, 앞 순위
+  이름이 여러 개면 ambiguous(임의로 고르지 않고 뒤 순위로 넘어가지 않음), 모두 없으면 not_found.
+  다른 활성 화주에 이미 연결된 폴더는 후보에서 뺀다(중복 연결 없음). 그런 폴더만 있으면 taken.
+  새로 찾은 폴더에 자료가 이미 들어 있으면(삭제 후 재등록한 화주 등) 바로 연결하지 않고 confirm_needed로 확인을 받는다
+  ([이 폴더 연결] → 확인 토큰으로 같은 폴더일 때만 연결). 연결은 폴더 ID만 저장하며 과거 작업 DB 자료는 이어받지 않는다.
   이미 저장된 연결(12/09 보완): 같은 ID의 폴더가 지금 접수 폴더 아래에 허용된 이름(위 후보 중 하나)으로 있으면
   그대로 쓴다. 이름이 A기업 → A사처럼 허용된 이름으로 바뀌었으면 같은 ID를 유지하고 저장된 이름만 고친다.
   연결이 유효하면 A사 폴더가 새로 생겨도 옮겨 가지 않는다. 저장된 폴더가 목록에 없으면 그 폴더만 드라이브에 다시
@@ -31,7 +39,9 @@
   상위 공용 폴더(접수 폴더)는 열지 않는다. 업로드·폴더 만들기·옮기기는 하지 않는다(사용자가 열린 드라이브에서 직접).
 """
 
+import hashlib
 import json
+import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -46,6 +56,8 @@ from app.core import masking
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.storage import drive, google_auth
+
+log = logging.getLogger(__name__)
 
 # 드라이브 화주 폴더 이름 검색 순서(12/08): 별칭 + '사' → '기업'(팀 협의 11/30의 예전 기준) → 별칭만
 FOLDER_SUFFIXES = ("사", "기업", "")
@@ -66,6 +78,8 @@ EXCLUDED = "excluded"
 CONNECTED = "connected"
 NOT_FOUND = "not_found"
 AMBIGUOUS = "ambiguous"
+TAKEN = "taken"  # 12/11: 맞는 이름의 폴더가 다른 활성 화주에 이미 연결됨
+CONFIRM = "confirm_needed"  # 12/11: 새로 찾은 폴더에 자료가 있어 사용 여부를 확인받아야 함
 
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,20}$")  # shippers/service.py ID_RE와 같은 형식
 
@@ -103,15 +117,44 @@ def _alias_of(shipper_id: str, reg: dict, seed: dict) -> str | None:
     return None
 
 
+def _entered_name(shipper_id: str, reg: dict) -> str:
+    """화면에서 등록할 때 사용자가 입력한 화주명(등록부 shipper_name, DATA_DIR에만). 없으면 ''."""
+    entry = reg.get(shipper_id)
+    if not entry or entry.get("status") != registry.ACTIVE:
+        return ""
+    return re.sub(r"\s+", " ", str(entry.get("shipper_name") or "").strip())
+
+
+def name_key(name: object) -> str:
+    """폴더 이름 비교용: 띄어쓰기·대소문자 무시(shippers.identity.name_key와 같은 기준)."""
+    return re.sub(r"\s+", "", str(name or "")).casefold()
+
+
+def _named(name: object, labels: list[str]) -> bool:
+    key = name_key(name)
+    return bool(key) and any(key == name_key(x) for x in labels)
+
+
+def by_entered_name(shipper_id: str) -> bool:
+    """이 화주의 폴더를 사용자가 입력한 화주명으로 찾는지(화면에서 등록한 화주). 아니면 예전 가명 기준(A사·B사 등)."""
+    return bool(_entered_name(shipper_id, registry.load()["shippers"]))
+
+
 def folder_labels(shipper_id: str, rules_dir: Path = RULES_DIR) -> list[str]:
-    """이 화주의 폴더 이름 후보, 찾는 순서대로(A사 → A기업 → A). 화주가 없거나(삭제 포함) 별칭이 없으면 오류.
+    """이 화주의 폴더 이름 후보, 찾는 순서대로. 화주가 없거나(삭제 포함) 이름·별칭이 없으면 오류.
+    - 화면에서 등록한 화주: 사용자가 입력한 화주명 하나(예: 'C사'). 내부 가명은 쓰지 않는다(12/11).
+    - 화주명이 없는 화주(기본 A사·B사, 예전 방식): 가명 기준 A사 → A기업 → A(12/08, 기존 연결 유지).
     화주 존재는 A4 shippers.exists()(저장소 기본 화주 + DATA_DIR 신규 화주, 삭제 제외)로 판단한다."""
     # shippers.service가 이 모듈을 불러오므로 함수 안에서 불러 순환을 피한다
     from app.a4_settings.shippers.service import exists
 
     if not _ID_RE.match(shipper_id) or not exists(shipper_id, rules_dir):
         raise AppError("not_found", "화주 설정이 없습니다.", 404)
-    alias = _alias_of(shipper_id, registry.load()["shippers"], _seed(rules_dir))
+    reg = registry.load()["shippers"]
+    entered = _entered_name(shipper_id, reg)
+    if entered:
+        return [entered]
+    alias = _alias_of(shipper_id, reg, _seed(rules_dir))
     if not alias:
         raise AppError("no_alias", "이 화주의 별칭이 없어 드라이브 폴더를 찾을 수 없습니다.", 409)
     return [f"{alias}{suffix}" for suffix in FOLDER_SUFFIXES]
@@ -270,11 +313,13 @@ def _remember(shipper_id: str, own: str, folder_id: str, rules_dir: Path) -> Non
         return
     try:
         with registry.locked():
-            # 드라이브 조회 사이에 화주가 삭제·변경됐을 수 있다(delete_shipper도 같은 잠금을 쓴다)
-            if own not in folder_labels(shipper_id, rules_dir):
-                raise AppError("not_found", "화주 설정이 없습니다.", 404)
+            # 드라이브 조회 사이에 화주가 삭제·변경됐을 수 있다(delete_shipper도 같은 잠금을 쓴다).
+            # 새로 찾은 폴더는 지금 후보 이름이어야 하고, 이미 연결된 같은 폴더는 이름이 달라도 된다(12/11)
+            labels = folder_labels(shipper_id, rules_dir)
             data = store.load()
             old = data["folders"].get(shipper_id) or {}
+            if not _named(own, labels) and str(old.get("folder_id") or "") != folder_id:
+                raise AppError("not_found", "화주 설정이 없습니다.", 404)
             data["folders"][shipper_id] = {
                 "folder_id": folder_id,
                 "label": own,
@@ -326,13 +371,14 @@ def _folder_meta(folder_id: str, h: dict[str, str]) -> dict | None:
     return _meta_raw(folder_id, h)[1]
 
 
-def _usable(meta: dict | None, labels: list[str], inbox_id: str) -> bool:
-    """지금 접수 폴더 바로 아래에 있는, 휴지통에 없는, 허용된 이름(A사·A기업·A)의 폴더인지."""
+def _usable(meta: dict | None, inbox_id: str) -> bool:
+    """저장된 연결 폴더가 아직 쓸 수 있는지: 지금 접수 폴더 바로 아래에 있는, 휴지통에 없는 폴더.
+    이름은 보지 않는다(12/11): 이름 맞추기는 새로 찾을 때(_search)만. 이미 폴더 ID로 연결한 폴더는 이름이
+    지금 후보와 달라도(예: 화면 등록 화주 'C'인데 예전에 연결한 'C기업') 그대로 인정한다."""
     return bool(
         meta
         and not meta.get("trashed")
         and meta.get("mimeType") == drive.FOLDER_MIME
-        and meta.get("name") in labels
         and inbox_id in (meta.get("parents") or [])
     )
 
@@ -349,10 +395,8 @@ def open_url(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
     ):  # 상위 공용 폴더는 열지 않음
         raise AppError("folder_not_linked", _NOT_LINKED, 409)
     meta = _folder_meta(folder_id, h)
-    # 같은 ID가 지금 접수 폴더 아래에 허용된 이름으로 있을 때만(밖으로 옮겨졌거나 지워졌으면 열지 않음)
-    if not _usable(
-        meta, folder_labels(shipper_id, rules_dir), get_settings().drive_inbox_folder_id
-    ):
+    # 같은 ID가 지금 접수 폴더 바로 아래에 있을 때만(밖으로 옮겨졌거나 지워졌으면 열지 않음). 이름은 보지 않는다
+    if not _usable(meta, get_settings().drive_inbox_folder_id):
         raise AppError("folder_unavailable", _UNAVAILABLE, 409)
     return {"label": str(meta["name"]), "url": FOLDER_URL.format(folder_id)}
 
@@ -366,21 +410,45 @@ _EMPTY = {
 }
 
 
-def auto_folder(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
-    """화주를 고르면 부르는 함수: 자기 가명 폴더 자동 연결 + 안의 항목(가린 이름·종류).
-    응답: {status, label, items, truncated, names_hidden}. status = connected | not_found | ambiguous.
+def auto_folder(
+    shipper_id: str, rules_dir: Path = RULES_DIR, confirm_token: str | None = None
+) -> dict:
+    """화주를 고르면 부르는 함수: 자기 화주 폴더 자동 연결 + 안의 항목(가린 이름·종류).
+    응답: {status, label, items, truncated, names_hidden}. status = connected | not_found | ambiguous | taken |
+    confirm_needed(자료가 든 폴더 — confirm_token·reregistered를 같이 준다. 폴더 ID는 주지 않음).
+    confirm_token: [이 폴더 연결]에서 받은 토큰(같은 폴더일 때만 연결).
     로그인 없음·접수 폴더 미설정·드라이브 오류는 AppError(409·409·502)."""
     h = _headers()
-    found = resolve(shipper_id, h, rules_dir)
+    found = resolve(shipper_id, h, rules_dir, confirm_token=confirm_token)
+    if found[0] == CONFIRM:
+        return {
+            "label": found[1],
+            **_EMPTY,
+            "status": CONFIRM,
+            "confirm_token": found[2],  # type: ignore[misc]
+            "reregistered": reregistered(shipper_id),
+            "setup": setup_status(shipper_id, rules_dir),
+        }
     if found[0] != CONNECTED:
-        return {"label": found[1], **_EMPTY, "status": found[0]}
+        if confirm_token:  # 확인하는 사이 폴더가 바뀌었거나 없어짐 — 다른 폴더를 연결하지 않는다
+            raise AppError(
+                "confirm_changed",
+                "확인한 뒤 폴더가 바뀌었습니다. [다시 불러오기]로 다시 확인해 주세요.",
+                409,
+            )
+        return {
+            "label": found[1],
+            **_EMPTY,
+            "status": found[0],
+            "setup": setup_status(shipper_id, rules_dir),
+        }
     _, own, folder_id = found
     base = {"label": own, **_EMPTY}
-    # 신규 화주 기본 폴더(12/09): 처음 연결됐거나 다른 폴더로 바뀐 뒤 한 번, 실패했으면 BASE_RETRY_SECONDS 뒤 다시.
-    # 이미 준비됐으면 드라이브를 더 부르지 않는다(목록을 열 때마다 만들지 않음). 목록보다 먼저 해서 새 폴더도 보이게
+    # 신규 화주 기본 폴더(12/11): 목록을 열 때는 만들지 않는다(등록 때·[다시 시도] 때 prepare_drive가 만든다).
+    # 예외: 담당자가 [이 폴더 연결]로 확인한 그 요청에서만 이어서 준비한다(사람이 누른 동작). 목록보다 먼저 해서 새 폴더도 보이게
     base_folders = (
-        prepare_base_folders(shipper_id, rules_dir)
-        if _base_due(shipper_id, folder_id, rules_dir)
+        _finish_setup(shipper_id, folder_id, own, rules_dir)
+        if confirm_token and _base_due(shipper_id, folder_id, rules_dir)
         else base_status(shipper_id, rules_dir)
     )
     entries, truncated, excluded = walk(folder_id, h)
@@ -397,13 +465,20 @@ def auto_folder(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
         "truncated": truncated,
         "names_hidden": not names,
         "base_folders": base_folders,
+        "setup": setup_status(shipper_id, rules_dir),
     }
 
 
 # ── 신규 화주 기본 폴더(12/09, 사용자 승인): 화주 폴더 바로 아래 '현품사진 및 한글표시 사항'·'결과물'·'처리완료' ──
 # A사·B사 드라이브와 같은 구조. 이름은 정확히(접두어 없이): 자료 검색·목록 분류·결과물 시트가 이 이름으로 찾는다.
 # 띄어쓰기만 다른 기존 폴더('처리 완료' — B사 실제 폴더)는 같은 폴더로 보고 새로 만들지 않는다(목록 분류와 같은 기준).
-BASE_FOLDERS = (PRODUCT_FOLDERS[0], EXCLUDED_FOLDERS[0], DONE_FOLDERS[0])
+# 12/11: '선적서류'(접수 구조 화주 폴더 / 선적서류 / B/L 폴더, core drive.SHIPPER_SHIPPING_DIR)도 같이 준비한다
+BASE_FOLDERS = (
+    drive.SHIPPER_SHIPPING_DIR,
+    PRODUCT_FOLDERS[0],
+    EXCLUDED_FOLDERS[0],
+    DONE_FOLDERS[0],
+)
 BASE_KEY = "base_folders"  # store 항목 안 준비 기록 {state, folder_id, at, reason}
 BASE_READY = "ready"
 BASE_FAILED = "failed"
@@ -496,7 +571,7 @@ def prepare_base_folders(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
     """신규 화주의 연결 폴더 바로 아래에 없는 기본 폴더만 만든다 → {state, created, reason}.
     - 기본 화주(A사·B사)는 만들지 않음(not_applicable). 연결이 없으면 failed(folder_not_linked).
     - 쓰기용 연습 드라이브(DRIVE_WRITE_FOLDER_ID)가 접수 폴더와 같을 때만 만든다(읽기 전용 드라이브 보호, core 11/30 기준).
-    - 있는 폴더(띄어쓰기 무시)는 그대로 쓰고, 만든 뒤 목록을 다시 읽어 세 폴더가 모두 있을 때만 ready.
+    - 있는 폴더(띄어쓰기 무시)는 그대로 쓰고, 만든 뒤 목록을 다시 읽어 기본 폴더가 모두 있을 때만 ready.
       로그인·권한·통신 오류는 failed + 이유 코드(준비됨으로 표시하지 않음). 지우기·옮기기·이름 바꾸기는 하지 않는다."""
     if _is_base_shipper(shipper_id, rules_dir):
         return {"state": BASE_NOT_APPLICABLE, "created": [], "reason": ""}
@@ -524,6 +599,113 @@ def prepare_base_folders(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
     return {"state": BASE_READY, "created": created, "reason": ""}
 
 
+# ── 신규 화주 드라이브 준비(12/11, 사용자 승인): 등록 때 한 번 + [다시 시도] ──
+# 순서: resolve(저장된 연결 → 입력한 화주명 검색, 다른 화주 폴더 제외·자료 든 폴더는 확인) → 없으면 접수 폴더 아래에
+# 입력한 화주명 폴더 하나 만들기 → 다시 resolve로 연결(빈 폴더라 바로 연결) → prepare_base_folders(없는 기본 폴더만).
+# 어디서 끊겨도 다음 [다시 시도]가 같은 순서로 '있는 것은 다시 쓰고 없는 것만' 이어 만든다(만든 뒤 응답을 못 받은
+# 폴더도 다음 검색에서 찾으므로 중복 없음). 여러 개·다른 화주 폴더·자료 든 폴더는 만들지도 고르지도 않는다.
+SETUP_KEY = "setup"  # store 최상위 {화주 id: {state, reason, at}} — 연결 전에도 남는 준비 기록(이유 코드만, 이름·ID 없음)
+SETUP_READY = "ready"
+SETUP_FAILED = "failed"
+
+
+def can_prepare(shipper_id: str, rules_dir: Path = RULES_DIR) -> bool:
+    """드라이브 준비 대상: 화면에서 등록한(화주명이 있는) 신규 화주. 기본 화주(A사·B사)·예전 방식 화주는 아님."""
+    return not _is_base_shipper(shipper_id, rules_dir) and by_entered_name(shipper_id)
+
+
+def setup_status(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict | None:
+    """저장된 준비 기록(드라이브 안 부름) → {state, reason, at, can_prepare} | None(준비 대상 아님)."""
+    if not can_prepare(shipper_id, rules_dir):
+        return None
+    rec = store.load().get(SETUP_KEY, {}).get(shipper_id) or {}
+    return {
+        "state": rec.get("state"),
+        "reason": rec.get("reason", ""),
+        "at": rec.get("at"),
+        "can_prepare": True,
+    }
+
+
+def _save_setup(shipper_id: str, state: str, reason: str) -> None:
+    try:
+        with registry.locked():
+            data = store.load()
+            data.setdefault(SETUP_KEY, {})[shipper_id] = {
+                "state": state,
+                "reason": reason,
+                "at": datetime.now().isoformat(timespec="seconds"),
+            }
+            store.save(data)
+    except registry.LockTimeout:
+        pass  # 기록을 못 남겨도 다음 [다시 시도]가 드라이브를 다시 보고 이어서 한다
+
+
+def _finish_setup(shipper_id: str, folder_id: str, label: str, rules_dir: Path) -> dict:
+    """연결된 폴더 안 기본 폴더 준비(prepare_base_folders 재사용) + 준비 기록."""
+    base = prepare_base_folders(shipper_id, rules_dir)
+    ok = base["state"] == BASE_READY
+    _save_setup(shipper_id, SETUP_READY if ok else SETUP_FAILED, "" if ok else base["reason"])
+    return base
+
+
+def prepare_drive(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
+    """신규 화주 드라이브 준비(등록 직후·[다시 시도]) → {state, reason, label, folder_created, created}.
+    state: ready | failed(reason = 오류 코드) | not_found·ambiguous·taken·confirm_needed(사람 확인 필요, 만들지 않음) |
+    not_applicable(A사·B사 등). 오류를 밖으로 던지지 않는다(등록은 이미 끝났으므로 '등록 완료 / 드라이브 준비 실패'로 표시).
+    폴더 ID는 돌려주지 않는다."""
+    out = {
+        "state": BASE_NOT_APPLICABLE,
+        "reason": "",
+        "label": "",
+        "folder_created": False,
+        "created": [],
+    }
+    try:
+        if not can_prepare(shipper_id, rules_dir):
+            return out
+        labels = folder_labels(shipper_id, rules_dir)
+        out["label"] = labels[0]
+        s = get_settings()
+        writable = (
+            bool(s.drive_write_folder_id) and s.drive_inbox_folder_id == s.drive_write_folder_id
+        )
+        h = _headers()
+        found = resolve(shipper_id, h, rules_dir)
+        if found[0] == NOT_FOUND:
+            if not writable:  # 읽기 전용 드라이브에는 만들지 않는다(core 11/30 기준)
+                raise AppError("read_only_drive", "쓰기용 연습 드라이브가 아닙니다.", 409)
+            _create_folder(labels[0], str(s.drive_inbox_folder_id), h)
+            out["folder_created"] = True
+            found = resolve(
+                shipper_id, h, rules_dir
+            )  # 다시 찾아 하나일 때만 연결(그사이 생긴 같은 이름이면 고르지 않음)
+        if found[0] != CONNECTED:
+            out["state"] = found[0]
+            out["label"] = found[1]
+            _save_setup(shipper_id, SETUP_FAILED, str(found[0]))
+            return out
+        _, own, folder_id = found
+        out["label"] = own
+        base = _finish_setup(shipper_id, str(folder_id), str(own), rules_dir)
+        out.update(state=base["state"], reason=base["reason"], created=base["created"])
+        return out
+    except AppError as e:
+        if e.code == "not_found":  # 그사이 삭제된 화주
+            out.update(state=SETUP_FAILED, reason=e.code)
+            return out
+        _save_setup(shipper_id, SETUP_FAILED, e.code)
+        out.update(state=SETUP_FAILED, reason=e.code)
+        return out
+    except (
+        Exception
+    ) as e:  # 예상 못 한 오류도 등록을 깨지 않는다(이유 코드만, 메시지·ID는 남기지 않음)
+        _save_setup(shipper_id, SETUP_FAILED, "unexpected")
+        out.update(state=SETUP_FAILED, reason="unexpected")
+        log.warning("drive setup failed: %s %s", shipper_id, type(e).__name__)
+        return out
+
+
 # ── 결과물 저장·처리완료 이동 위치(12/09, 사용자 승인): 연결된 화주 폴더 안의 기본 폴더 ──
 def write_target(
     shipper_id: str, h: dict[str, str], rules_dir: Path = RULES_DIR
@@ -549,6 +731,18 @@ def write_target(
         raise AppError(
             "shipper_folder_ambiguous",
             f"'{found[1]}' 이름의 화주 폴더가 여러 개라 고르지 않았습니다.",
+            409,
+        )
+    if found[0] == TAKEN:
+        raise AppError(
+            "shipper_folder_taken",
+            f"'{found[1]}' 폴더는 다른 화주에 연결되어 있어 쓰지 않았습니다.",
+            409,
+        )
+    if found[0] == CONFIRM:
+        raise AppError(
+            "shipper_folder_unconfirmed",
+            f"'{found[1]}' 폴더에 기존 자료가 있어 아직 연결하지 않았습니다. ⚙ 화주설정에서 사용 여부를 확인해 주세요.",
             409,
         )
     return str(found[2]), str(found[1])  # type: ignore[misc]
@@ -588,17 +782,33 @@ def base_child(shipper_id: str, name: str, h: dict[str, str], rules_dir: Path = 
 
 
 def resolve(
-    shipper_id: str, h: dict[str, str], rules_dir: Path = RULES_DIR
+    shipper_id: str,
+    h: dict[str, str],
+    rules_dir: Path = RULES_DIR,
+    *,
+    confirm_token: str | None = None,
 ) -> tuple[str, str] | tuple[str, str, str]:
     """이 화주의 드라이브 화주 폴더 정하기(서버 안에서만 쓰는 공개 함수, 12/09 — [다시 불러오기]·[검색 확인] 공용).
     → (connected, 이름, 폴더 ID) | (not_found, 'A사·A기업·A') | (ambiguous, 이름).
     저장된 연결이 유효하면 그대로(A사 폴더가 새로 생겨도 옮겨 가지 않음), 없거나 유효하지 않으면 A사 → A기업 → A로
     다시 찾는다(여러 개면 고르지 않음). 찾으면 연결을 저장하고, 유효하지 않은 연결은 새 후보가 하나가 아닐 때 지운다.
+    12/11: 화면에서 등록한 화주는 사용자가 입력한 화주명으로 찾고, 다른 활성 화주에 연결된 폴더는 빼며(taken),
+    새로 찾은 폴더에 자료가 있으면 연결하지 않고 (confirm_needed, 이름, 확인 토큰)을 돌려준다. confirm_token이
+    그 폴더의 토큰과 같을 때만 연결한다(폴더 ID는 화면에 보내지 않음).
     로그인 없음·접수 폴더 미설정 409, 권한 없음 folder_check_denied 409, 드라이브 오류 502(AppError)."""
     labels = folder_labels(shipper_id, rules_dir)
     inbox = [c for c in _inbox_folders(h) if c.get("id")]
     kept, stale = _kept(shipper_id, labels, inbox, h)
-    found = kept or _search(labels, inbox)
+    found = kept or _search(labels, inbox, _taken_ids(shipper_id, rules_dir))
+    if (
+        not kept
+        and found[0] == CONNECTED
+        and by_entered_name(shipper_id)
+        and confirm_token != confirm_token_for(shipper_id, found[2])  # type: ignore[misc]
+        and _has_data(found[2], h)  # type: ignore[misc]
+    ):
+        # 새로 찾은 폴더에 자료가 있음(삭제 후 재등록 등) → 확인 전에는 연결하지 않음. 예전 연결도 지우지 않는다
+        return (CONFIRM, found[1], confirm_token_for(shipper_id, found[2]))  # type: ignore[misc]
     if found[0] != CONNECTED:
         if (
             stale
@@ -613,8 +823,8 @@ def _kept(
     shipper_id: str, labels: list[str], inbox: list[dict], h: dict[str, str]
 ) -> tuple[tuple[str, str, str] | None, str | None]:
     """저장된 연결 확인 → (유지할 연결|None, 유효하지 않다고 확인된 저장 ID|None).
-    같은 ID가 접수 폴더 아래에 허용된 이름으로 있으면 유지(이름이 바뀌었으면 지금 이름으로).
-    목록에 없으면 그 폴더만 다시 물어 본다: 404·휴지통·접수 폴더 밖·허용되지 않는 이름 → 유효하지 않음.
+    같은 ID가 접수 폴더 바로 아래에 있으면 이름과 상관없이 유지한다(12/11 — 이름 맞추기는 새로 찾을 때만).
+    목록에 없으면 그 폴더만 다시 물어 본다: 404·휴지통·접수 폴더 밖 → 유효하지 않음.
     403(권한)·통신 오류는 확인하지 못한 것이므로 저장값을 건드리지 않고 오류로 끝낸다."""
     entry = store.load()["folders"].get(shipper_id)
     if not entry or not entry.get("folder_id"):
@@ -625,8 +835,12 @@ def _kept(
         return None, fid
     listed = next((c for c in inbox if str(c["id"]) == fid), None)
     if listed is not None:
-        name = listed.get("name")
-        return ((CONNECTED, str(name), fid), None) if name in labels else (None, fid)
+        if listed.get("mimeType") not in (
+            None,
+            drive.FOLDER_MIME,
+        ):  # 폴더가 아닌 것이 저장돼 있으면 무효
+            return None, fid
+        return (CONNECTED, _label(listed.get("name"), labels), fid), None
     status, meta = _meta_raw(fid, h)
     if status == 403:
         raise AppError(
@@ -634,8 +848,8 @@ def _kept(
             "연결된 드라이브 폴더를 확인할 권한이 없습니다. 기존 연결은 그대로 두었습니다.",
             409,
         )
-    if _usable(meta, labels, inbox_id):  # 목록 상한 등으로 빠졌을 뿐 그대로 있음
-        return (CONNECTED, str(meta["name"]), fid), None  # type: ignore[index]
+    if _usable(meta, inbox_id):  # 목록 상한 등으로 빠졌을 뿐 그대로 있음
+        return (CONNECTED, _label(meta["name"], labels), fid), None  # type: ignore[index]
     return None, fid
 
 
@@ -654,15 +868,74 @@ def _drop(shipper_id: str, stale_id: str) -> None:
         ) from None
 
 
-def _search(labels: list[str], inbox: list[dict]) -> tuple[str, str] | tuple[str, str, str]:
-    """새로 찾기: 후보 순서대로 첫 이름에서 하나면 연결, 여러 개면 ambiguous(뒤 순위로 넘어가지 않음)."""
+def _label(name: object, labels: list[str]) -> str:
+    """맞은 후보 이름(화면·저장용). 드라이브 쪽 원래 이름 대신 후보 이름을 쓴다(띄어쓰기만 다른 이름도 같은 표기로)."""
+    return next((x for x in labels if name_key(x) == name_key(name)), str(name))
+
+
+def _search(
+    labels: list[str], inbox: list[dict], taken: set[str] | None = None
+) -> tuple[str, str] | tuple[str, str, str]:
+    """새로 찾기: 후보 순서대로 첫 이름에서 하나면 연결, 여러 개면 ambiguous(뒤 순위로 넘어가지 않음).
+    taken = 다른 활성 화주에 연결된 폴더 ID(후보에서 뺀다). 맞는 폴더가 모두 그런 폴더면 taken."""
+    taken = taken or set()
     for label in labels:
-        matches = [c for c in inbox if c.get("name") == label]
-        if len(matches) == 1:
-            return (CONNECTED, label, str(matches[0]["id"]))
-        if matches:
+        matches = [c for c in inbox if _named(c.get("name"), [label])]
+        free = [c for c in matches if str(c.get("id")) not in taken]
+        if len(free) == 1:
+            return (CONNECTED, label, str(free[0]["id"]))
+        if free:
             return (AMBIGUOUS, label)
+        if matches:
+            return (TAKEN, label)
     return (NOT_FOUND, "·".join(labels))  # 화면: "접수 폴더 아래에 'A사·A기업·A' 폴더가 없습니다"
+
+
+def _taken_ids(shipper_id: str, rules_dir: Path = RULES_DIR) -> set[str]:
+    """다른 '살아 있는' 화주에 연결된 폴더 ID들(중복 연결 방지). 삭제된 화주의 연결은 세지 않는다."""
+    out: set[str] = set()
+    for sid in store.load()["folders"]:
+        if sid != shipper_id:
+            fid = folder_id_for(sid, rules_dir)
+            if fid:
+                out.add(fid)
+    return out
+
+
+def confirm_token_for(shipper_id: str, folder_id: str) -> str:
+    """[이 폴더 연결] 확인 토큰: 화주·폴더가 같을 때만 같은 값. 폴더 ID를 화면에 보내지 않으려고 해시만 쓴다."""
+    return hashlib.sha256(f"drive-folder-confirm:{shipper_id}:{folder_id}".encode()).hexdigest()[
+        :24
+    ]
+
+
+def _has_data(folder_id: str, h: dict[str, str]) -> bool:
+    """폴더에 자료가 있는지: 기본 폴더(현품사진…·결과물·처리완료)가 아닌 항목이 있거나 기본 폴더 안에 무엇이 있으면 True.
+    읽기만 한다(기본 폴더 수만큼만 더 연다)."""
+    base_keys = {_squash(n) for n in BASE_FOLDERS}
+    for c in _list(folder_id, h):
+        if not (_is_folder(c) and _squash(str(c.get("name", ""))) in base_keys):
+            return True
+        if _list(str(c["id"]), h):
+            return True
+    return False
+
+
+def reregistered(shipper_id: str) -> bool:
+    """같은 화주명으로 등록했다가 삭제된 화주가 있는지(안내 문구용). 과거 자료를 이어받지는 않는다."""
+    from app.a4_settings.shippers import overrides
+
+    reg = registry.load()["shippers"]
+    me = name_key(_entered_name(shipper_id, reg))
+    if not me:
+        return False
+    gone = set(overrides.deleted_ids())
+    return any(
+        sid != shipper_id
+        and (e.get("status") == registry.DELETED or sid in gone)
+        and name_key(e.get("shipper_name")) == me
+        for sid, e in reg.items()
+    )
 
 
 def pick_folder(
@@ -671,35 +944,45 @@ def pick_folder(
     """서버 안에서만 쓰는 공개 함수(12/09, 자료 찾기 a3 model_docs용): 호출하는 쪽이 이미 읽은 접수 폴더 목록에서
     이 화주 폴더를 고른다. 드라이브를 더 부르지 않고 연결도 저장하지 않는다.
     → (connected, 이름, ID) | (not_found, 'A사·A기업·A') | (ambiguous, 이름). 화주가 없으면 AppError(404).
-    1) 저장된 연결이 목록에 허용된 이름(A사·A기업·A)으로 있으면 그 폴더(A사 폴더가 따로 있어도)
-    2) 아니면 [다시 불러오기]와 같은 순서로 찾기(A사 → A기업 → A, 여러 개면 고르지 않음).
+    1) 저장된 연결이 목록에 있으면 이름과 상관없이 그 폴더(A사 폴더가 따로 있어도, 12/11)
+    2) 아니면 [다시 불러오기]와 같은 순서로 찾기(여러 개면 고르지 않음, 다른 화주에 연결된 폴더 뺌).
+       화면에서 등록한 화주는 연결 전 폴더를 고르지 않고 (confirm_needed, 이름)(12/11).
     저장된 폴더가 목록에 안 보일 때(목록 상한 등)의 확인·연결 정리는 [다시 불러오기]·[검색 확인](resolve)이 한다."""
     labels = folder_labels(shipper_id, rules_dir)
     folders = [c for c in inbox_items if c.get("id") and c.get("mimeType") == drive.FOLDER_MIME]
     saved = folder_id_for(shipper_id, rules_dir)
     listed = next((c for c in folders if str(c["id"]) == saved), None) if saved else None
-    if listed is not None and listed.get("name") in labels:
-        return (CONNECTED, str(listed["name"]), str(listed["id"]))
-    return _search(labels, folders)
+    if listed is not None:
+        return (CONNECTED, _label(listed.get("name"), labels), str(listed["id"]))
+    found = _search(labels, folders, _taken_ids(shipper_id, rules_dir))
+    if found[0] == CONNECTED and by_entered_name(shipper_id):
+        # 화면에서 등록한 화주는 아직 연결(확인)하지 않은 폴더를 여기서 고르지 않는다 — 자료가 든 폴더일 수 있어
+        # 기업 설정 [다시 불러오기]·[이 폴더 연결]에서 먼저 연결한다(12/11). 호출하는 쪽은 '폴더 없음'으로 안내
+        return (CONFIRM, found[1])
+    return found
 
 
 def folder_id_for(shipper_id: str, rules_dir: Path = RULES_DIR) -> str | None:
     """서버 안에서만 쓰는 공개 함수: 연결된 폴더 ID. API 응답으로 내보내지 않는다.
-    화주가 없거나(삭제됨) 저장된 이름이 지금 이 화주의 후보(A사·A기업·A)가 아니면 None."""
+    화주가 없으면(삭제됨) None. 저장된 이름은 보지 않는다(12/11): 폴더 ID로 연결한 폴더는 이름이 지금 후보와
+    달라도(예: 화면 등록 화주 'C'에 예전에 연결한 'C기업') 그대로 쓴다. 폴더가 아직 쓸 수 있는지(휴지통·접수 폴더
+    아래)는 드라이브를 읽는 쪽(resolve·open_url)이 확인한다."""
     try:
-        labels = folder_labels(shipper_id, rules_dir)
+        folder_labels(shipper_id, rules_dir)  # 없는(삭제된) 화주면 None
     except AppError:
         return None
     entry = store.load()["folders"].get(shipper_id)
-    if not entry or entry.get("label") not in labels or not entry.get("folder_id"):
+    if not entry or not entry.get("folder_id"):
         return None
     return str(entry["folder_id"])
 
 
 def forget_locked(shipper_id: str) -> None:
-    """화주 삭제 시 연결 항목을 지운다. 호출하는 쪽이 registry.locked() 안에서 부른다(잠금은 다시 걸 수 없음)."""
+    """화주 삭제 시 연결 항목·준비 기록을 지운다. 호출하는 쪽이 registry.locked() 안에서 부른다(잠금은 다시 걸 수 없음)."""
     data = store.load()
-    if data["folders"].pop(shipper_id, None) is not None:
+    gone = data["folders"].pop(shipper_id, None) is not None
+    gone = data.get(SETUP_KEY, {}).pop(shipper_id, None) is not None or gone
+    if gone:
         store.save(data)
 
 

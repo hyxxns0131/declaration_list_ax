@@ -150,6 +150,26 @@ export const SETTINGS = {
   // 왼쪽 사이드바 화주 세로 목록(12/03): 이름 = 작업 화주 바꾸기, ⚙ = 그 화주 설정 팝업(작업 화주는 그대로)
   // 기업 설정 '자료 폴더 정리'(12/10 HS 1순위): PC에서 고른 참고자료 사본을 저장된 검색 기준 자리에 둔다
   referenceUpload: {
+    // 단순 사본 저장(12/11 HS): 사용자가 고른 목적지 하나에 고른 파일·폴더 전체를 그대로 복사(자동 분류·실적 검사 없음)
+    copy: {
+      legend: "자료 폴더 정리 — 고른 목적지에 사본 저장",
+      scope:
+        "PC에서 고른 파일·폴더의 사본을 연결된 화주 폴더 안 목적지에 그대로 둡니다(PC 원본은 그대로). 폴더는 이름과 하위 폴더 구조를 유지하고, 낱개 파일은 목적지 바로 아래에 둡니다.",
+      noJudge:
+        "파일 내용으로 위치를 바꾸거나 B/L·모델·실적번호·승인일·다른 화주 실적을 이유로 막지 않습니다. 가져오기·판단·실적 등록·처리완료 이동도 하지 않습니다. 결과물·처리완료 폴더에는 두지 않습니다.",
+      destTitle: "사본을 둘 목적지(하나만)",
+      destProduct: "현품사진 및 한글표시 사항",
+      destShipping: "선적서류",
+      destNeeded: "목적지를 먼저 고르세요. 고른 목적지가 지금 고른 모든 파일·폴더에 똑같이 적용됩니다.",
+      destChanged: "목적지가 바뀌었습니다. 배치 경로를 다시 미리보기하세요.",
+      hashing: "파일 내용 확인 중…",
+      head: (path: string, n: number) => `목적지: ${path} · 파일 ${n}개`,
+      counts: (planned: number, already: number, conflict: number) =>
+        `새로 올림 ${planned}개 · 이미 있음(같은 내용) ${already}개 · 충돌 ${conflict}개`,
+      state: { selected: "미리보기 전", planned: "새로 올림", already: "이미 있음(같은 내용, 다시 올리지 않음)", conflict: "충돌", bad_name: "이름 문제" } as Record<string, string>,
+      conflictNote: "같은 이름의 다른 파일이 있어 덮어쓰지 않습니다. 이름을 바꾸거나 Drive에서 확인한 뒤 다시 고르세요.",
+      resultConflicts: (n: number) => ` / 충돌(두지 않음) ${n}개`,
+    },
     open: "자료 폴더 정리",
     close: "자료 폴더 정리 닫기",
     legend: "자료 폴더 정리 — 참고자료·선적서류 사본 배치",
@@ -162,7 +182,7 @@ export const SETTINGS = {
     byRecord:
       "실적번호 기준: 여러 실적의 수입신고서·시험성적서 JSON과 제품 PDF·PNG·JPG·XLSX를 한꺼번에 고르세요. 파일마다 실적 폴더에 나눠 둡니다.",
     unclear:
-      "근거(JSON 내용·파일 이름·등록 정보)가 없거나 서로 다르면 그 파일만 '담당자 확인 필요'로 둡니다. 원본 서류에서 확인한 모델·실적번호를 지정하세요. 승인일은 원본 JSON(시험성적서 approval_date·수입신고서 accepted_date)에서만 읽고, 없거나 서로 다르면 그 파일만 '승인일 확인 필요'로 저장에서 뺍니다.",
+      "[폴더 선택]으로 고른 폴더도 파일 내용·등록 정보로 현품사진 쪽(제품 사진·라벨·제품 엑셀·등록용 수입신고서/시험성적서)과 선적서류(CI·PL·B/L·C/O·입고리스트)를 나눕니다. 둘 다 근거가 없거나 섞였으면 그 파일·묶음만 [지정]에서 배치 위치를 고르세요. 근거(JSON 내용·파일 이름·등록 정보)가 없거나 서로 다르면 그 파일만 '담당자 확인 필요'로 둡니다. 원본 서류에서 확인한 모델·실적번호를 지정하세요. 승인일은 원본 JSON(시험성적서 approval_date·수입신고서 accepted_date)에서만 읽고, 없거나 서로 다르면 그 파일만 '승인일 확인 필요'로 저장에서 뺍니다.",
     files: "파일 선택",
     folders: "폴더 선택",
     foldersHint: "B/L 폴더째(하위 폴더 포함) 고르면 폴더 구조 그대로 둡니다. 여러 B/L 폴더가 든 상위 폴더도 고를 수 있습니다.",
@@ -222,6 +242,23 @@ export const SETTINGS = {
     pickModels: "모델(여러 개면 쉼표)",
     pickRecord: "실적번호",
     pickClear: "지정 지우기",
+    // 배치 위치 직접 지정(12/11): 이 파일(폴더 선택은 이 묶음)에만. 필수 정보·소유권·동명 검사는 그대로
+    placeTitle: "배치 위치(이 파일·묶음에만)",
+    placeProduct: "현품사진 및 한글표시 사항",
+    placeShipping: "선적서류",
+    placeAutoHint: "하나만 고를 수 있습니다. 체크하지 않으면 파일 내용·등록 정보로 자동 분류합니다.",
+    placeApplied: "직접 지정한 위치로 배치 예정 — [배치 경로 미리보기]로 경로를 확인하세요",
+    placeStill: (why: string) => `위치를 골라도 아직 저장할 수 없음: ${why}`,
+    // 다른 화주 실적번호(12/11): 개발·프로토타입 모드에서만 담당자 확인 후 경고로(운영 모드는 막음, 실적 소속·등록 자료는 그대로)
+    ownerOk: "배치 위치·모델·실적번호를 확인함 — 다른 화주에 등록된 실적이지만 지금 화주 폴더에 사본만 저장(개발·프로토타입 모드)",
+    ownerWarned: "⚠ 다른 화주 실적(경고)",
+    ownerApplied: "확인함 — 경고로 두고 배치 예정. [배치 경로 미리보기]로 경로를 확인하세요",
+    placeNeedBasis: "자료 폴더 검색 기준이 저장되지 않아 현품사진 쪽에는 둘 수 없습니다. 기준을 먼저 저장하세요.",
+    placeConflict: "원본 내용과 지정이 다릅니다. 원본을 확인했다면 체크하세요.",
+    placeForce: "원본 내용과 달라도 이 위치에 둠(담당자 재확인)",
+    placeShort: { product: "현품사진 및 한글표시 사항", shipping: "선적서류", unknown: "확인 필요" } as Record<string, string>,
+    placeBy: { auto: "자동 분류", manual: "직접 지정" } as Record<string, string>,
+    placeLine: (where: string, by: string, why: string) => `최종 위치: ${where} (${by}${why ? ` — ${why}` : ""})`,
     sending: "파일을 서버로 보내는 중…",
     progress: (total: number, done: number) => `총 ${total}개 작업 중 ${done}개 처리`,
     resultJobs: (saved: number, already: number, failed: number, skipped: number) =>
@@ -318,6 +355,10 @@ export const SETTINGS = {
         `접수 폴더 아래에 화주 폴더(${[...new Set((d.candidates ?? "").split("·"))].filter(Boolean).join("·")})가 없습니다.`,
       shipper_folder_ambiguous: (d: { label: string | null }) =>
         `'${d.label ?? ""}' 이름의 화주 폴더가 여러 개라 고르지 않았습니다. 하나만 남겨 주세요.`,
+      shipper_folder_taken: (d: { label: string | null }) =>
+        `'${d.label ?? ""}' 폴더는 다른 화주에 연결되어 있어 쓰지 않았습니다.`,
+      shipper_folder_unconfirmed: (d: { label: string | null }) =>
+        `'${d.label ?? ""}' 폴더에 기존 자료가 있어 아직 연결하지 않았습니다. 위 드라이브 접수 폴더에서 [이 폴더 연결]로 확인해 주세요.`,
       docs_folder_missing: (d: { label: string | null }) =>
         `'${d.label ?? ""}' 폴더 안에 '현품사진 및 한글표시 사항' 폴더가 없습니다.`,
       no_sample_folder: (d: { basis: "model" | "record" | null }) =>
@@ -344,11 +385,21 @@ export const SETTINGS = {
     },
     ambiguous: (label: string) =>
       `'${label}' 이름의 폴더가 여러 개라 자동으로 연결하지 않았습니다. 하나만 남겨 주세요.`,
+    // 12/11: 화주명 기준 검색 — 다른 화주 폴더는 중복 연결하지 않고, 자료가 든 폴더는 확인 뒤에만 연결
+    taken: (label: string) =>
+      `'${label}' 폴더는 이미 다른 화주에 연결되어 있어 연결하지 않았습니다. 이 화주용 '${label}' 폴더를 따로 만들거나 화주명을 확인해 주세요.`,
+    confirmNeeded: (label: string) =>
+      `접수 폴더 아래 '${label}' 폴더에 이미 자료가 있습니다. 이 화주의 폴더가 맞으면 [이 폴더 연결]을 눌러 주세요.`,
+    confirmReregistered:
+      "같은 화주명으로 등록했다가 삭제한 화주가 있습니다. 예전 화주의 자료가 든 폴더일 수 있습니다.",
+    confirmNoInherit: "폴더만 연결하며, 예전 화주의 작업 기록(검역이력·실적·설정)은 이어받지 않습니다. 폴더 안 자료는 옮기거나 지우지 않습니다.",
+    confirmButton: "이 폴더 연결",
+    confirming: "연결 중…",
     // 신규 화주 기본 폴더(12/09): 준비됨은 서버가 세 폴더를 다시 읽어 확인했을 때만
     baseReady: (created: string[]) =>
       created.length
         ? `기본 폴더를 준비했습니다(새로 만듦: ${created.join(", ")}).`
-        : "기본 폴더(현품사진 및 한글표시 사항·결과물·처리완료)가 준비되어 있습니다.",
+        : "기본 폴더(선적서류·현품사진 및 한글표시 사항·결과물·처리완료)가 준비되어 있습니다.",
     baseFailed: (reason: string) => `기본 폴더를 준비하지 못했습니다: ${reason}`,
     basePartial: (created: string[]) => (created.length ? ` (이번에 만든 폴더: ${created.join(", ")})` : ""),
     baseReasons: {
@@ -359,8 +410,21 @@ export const SETTINGS = {
       folder_not_linked: "화주 폴더가 아직 연결되지 않았습니다.",
       not_confirmed: "만든 뒤 다시 확인했지만 폴더가 보이지 않습니다.",
       busy: "다른 작업이 진행 중입니다.",
+      folder_not_configured: "드라이브 접수 폴더가 설정되지 않았습니다.",
+      folder_check_denied: "연결된 폴더를 확인할 권한이 없습니다.",
+      unexpected: "예상하지 못한 오류가 났습니다.",
+      network: "서버에 연결하지 못했습니다.",
     } as Record<string, string>,
     baseReasonDefault: "알 수 없는 오류",
+    // 신규 화주 드라이브 준비(12/11): 등록 때 한 번 + [다시 시도]. 목록을 열 때는 만들지 않는다
+    setupFailed: (reason: string) => `화주 등록 완료 / 드라이브 준비 실패: ${reason}`,
+    setupPending: (label: string) =>
+      `'${label}' 드라이브 폴더가 아직 준비되지 않았습니다. [드라이브 폴더 준비]를 누르면 접수 폴더 아래 '${label}' 폴더와 기본 폴더 4개(선적서류·현품사진 및 한글표시 사항·결과물·처리완료) 중 없는 것만 만들고 연결합니다. 있는 자료는 옮기거나 지우지 않습니다.`,
+    setupContinue: "이미 만든 폴더는 다시 쓰고 없는 것만 이어서 만듭니다.",
+    setupButton: "드라이브 폴더 준비",
+    setupRetry: "다시 시도",
+    setupBusy: "준비 중…",
+    setupFolderCreated: (label: string) => `'${label}' 폴더를 만들어 연결했습니다.`,
     baseRetry: "기본 폴더 다시 준비",
     baseRetrying: "준비 중…",
     itemsTitle: "폴더 안 항목",
@@ -431,6 +495,7 @@ export const SETTINGS = {
       folder_check_denied: "연결된 드라이브 폴더를 확인할 권한이 없습니다. 기존 연결은 그대로 두었습니다.",
       drive_permission_denied: "드라이브 폴더를 읽을 권한이 없습니다. 이 계정에 폴더 보기 권한이 있는지 확인하세요.",
       no_alias: "이 화주의 별칭이 없어 폴더를 찾을 수 없습니다.",
+      confirm_changed: "확인한 뒤 폴더가 바뀌었습니다. [다시 불러오기]로 다시 확인해 주세요.",
       not_found: "화주 설정이 없습니다.",
       busy: "다른 작업이 진행 중입니다. 잠시 후 다시 시도해 주세요.",
       network: "서버에 연결하지 못했습니다.",
@@ -528,6 +593,9 @@ export const SETTINGS = {
         "형식이 맞지 않습니다. 개발 환경에서는 TEST + 숫자 9자리(예: TEST000000003)만 쓸 수 있습니다.",
       // 삭제된 화주의 부호는 막지 않는다(새 화주로 등록, 12/10). 지금 쓰는 화주와 같을 때만
       duplicate: "현재 사용 중인 화주의 통관고유부호입니다.",
+      // 12/11: 이 PC에서 지웠지만 팀 공유 화주 목록에는 아직 남은 화주의 부호(공유 목록 삭제 반영 전에는 등록 불가)
+      deleted_shared:
+        "이 PC에서 삭제한 화주의 통관고유부호인데, 팀 공유 화주 목록에는 아직 남아 있어 새로 등록할 수 없습니다(공유 목록 삭제 반영 필요).",
       prod_test_blocked:
         "운영 환경에서는 가상(TEST) 부호를 등록할 수 없습니다.",
       prod_not_ready:
@@ -540,8 +608,16 @@ export const SETTINGS = {
       duplicate: "이미 등록된 화주명입니다.",
     } as Record<string, string>,
     create: "추가",
-    creating: "추가 중…",
+    creating: "추가 중…(드라이브 폴더 준비 포함)",
     cancel: "취소",
+    // 등록 뒤 드라이브 준비 결과(12/11). 드라이브가 실패해도 등록은 끝난 것으로 구분해 보인다
+    registered: "화주 등록 완료",
+    driveFailed: (reason: string) => `드라이브 준비 실패: ${reason}`,
+    driveCheck: (label: string) =>
+      `드라이브 폴더 확인 필요: 접수 폴더 아래 '${label}' 폴더를 바로 연결하지 않았습니다(기존 자료·같은 이름 여러 개·다른 화주 연결 중 하나).`,
+    driveLater:
+      "⚙ 화주설정 › 드라이브 접수 폴더에서 안내를 확인하고 [다시 시도]로 이어서 준비할 수 있습니다. 이미 만든 폴더는 다시 만들지 않습니다.",
+    ok: "확인",
   },
   // 받는 서류 › 현품사진 아래 사진 설정(화주별 저장, 실제 업로드는 서류 접수 단계). 규칙 이름·설명은 catalog
   photo: {

@@ -42,6 +42,9 @@ DRIVE_ERROR = "drive_error"
 BUSY = "busy"
 SHIPPER_FOLDER_MISSING = "shipper_folder_missing"
 SHIPPER_FOLDER_AMBIGUOUS = "shipper_folder_ambiguous"
+SHIPPER_FOLDER_TAKEN = "shipper_folder_taken"  # 12/11: 맞는 폴더가 다른 화주에 연결됨
+# 12/11: 자료가 든 폴더라 화주설정에서 확인 필요
+SHIPPER_FOLDER_UNCONFIRMED = "shipper_folder_unconfirmed"
 DOCS_FOLDER_MISSING = "docs_folder_missing"
 NO_SAMPLE_FOLDER = "no_sample_folder"
 SEARCH_FOLDER_DIFFERS = "search_folder_differs"
@@ -165,6 +168,11 @@ def check(shipper_id: str) -> dict:
         return {**out, "status": SHIPPER_FOLDER_MISSING, "candidates": found[1]}
     if found[0] == drive_folders.AMBIGUOUS:
         return {**out, "status": SHIPPER_FOLDER_AMBIGUOUS, "label": found[1]}
+    if found[0] == drive_folders.TAKEN:
+        return {**out, "status": SHIPPER_FOLDER_TAKEN, "label": found[1]}
+    if found[0] == drive_folders.CONFIRM:
+        # 연결은 화주설정 [이 폴더 연결]에서만(여기서는 토큰을 보내지 않음)
+        return {**out, "status": SHIPPER_FOLDER_UNCONFIRMED, "label": found[1]}
     _, label, folder_id = found  # type: ignore[misc]
     out["label"] = label
     try:

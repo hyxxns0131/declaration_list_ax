@@ -203,24 +203,30 @@ def test_folder_names_shown_with_only_real_names_masked(rules, monkeypatch):
 
 
 def test_new_shipper_same_folder_name_rule(rules, monkeypatch):
-    # 드라이브 폴더는 화주명이 아니라 서버가 자동으로 정한 내부 가명(첫 신규 화주 = C)으로 찾는다(12/08)
-    sid = shippers.create_shipper("TEST000000004", "주식회사 한국무역", rules)["settings"][
-        "shipper_id"
-    ]
-    _drive(monkeypatch, _folder_names_tree("C기업", "SECRET-FOLDER-ID-D"))
-    out = service.auto_folder(sid, rules)
-    assert out["status"] == "connected" and out["label"] == "C기업"
+    # 12/11: 드라이브 폴더는 사용자가 입력한 화주명('C사')으로 찾는다. 자료가 든 폴더는 확인 뒤에만 연결
+    sid = shippers.create_shipper("TEST000000004", "C사", rules)["settings"]["shipper_id"]
+    _drive(monkeypatch, _folder_names_tree("C사", "SECRET-FOLDER-ID-D"))
+    first = service.auto_folder(sid, rules)
+    assert first["status"] == "confirm_needed" and first["label"] == "C사" and first["items"] == []
+    assert service.folder_id_for(sid, rules) is None  # 확인 전에는 연결하지 않음
+    assert "SECRET-FOLDER-ID-D" not in json.dumps(first)  # 토큰만, 폴더 ID 없음
+    assert service.auto_folder(sid, rules, confirm_token="wrong")  # 틀린 토큰 → 연결 안 함
+    assert service.folder_id_for(sid, rules) is None
+    out = service.auto_folder(sid, rules, confirm_token=first["confirm_token"])
+    assert out["status"] == "connected" and out["label"] == "C사"
+    assert service.folder_id_for(sid, rules) == "SECRET-FOLDER-ID-D"
     folders = {i["name"] for i in out["items"] if i["kind"] == "folder"}
     assert folders == EXPECTED_FOLDERS  # A·B와 같은 표시 규칙
     _no_secret(json.dumps(out, ensure_ascii=False))
     assert "SECRET-FOLDER-ID-D" not in json.dumps(out)
+    assert service.auto_folder(sid, rules)["status"] == "connected"  # 한 번 연결하면 다시 묻지 않음
 
 
 def test_new_shipper_without_drive_folder_is_not_found(rules, monkeypatch):
-    sid = shippers.create_shipper("TEST000000005", "E", rules)["settings"]["shipper_id"]
-    _drive(monkeypatch, _standard_tree())  # C기업(자동 가명) 폴더 없음
+    sid = shippers.create_shipper("TEST000000005", "E사", rules)["settings"]["shipper_id"]
+    _drive(monkeypatch, _standard_tree())  # 'E사'(입력한 화주명) 폴더 없음
     out = service.auto_folder(sid, rules)
-    assert out["status"] == "not_found" and out["label"] == "C사·C기업·C" and out["items"] == []
+    assert out["status"] == "not_found" and out["label"] == "E사" and out["items"] == []
     assert service.folder_id_for(sid, rules) is None
 
 
@@ -242,6 +248,7 @@ def test_not_found_and_ambiguous_do_not_save(rules, monkeypatch):
         "excluded": [],
         "truncated": False,
         "names_hidden": False,
+        "setup": None,  # 기본 화주는 드라이브 준비 대상 아님(12/11)
     }
     _drive(monkeypatch, {INBOX_ID: [_folder("A기업", SECRET_ID), _folder("A기업", "SECRET-2")]})
     out = service.auto_folder("A", rules)
@@ -290,20 +297,21 @@ def test_drive_error(rules, monkeypatch):
     assert (e.status, e.code) == (502, "google_error")
 
 
-def test_new_shipper_connects_its_pseudonym_folder(rules, monkeypatch):
-    sid = shippers.create_shipper("TEST000000003", "C", rules)["settings"]["shipper_id"]
+def test_new_shipper_connects_its_entered_name_folder(rules, monkeypatch):
+    sid = shippers.create_shipper("TEST000000003", "C사", rules)["settings"]["shipper_id"]
     tree = _standard_tree()
-    tree[INBOX_ID].append(_folder("C기업", "SECRET-FOLDER-ID-C"))
+    tree[INBOX_ID].append(_folder("C 사", "SECRET-FOLDER-ID-C"))  # 띄어쓰기만 다름
     tree["SECRET-FOLDER-ID-C"] = [_file("C_BL.pdf")]
     _drive(monkeypatch, tree)
-    out = service.auto_folder(sid, rules)
-    assert out["status"] == "connected" and out["label"] == "C기업"
+    token = service.auto_folder(sid, rules)["confirm_token"]
+    out = service.auto_folder(sid, rules, confirm_token=token)
+    assert out["status"] == "connected" and out["label"] == "C사"
     assert [i["name"] for i in out["items"]] == ["C_BL.pdf"]
 
 
 def test_deleted_shipper_404_and_link_forgotten(rules, monkeypatch):
-    sid = shippers.create_shipper("TEST000000003", "C", rules)["settings"]["shipper_id"]
-    tree = {INBOX_ID: [_folder("C기업", "SECRET-FOLDER-ID-C")], "SECRET-FOLDER-ID-C": []}
+    sid = shippers.create_shipper("TEST000000003", "C사", rules)["settings"]["shipper_id"]
+    tree = {INBOX_ID: [_folder("C사", "SECRET-FOLDER-ID-C")], "SECRET-FOLDER-ID-C": []}
     _drive(monkeypatch, tree)
     service.auto_folder(sid, rules)
     assert sid in store.load()["folders"]
@@ -349,12 +357,12 @@ def test_truncated_over_limit(rules, monkeypatch):
 
 
 def test_shipper_deleted_during_lookup_not_saved(rules, monkeypatch):
-    sid = shippers.create_shipper("TEST000000003", "C", rules)["settings"]["shipper_id"]
+    sid = shippers.create_shipper("TEST000000003", "C사", rules)["settings"]["shipper_id"]
     monkeypatch.setattr(service.google_auth, "headers", lambda: {"Authorization": "Bearer x"})
 
     def list_then_delete(folder_id, h):
         shippers.delete_shipper(sid, rules)  # 조회 사이에 다른 요청이 화주를 지움
-        return [_folder("C기업", "SECRET-FOLDER-ID-C")]
+        return [_folder("C사", "SECRET-FOLDER-ID-C")]
 
     monkeypatch.setattr(service.drive, "list_children", list_then_delete)
     assert _err(service.auto_folder, sid, rules).status == 404
@@ -459,24 +467,22 @@ def test_search_order_sa_then_gieop_then_bare(rules, monkeypatch, folders, label
     assert service.folder_id_for("A", rules) == fid
 
 
-def test_b_and_new_shipper_use_internal_alias_not_entered_name(rules, monkeypatch):
+def test_new_shipper_uses_entered_name_not_internal_alias_and_b_unchanged(rules, monkeypatch):
+    # 12/11: 신규 화주는 입력한 화주명으로 찾는다(내부 가명 C사 폴더가 있어도 쓰지 않음). B사는 예전 가명 기준 그대로
     sid = shippers.create_shipper("TEST000000006", "가상 무역 상사", rules)["settings"][
         "shipper_id"
     ]
     assert service.folder_labels("B", rules) == ["B사", "B기업", "B"]
-    assert service.folder_labels(sid, rules) == [
-        "C사",
-        "C기업",
-        "C",
-    ]  # 입력한 화주명이 아니라 내부 가명
+    assert service.folder_labels(sid, rules) == ["가상 무역 상사"]
     _drive(
         monkeypatch,
         _tree(
-            ("가상 무역 상사", "ID-NAME"), ("C기업", "ID-CG"), ("C사", "ID-CS"), ("B기업", "ID-BG")
+            ("가상  무역 상사", "ID-NAME"), ("C기업", "ID-CG"), ("C사", "ID-CS"), ("B기업", "ID-BG")
         ),
     )
-    assert service.auto_folder(sid, rules)["label"] == "C사"
-    assert service.folder_id_for(sid, rules) == "ID-CS"
+    out = service.auto_folder(sid, rules)
+    assert out["status"] == "connected" and out["label"] == "가상 무역 상사"  # 빈 폴더 → 바로 연결
+    assert service.folder_id_for(sid, rules) == "ID-NAME"
     assert service.auto_folder("B", rules)["label"] == "B기업"
 
 
@@ -510,11 +516,13 @@ def test_legacy_saved_gieop_link_still_valid(rules, monkeypatch):
         store.save(
             {"version": 1, "folders": {"A": {"folder_id": "ID-X", "label": "B사", "saved_at": "x"}}}
         )
-    assert service.folder_id_for("A", rules) is None  # 다른 화주 이름이면 무효
+    # 12/11: 폴더 ID로 저장된 연결은 이름을 보지 않는다(쓸 수 있는지는 드라이브를 읽는 resolve·open_url이 확인)
+    assert service.folder_id_for("A", rules) == "ID-X"
+    assert service.folder_id_for("NOPE", rules) is None  # 없는 화주면 None
 
 
 def test_stale_link_re_searched_with_new_priority(rules, monkeypatch):
-    """저장된 폴더가 없어졌거나 이름이 바뀌면 새로 찾고, 이때는 A사를 우선한다."""
+    """저장된 폴더가 없어지면 새로 찾고, 이때는 A사를 우선한다. 같은 ID가 이름만 바뀌었으면 그대로 둔다(12/11)."""
     with service.registry.locked():
         store.save(
             {
@@ -527,7 +535,7 @@ def test_stale_link_re_searched_with_new_priority(rules, monkeypatch):
     assert out["label"] == "A사" and store.load()["folders"]["A"]["folder_id"] == "ID-SA"
     _drive(monkeypatch, _tree(("A 예전", "ID-SA"), ("A기업", "ID-GI2")))  # 같은 ID지만 이름이 바뀜
     out = service.auto_folder("A", rules)
-    assert out["label"] == "A기업" and service.folder_id_for("A", rules) == "ID-GI2"
+    assert out["label"] == "A 예전" and service.folder_id_for("A", rules) == "ID-SA"
 
 
 def test_ambiguous_top_name_does_not_fall_back(rules, monkeypatch):
@@ -717,10 +725,13 @@ def test_open_url_gives_each_shippers_own_folder(rules, monkeypatch):
     assert all(m == "GET" for m, _ in seen)
 
 
-def test_open_url_new_shipper_uses_internal_alias_folder(rules, monkeypatch):
+def test_open_url_new_shipper_uses_entered_name_folder(rules, monkeypatch):
     sid = shippers.create_shipper("TEST000000007", "가상 상사", rules)["settings"]["shipper_id"]
-    _drive(monkeypatch, {INBOX_ID: [_folder("C사", "ID-C")], "ID-C": []})
-    _meta(monkeypatch, {"ID-C": {"name": "C사"}})
+    _drive(
+        monkeypatch,
+        {INBOX_ID: [_folder("C사", "ID-ALIAS"), _folder("가상 상사", "ID-C")], "ID-C": []},
+    )
+    _meta(monkeypatch, {"ID-C": {"name": "가상 상사"}})
     service.auto_folder(sid, rules)
     assert service.open_url(sid, rules)["url"].endswith("/ID-C")
 
@@ -743,7 +754,6 @@ def test_open_url_not_linked_or_login_or_missing_shipper(rules, monkeypatch):
         404,
         403,
         {"name": "A사", "trashed": True},
-        {"name": "A사 예전"},
         {"name": "A사", "mimeType": "application/pdf"},
     ],
 )
@@ -754,6 +764,15 @@ def test_open_url_unavailable_folder(rules, monkeypatch, meta):
     e = _err(service.open_url, "A", rules)
     assert (e.status, e.code) == (409, "folder_unavailable")
     assert "ID-A" not in e.message
+
+
+def test_open_url_renamed_linked_folder_still_opens(rules, monkeypatch):
+    """12/11: 연결한 폴더 이름이 지금 후보와 달라도(이름 바뀜) 접수 폴더 아래·휴지통 밖이면 연다."""
+    _drive(monkeypatch, _two_shipper_tree())
+    service.auto_folder("A", rules)
+    _meta(monkeypatch, {"ID-A": {"name": "A사 예전"}})
+    out = service.open_url("A", rules)
+    assert out["label"] == "A사 예전" and out["url"].endswith("ID-A")
 
 
 def test_open_url_drive_error_message_has_no_id(rules, monkeypatch):
@@ -840,7 +859,6 @@ def test_valid_link_not_listed_is_checked_directly_and_kept(rules, monkeypatch):
         404,  # 지워짐
         {"name": "A기업", "trashed": True},  # 휴지통
         {"name": "A기업", "parents": ["SOMEWHERE-ELSE"]},  # 접수 폴더 밖으로 옮겨짐
-        {"name": "A기업 보관"},  # 허용되지 않는 이름
     ],
 )
 def test_invalid_link_re_searched_in_order(rules, monkeypatch, meta):
@@ -954,6 +972,139 @@ def test_pick_folder_prefers_saved_link(rules, monkeypatch):
     _link_saved("A", "x2", "A기업")
     items = [_folder("A사", "x1"), _folder("A기업", "x2")]
     assert service.pick_folder("A", items, rules) == ("connected", "A기업", "x2")
-    # 저장된 폴더 이름이 허용되지 않는 이름으로 바뀌었으면 새로 찾기
+    # 12/11: 저장된 폴더 이름이 바뀌어도 같은 ID가 목록에 있으면 그 폴더(이름 맞추기는 새로 찾을 때만)
     items = [_folder("A사", "x1"), _folder("다른 이름", "x2")]
+    assert service.pick_folder("A", items, rules) == ("connected", "다른 이름", "x2")
+    # 저장된 폴더가 목록에 없으면 새로 찾기
+    items = [_folder("A사", "x1")]
     assert service.pick_folder("A", items, rules) == ("connected", "A사", "x1")
+
+
+# --- 12/11: 입력한 화주명 기준 검색 · 중복 연결 막기 · 자료가 든 폴더 확인 · 재등록 ---
+def _write_ok(monkeypatch, on: bool = True):
+    """결과물·자료 정리용 write_target이 쓰기 조건을 통과하게(접수 폴더 = 연습 드라이브). on=False면 끈다
+    (켠 채로 연결하면 기본 폴더 만들기(POST)가 돌아 이 가짜 드라이브(GET만)와 맞지 않음)."""
+    if on:
+        monkeypatch.setenv("DRIVE_WRITE_FOLDER_ID", INBOX_ID)
+    else:
+        monkeypatch.delenv("DRIVE_WRITE_FOLDER_ID", raising=False)
+    from app.core.config import get_settings
+
+    get_settings.cache_clear()
+
+
+def test_folder_linked_to_other_active_shipper_is_not_linked_again(rules, monkeypatch):
+    """맞는 이름의 폴더가 다른 활성 화주(A)에 연결돼 있으면 taken. 같은 이름 다른 폴더가 하나 더 있으면 그쪽만."""
+    sid = shippers.create_shipper("TEST000000003", "가상 상사", rules)["settings"]["shipper_id"]
+    data = store.load()
+    data["folders"]["A"] = {"folder_id": "ID-SHARED", "label": "A사", "saved_at": "x"}
+    store.save(data)
+    _drive(monkeypatch, _tree(("가상 상사", "ID-SHARED")))
+    out = service.auto_folder(sid, rules)
+    assert out["status"] == "taken" and out["label"] == "가상 상사"
+    assert service.folder_id_for(sid, rules) is None
+    _write_ok(monkeypatch)
+    assert _err(service.write_target, sid, {}, rules).code == "shipper_folder_taken"
+    _write_ok(monkeypatch, on=False)
+    # 같은 이름의 다른 폴더가 생기면 그 폴더만 후보(다른 화주 폴더는 계속 뺀다)
+    _drive(monkeypatch, _tree(("가상 상사", "ID-SHARED"), ("가상 상사", "ID-OWN")))
+    assert service.auto_folder(sid, rules)["status"] == "connected"
+    assert service.folder_id_for(sid, rules) == "ID-OWN"
+
+
+def test_two_matching_folders_are_not_chosen(rules, monkeypatch):
+    sid = shippers.create_shipper("TEST000000003", "C사", rules)["settings"]["shipper_id"]
+    _drive(monkeypatch, _tree(("C사", "ID-1"), ("C 사", "ID-2")))
+    out = service.auto_folder(sid, rules)
+    assert out["status"] == "ambiguous" and out["label"] == "C사"
+    assert service.folder_id_for(sid, rules) is None
+
+
+def test_existing_valid_link_keeps_folder_id(rules, monkeypatch):
+    """이미 유효한 연결이 있으면 같은 이름 폴더가 새로 생겨도 그 ID 그대로(다시 묻지 않음)."""
+    sid = shippers.create_shipper("TEST000000003", "C사", rules)["settings"]["shipper_id"]
+    tree = _tree(("C사", "ID-OLD"))
+    tree["ID-OLD"] = [_file("BL.pdf")]
+    _drive(monkeypatch, tree)
+    service.auto_folder(sid, rules, confirm_token=service.confirm_token_for(sid, "ID-OLD"))
+    tree[INBOX_ID].append(_folder("C사", "ID-NEW"))
+    out = service.auto_folder(sid, rules)
+    assert out["status"] == "connected" and service.folder_id_for(sid, rules) == "ID-OLD"
+
+
+def test_confirm_token_for_other_folder_does_not_link(rules, monkeypatch):
+    """확인한 뒤 폴더가 바뀌면(토큰이 지금 폴더와 다름) 연결하지 않고 다시 묻는다. 찾을 폴더가 없어지면 confirm_changed."""
+    sid = shippers.create_shipper("TEST000000003", "C사", rules)["settings"]["shipper_id"]
+    tree = _tree(("C사", "ID-1"))
+    tree["ID-1"] = [_file("BL.pdf")]
+    _drive(monkeypatch, tree)
+    token = service.auto_folder(sid, rules)["confirm_token"]
+    tree[INBOX_ID] = [_folder("C사", "ID-2")]
+    tree["ID-2"] = [_file("다른 자료.pdf")]
+    again = service.auto_folder(sid, rules, confirm_token=token)
+    assert again["status"] == "confirm_needed" and again["confirm_token"] != token
+    assert service.folder_id_for(sid, rules) is None
+    tree[INBOX_ID] = []
+    assert _err(service.auto_folder, sid, rules, again["confirm_token"]).code == "confirm_changed"
+
+
+def test_reregistered_shipper_confirms_old_folder_and_does_not_inherit(rules, monkeypatch):
+    """삭제 후 같은 화주명으로 재등록: 예전 자료가 든 폴더는 확인 뒤에만 연결. 새 id, 예전 연결·설정·DB는 잇지 않는다."""
+    old = shippers.create_shipper("TEST000000003", "C사", rules)["settings"]["shipper_id"]
+    tree = _tree(("C사", "ID-C"))
+    _drive(monkeypatch, tree)
+    assert service.auto_folder(old, rules)["status"] == "connected"  # 빈 폴더 → 바로 연결
+    tree["ID-C"] = [_folder("FGLGZ0000001", "ID-BL"), _file("메모.pdf")]
+    shippers.delete_shipper(old, rules)
+    new = shippers.create_shipper("TEST000000003", "C사", rules)["settings"]["shipper_id"]
+    assert new != old and service.folder_id_for(new, rules) is None
+    asked = service.auto_folder(new, rules)
+    assert asked["status"] == "confirm_needed" and asked["reregistered"] is True
+    assert asked["items"] == [] and "ID-C" not in json.dumps(asked)
+    out = service.auto_folder(new, rules, confirm_token=asked["confirm_token"])
+    assert out["status"] == "connected" and service.folder_id_for(new, rules) == "ID-C"
+    assert old not in store.load()["folders"]  # 삭제된 화주 연결은 되살리지 않음
+    from app.core.storage import work_db
+
+    assert work_db.list_rows(new) == []  # 과거 작업 DB는 잇지 않음
+
+
+def test_new_shipper_with_empty_folder_is_not_marked_reregistered(rules, monkeypatch):
+    sid = shippers.create_shipper("TEST000000003", "C사", rules)["settings"]["shipper_id"]
+    assert service.reregistered(sid) is False
+    _drive(monkeypatch, _tree(("C사", "ID-C")))
+    assert service.auto_folder(sid, rules)["status"] == "connected"
+
+
+def test_every_entry_uses_same_linked_folder_id(rules, monkeypatch):
+    """폴더 열기·접수 목록·자료 폴더 정리(write_target)·자료 찾기(pick_folder)가 같은 연결 폴더 ID를 쓴다.
+    연결(확인) 전에는 pick_folder도 자료가 든 폴더를 고르지 않는다."""
+    sid = shippers.create_shipper("TEST000000003", "C사", rules)["settings"]["shipper_id"]
+    tree = _tree(("C사", "ID-C"), ("K사", "ID-ALIAS"))  # 내부 가명 폴더가 있어도 쓰지 않음
+    tree["ID-C"] = [_file("BL.pdf")]
+    _drive(monkeypatch, tree)
+    _meta(monkeypatch, {"ID-C": {"name": "C사"}})
+    _write_ok(monkeypatch)
+    assert service.pick_folder(sid, tree[INBOX_ID], rules)[0] == "confirm_needed"
+    assert _err(service.write_target, sid, {}, rules).code == "shipper_folder_unconfirmed"
+    assert _err(service.open_url, sid, rules).code == "folder_not_linked"
+    _write_ok(monkeypatch, on=False)
+    token = service.auto_folder(sid, rules)["confirm_token"]
+    assert service.auto_folder(sid, rules, confirm_token=token)["status"] == "connected"
+    assert service.folder_id_for(sid, rules) == "ID-C"
+    assert service.open_url(sid, rules)["url"].endswith("/ID-C")
+    _write_ok(monkeypatch)
+    assert service.write_target(sid, {}, rules) == ("ID-C", "C사")
+    assert service.pick_folder(sid, tree[INBOX_ID], rules) == ("connected", "C사", "ID-C")
+
+
+def test_base_shippers_keep_existing_links(rules, monkeypatch):
+    """A·B(화주명 없는 기본 화주)는 예전 가명 기준과 저장된 연결 그대로."""
+    data = store.load()
+    data["folders"]["A"] = {"folder_id": "ID-AG", "label": "A기업", "saved_at": "x"}
+    store.save(data)
+    _drive(monkeypatch, _tree(("A기업", "ID-AG"), ("A사", "ID-AS"), ("B사", "ID-BS")))
+    assert service.auto_folder("A", rules)["label"] == "A기업"
+    assert service.folder_id_for("A", rules) == "ID-AG"
+    assert service.auto_folder("B", rules)["status"] == "connected"
+    assert service.folder_id_for("B", rules) == "ID-BS"

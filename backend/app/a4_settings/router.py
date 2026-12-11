@@ -17,26 +17,35 @@ GET  /settings/shippers/{id}/unconfirmed       저장 전 경고: 확정(확인�
 GET  /settings/shippers/{id}/rule-versions/{vid|current|held/{key}}/history.xlsx  검역이력 엑셀(파일 이름 = 버전 이름, 12/05)
 POST /settings/shippers/{id}/rule-versions/{vid}/valid-to  마지막 날 수정 줄 추가(지우기·고치기 없음, HS 결정 12/04)
 GET  /settings/shippers/{id}/drive-folder 드라이브 접수 폴더 자동 연결·안의 항목(가명·가린 이름만, ID 없음, 조회만) — 12/02
+POST /settings/shippers/{id}/drive-folder/confirm 자료가 든 화주 폴더 사용 확인 → 같은 폴더일 때만 연결(토큰, ID 없음) — 12/11
 GET  /settings/shippers/{id}/drive-folder/open-url [폴더 열기] 연결 폴더 열기 주소(주소에만 폴더 ID, 읽기만) — 12/09
-POST /settings/shippers/{id}/drive-folder/base-folders 신규 화주 기본 폴더 3개 중 없는 것만 다시 준비(연습 드라이브만) — 12/09
+POST /settings/shippers/{id}/drive-folder/base-folders 신규 화주 드라이브 준비 [다시 시도]: 화주명 폴더·기본 폴더 4개 중 없는 것만(연습 드라이브만) — 12/09·12/11
 POST /settings/shippers/{id}/folder-search-check  자료 폴더 검색 기준 [검색 확인]: 저장된 기준의 실제 폴더 1개로 실제 검색(읽기만) — 12/07
 POST /settings/shippers/{id}/reference-upload/inspect   파일 내용 확인(선적서류 종류·B/L 근거, PC 안에서만) — 12/10
 POST /settings/shippers/{id}/reference-upload/classify  '자료 폴더 정리' 자동 분류(파일별 모델·실적·근거, Drive 안 봄) — 12/10
 POST /settings/shippers/{id}/reference-upload/preview   묶음별 배치 경로 미리보기(Drive 읽기만) — 12/10
 POST /settings/shippers/{id}/reference-upload           사본 저장(작업별 결과: 새로 업로드·이미 배치됨·실패·미처리) — 12/10
 GET  /settings/shippers/{id}/reference-upload/progress  사본 저장 진행(실제 처리한 작업 수) — 12/10
+POST /settings/shippers/{id}/intake-download            [서류 다운로드 받기] 체크한 선적서류 파일 → 1개는 그대로·여러 개는 ZIP(읽기만) — 12/11
+GET  /settings/shippers/{id}/intake-download/{file_id}  위에서 만든 파일 받기(한 번 받으면 지움) — 12/11
 """
 
 import json
 import logging
 from datetime import date
+from typing import Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, ValidationError
 from pydantic import Field as PField
 
-from app.a4_settings.drive_folders import reference_upload, shipping_upload
+from app.a4_settings.drive_folders import (
+    copy_upload,
+    intake_download,
+    reference_upload,
+    shipping_upload,
+)
 from app.a4_settings.drive_folders import service as drive_folders
 from app.a4_settings.dry_run.service import dry_run
 from app.a4_settings.engine.service import view_rules
@@ -96,11 +105,34 @@ def shippers(request: Request) -> list[dict]:
 
 @router.post("/shippers")
 def create(body: NewShipper, request: Request) -> dict:
-    return shared.create(body.customs_code, body.shipper_name, _token(request), service.RULES_DIR)
+    """화주 등록 → 이어서 드라이브 준비(12/11). 드라이브가 실패해도 등록은 그대로 성공이고 drive_setup에 이유만 담는다
+    (화면: '화주 등록 완료 / 드라이브 준비 실패', ⚙ 화주설정에서 [다시 시도])."""
+    token = _token(request)
+    _pull(
+        request
+    )  # 공유 표 상태(다른 PC 추가·삭제)를 사본에 먼저 맞춘 뒤 미리 검사와 같은 기준으로 판단한다
+    checked = service.check_new_shipper(body.customs_code, body.shipper_name)
+    if checked["code"]["reason"] == service.DELETED_SHARED:
+        # 공유 표에 이 PC가 만든 같은 부호 화주가 살아 있음 → 공유 표 호출 전에 실제 이유로 알린다('다른 PC' 아님)
+        raise AppError("deleted_not_synced", checked["code"]["message"], 409)
+    try:
+        out = shared.create(body.customs_code, body.shipper_name, token, service.RULES_DIR)
+    except AppError as e:
+        # 공유 표가 '이미 있음'이라고 하면(shared.create가 받기를 마친 뒤) 같은 기준으로 다시 보고 실제 이유를 고른다.
+        # 이 PC에서 삭제한 화주의 부호면 그 이유로, 아니면 원래 문구('다른 PC에서 추가' — 이 PC 등록부에 없는 부호)
+        if e.code == "exists":
+            again = service.check_new_shipper(body.customs_code, body.shipper_name)
+            if again["code"]["reason"] == service.DELETED_SHARED:
+                raise AppError("deleted_not_synced", again["code"]["message"], 409) from None
+        raise
+    sid = str((out.get("settings") or {}).get("shipper_id") or "")
+    out["drive_setup"] = drive_folders.prepare_drive(sid) if sid else None
+    return out
 
 
 @router.post("/shippers/check")
-def check(body: NewShipper) -> dict:
+def check(body: NewShipper, request: Request) -> dict:
+    _pull(request)  # 등록과 같은 기준: 공유 표 상태를 사본에 맞춘 뒤 판단(받기는 15초에 한 번만)
     return service.check_new_shipper(body.customs_code, body.shipper_name)
 
 
@@ -237,6 +269,18 @@ def drive_folder(shipper_id: str) -> dict:
     return drive_folders.auto_folder(shipper_id)
 
 
+class DriveFolderConfirmIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    token: str = PField(min_length=1, max_length=64)
+
+
+@router.post("/shippers/{shipper_id}/drive-folder/confirm")
+def drive_folder_confirm(shipper_id: str, body: DriveFolderConfirmIn) -> dict:
+    """[이 폴더 연결](12/11): 자료가 든 화주 폴더(confirm_needed)를 담당자가 확인하면 연결한다. 토큰이 지금 찾은 폴더와
+    같을 때만 연결하고(폴더가 바뀌었으면 confirm_changed), 폴더 ID만 저장한다. 과거 작업 DB 자료는 이어받지 않는다."""
+    return drive_folders.auto_folder(shipper_id, confirm_token=body.token)
+
+
 @router.get("/shippers/{shipper_id}/drive-folder/open-url")
 def drive_folder_open_url(shipper_id: str) -> dict:
     """[폴더 열기]: 이 화주에 연결된 드라이브 폴더 열기 주소(주소에 폴더 ID 포함 — 이 응답만 예외, 새 탭 링크로만 씀)."""
@@ -245,10 +289,41 @@ def drive_folder_open_url(shipper_id: str) -> dict:
 
 @router.post("/shippers/{shipper_id}/drive-folder/base-folders")
 def drive_folder_base_folders(shipper_id: str) -> dict:
-    """신규 화주 기본 폴더(현품사진 및 한글표시 사항·결과물·처리완료) 중 없는 것만 다시 준비 → {state, created, reason}.
-    자동 준비(처음 연결 때)가 실패했을 때 화면 [기본 폴더 다시 준비]가 부른다. 기본 화주(A사·B사)는 not_applicable."""
+    """신규 화주 드라이브 준비 [다시 시도](12/11): 등록 때와 같은 prepare_drive — 화주명 폴더(없으면 만들고 연결) →
+    기본 폴더 4개(선적서류·현품사진 및 한글표시 사항·결과물·처리완료) 중 없는 것만 → {state, reason, label, folder_created,
+    created}. 이미 있는 것은 다시 쓰므로 여러 번 눌러도 중복되지 않는다. 기본 화주(A사·B사)는 not_applicable."""
     service.get_shipper(shipper_id)  # 없는 화주면 404
-    return drive_folders.prepare_base_folders(shipper_id)
+    return drive_folders.prepare_drive(shipper_id)
+
+
+class IntakePick(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key: str = PField(min_length=1, max_length=200)
+    ref: str = PField(min_length=1, max_length=200)
+
+
+class IntakeDownloadIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    files: list[IntakePick] = PField(min_length=1, max_length=intake_download.MAX_FILES)
+
+
+@router.post("/shippers/{shipper_id}/intake-download")
+def intake_download_prepare(shipper_id: str, body: IntakeDownloadIn) -> dict:
+    """[서류 다운로드 받기](12/11): 이 화주 '선적서류' 안 접수 폴더(KHS 목록)에서 체크한 파일만 받아 둔다.
+    PC 저장만 — 행 생성·가져옴 기록·드라이브 이동·삭제 없음."""
+    service.get_shipper(shipper_id)  # 없는 화주면 404
+    return intake_download.prepare(shipper_id, [p.model_dump() for p in body.files])
+
+
+@router.get("/shippers/{shipper_id}/intake-download/{file_id}")
+def intake_download_take(shipper_id: str, file_id: str) -> Response:
+    name, data = intake_download.take(shipper_id, file_id)
+    kind = "application/zip" if name.lower().endswith(".zip") else "application/octet-stream"
+    return Response(
+        data,
+        media_type=kind,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"},
+    )
 
 
 class ReferenceItem(BaseModel):
@@ -262,10 +337,19 @@ class ReferenceItem(BaseModel):
     send: bool = True  # False = 이미 배치한 파일(분류 근거로만, 보내지 않음)
     sha256: str = ""  # JSON이 아닌 파일: 내용 확인(/inspect) 결과 키. 선적서류 판별에 쓴다(12/10)
     bl: str = ""  # 선적서류 B/L 담당자 지정(내용 근거와 다르면 받지 않음)
+    # 다른 화주에 등록된 실적번호를 담당자가 확인함(12/11). 개발·프로토타입 모드에서만 경고로 바꾸고, 운영 모드는 무시(차단 유지)
+    other_ok: bool = False
+    # 배치 위치 직접 지정(12/11): ''=자동 · product=현품사진 및 한글표시 사항 · shipping=선적서류. 파일(묶음)마다.
+    # 원본 내용과 반대면 place_force(담당자 재확인)가 있어야 받는다. 필수 정보·소유권·동명 충돌 검사는 그대로
+    place: Literal["", "product", "shipping"] = ""
+    place_force: bool = False
 
 
 class ReferenceItems(BaseModel):
     items: list[ReferenceItem]
+    # 단순 사본 저장 목적지(12/11 HS): product = 현품사진 및 한글표시 사항 · shipping = 선적서류. 있으면 고른 파일·폴더 전체를
+    # 그 아래에 그대로 복사(copy_upload, 자동 분류·실적 검사 없음). 비어 있으면 예전 자동 분류 방식
+    dest: Literal["", "product", "shipping"] = ""
 
 
 def _upload_names(files: list[UploadFile], names: str) -> list[str]:
@@ -313,7 +397,10 @@ def classify_reference_upload(shipper_id: str, body: ReferenceItems) -> dict:
 def preview_reference_upload(shipper_id: str, body: ReferenceItems) -> dict:
     """묶음별 배치 경로 미리보기(Drive 읽기만) + 저장에 쓸 key."""
     service.get_shipper(shipper_id)
-    return reference_upload.plan(shipper_id, [i.model_dump() for i in body.items])
+    items = [i.model_dump() for i in body.items]
+    if body.dest:
+        return copy_upload.plan(shipper_id, body.dest, items)
+    return reference_upload.plan(shipper_id, items)
 
 
 @router.post("/shippers/{shipper_id}/reference-upload")
@@ -323,17 +410,26 @@ def save_reference_upload(
     key: str = Form(...),
     items: str = Form(...),
     names: str = Form(""),
+    dest: str = Form(""),
 ) -> dict:
-    """미리보기와 같은 분류·경로일 때만(key) 사본 저장. items = 고른 파일 전체(JSON 글자, send·담당자 지정),
+    """미리보기와 같은 분류·경로일 때만(key) 사본 저장. dest가 있으면 그 목적지에 전체 단순 사본(copy_upload). items = 고른 파일 전체(JSON 글자, send·담당자 지정),
     files = send인 파일만."""
     service.get_shipper(shipper_id)
     try:
-        parsed = ReferenceItems.model_validate({"items": json.loads(items)})
+        parsed = ReferenceItems.model_validate({"items": json.loads(items), "dest": dest})
     except (ValueError, ValidationError):
         raise AppError("invalid_files", "보낸 파일 목록을 확인하세요.", 422) from None
     payloads = {n: f.file.read() for f, n in zip(files, _upload_names(files, names), strict=True)}
     if sorted(payloads) != sorted(i.name for i in parsed.items if i.send):
         raise AppError("invalid_files", "보낸 파일과 목록이 다릅니다.", 422)
+    if parsed.dest:
+        return copy_upload.plan(
+            shipper_id,
+            parsed.dest,
+            [i.model_dump() for i in parsed.items],
+            key=key,
+            payloads=payloads,
+        )
     return reference_upload.plan(
         shipper_id, [i.model_dump() for i in parsed.items], key=key, payloads=payloads
     )

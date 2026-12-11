@@ -5,6 +5,8 @@
 // 입력이 바뀌면 이전 검사 결과를 버리고 300ms 뒤 POST /settings/shippers/check 로 형식·중복을 미리 본다.
 // 최종 판단은 서버 등록(POST /settings/shippers)의 재검사. 기업 설정 › 규칙 설정(ShipperList)과
 // 화주 선택·관리(ShipperPicker)가 같이 쓴다. 담당: JUJ
+// 12/11: 등록하면 서버가 이어서 드라이브 폴더(입력한 화주명 + 기본 폴더 4개)를 준비한다. 준비가 끝나면 바로 닫고,
+// 실패·확인 필요면 '화주 등록 완료 / 드라이브 준비 실패'를 나눠 보인 뒤 [확인]으로 닫는다(다시 시도는 화주설정에서).
 import { useEffect, useState, type CSSProperties } from "react";
 
 import { Button } from "@/components/ui/Button";
@@ -12,10 +14,17 @@ import { Modal } from "@/components/ui/Modal";
 import { ErrorLine, Notice } from "@/components/ui/StateBox";
 import { colors, font, radius, space } from "@/components/ui/tokens";
 import { ApiError } from "@/lib/api/client";
-import { checkNewShipper, createShipper, type NewShipperCheck, type NewShipperField } from "@/lib/api/settings";
+import {
+  checkNewShipper,
+  createShipper,
+  type DriveSetupResult,
+  type NewShipperCheck,
+  type NewShipperField,
+} from "@/lib/api/settings";
 import { SETTINGS } from "@/lib/text/settings";
 
 const N = SETTINGS.newShipper;
+const DR = SETTINGS.drive;
 const DEBOUNCE_MS = 300;
 
 type CheckState =
@@ -48,6 +57,8 @@ export function NewShipperDialog({
   const [nonce, setNonce] = useState(0); // 409 뒤 다시 검사
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  // 등록은 끝났지만 드라이브 준비가 끝나지 않은 경우의 결과(이때는 입력란 대신 결과만 보인다)
+  const [created, setCreated] = useState<{ id: string; setup: DriveSetupResult } | null>(null);
 
   const codeT = code.trim();
   const nameT = name.trim();
@@ -87,7 +98,14 @@ export function NewShipperDialog({
     setError(null);
     try {
       const out = await createShipper(codeT, nameT);
-      onCreated(String(out.settings.shipper_id));
+      const id = String(out.settings.shipper_id);
+      const setup = out.drive_setup;
+      if (setup && setup.state !== "ready" && setup.state !== "not_applicable") {
+        setCreated({ id, setup }); // 등록 완료 / 드라이브 준비 실패를 나눠 보인 뒤 [확인]으로 닫는다
+        setBusy(false);
+        return;
+      }
+      onCreated(id);
     } catch (e) {
       setError(e); // 입력값은 그대로 둔다
       setBusy(false);
@@ -154,6 +172,33 @@ export function NewShipperDialog({
       </span>
     </div>
   );
+
+  if (created) {
+    const { setup } = created;
+    const failed = setup.state === "failed";
+    return (
+      <Modal
+        title={N.title}
+        onClose={() => onCreated(created.id)}
+        width={530}
+        footer={
+          <Button variant="primary" onClick={() => onCreated(created.id)}>
+            {N.ok}
+          </Button>
+        }
+      >
+        <div role="status" data-testid="new-shipper-registered" style={{ color: colors.ok, fontWeight: 600 }}>
+          ✓ {N.registered}
+        </div>
+        <div role="alert" data-testid="new-shipper-drive" style={{ color: colors.mismatch, marginTop: space.sm }}>
+          {failed
+            ? N.driveFailed(DR.baseReasons[setup.reason] ?? DR.baseReasonDefault)
+            : N.driveCheck(setup.label)}
+        </div>
+        <Notice>{N.driveLater}</Notice>
+      </Modal>
+    );
+  }
 
   return (
     <Modal
