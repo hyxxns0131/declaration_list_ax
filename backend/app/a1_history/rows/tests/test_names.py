@@ -22,3 +22,22 @@ def test_switch_changes_row_but_keeps_final():
     r.cells[C_NAME_KO].final_value = "담당자 이름"
     apply_name_style([r], merge_rules({}, {"product_name_with_model": True}, "T"))
     assert r.text(C_NAME_KO) == "담당자 이름"
+
+
+def test_english_model_tag_matches_korean():
+    from app.a1_history.rows.names import style_name_en
+
+    # 앞이 같은 다른 모델(FGSMR)은 떼고 이 행 모델(FGB)만
+    assert (
+        style_name_en("RICE COOKER(CR-0675FGSMR)", "CR-0675FGB", True) == "RICE COOKER(CR-0675FGB)"
+    )
+    assert style_name_en("RICE COOKER(CR-0675FGB)", "CR-0675FGB", True) == "RICE COOKER(CR-0675FGB)"
+    assert style_name_en("RICE COOKER", "CR-0675FGB", True) == "RICE COOKER(CR-0675FGB)"
+    assert style_name_en("SPARE PARTS FOR RICE COOKER(CR-1)", "CR-0675FGB", True) == (
+        "SPARE PARTS FOR RICE COOKER(CR-0675FGB)"
+    )
+    # 낱말 괄호는 모델이 아님
+    assert style_name_en("BOWL(WHITE)", "AB-100", True) == "BOWL(WHITE)(AB-100)"
+    # 모델을 붙이지 않는 화주: 다른 모델만 뗌
+    assert style_name_en("BOWL(XY-200)", "AB-100", False) == "BOWL"
+    assert style_name_en("BOWL(AB-100)", "AB-100", False) == "BOWL(AB-100)"
