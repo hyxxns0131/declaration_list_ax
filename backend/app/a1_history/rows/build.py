@@ -161,10 +161,19 @@ def pair_lines(ci: ParsedDocument | None, pl: ParsedDocument | None) -> list[_Li
     return out
 
 
-def merge_same_model(lines: list[DocumentLine]) -> tuple[list[DocumentLine], list[int]]:
+def merge_note(qtys: list[float | None]) -> str:
+    """합친 줄 비고(12/12 LSY): '같은 모델 CI 2줄 합침 (900 + 1)'. 수량을 모르는 줄은 '?'."""
+    parts = " + ".join("?" if q is None else f"{q:g}" for q in qtys)
+    return f"같은 모델 CI {len(qtys)}줄 합침 ({parts})"
+
+
+def merge_same_model(
+    lines: list[DocumentLine], qtys: dict[int, list[float | None]] | None = None
+) -> tuple[list[DocumentLine], list[int]]:
     """같은 B/L에서 모델·부분품 여부·색이 같은 줄을 한 줄로(12/12 SAMC: 담당자 검역이력은 CI 900개 줄 + 무상 1개 줄을
     한 행 901개로 씀). 수량·카톤·순중량·금액은 합계(하나라도 모르면 비움), 카톤당 수량은 같을 때만.
-    돌려주는 두 번째 값 = 새 줄마다 원래 첫 줄의 번호(출처 찾기용). 모델이 빈 줄은 합치지 않는다."""
+    돌려주는 두 번째 값 = 새 줄마다 원래 첫 줄의 번호(출처 찾기용). 모델이 빈 줄은 합치지 않는다.
+    qtys를 주면 합친 줄 번호 → 원래 줄 수량들을 채운다(비고 '…줄 합침'용)."""
     out: list[DocumentLine] = []
     first: list[int] = []
     key_at: dict[tuple, int] = {}
@@ -177,6 +186,8 @@ def merge_same_model(lines: list[DocumentLine]) -> tuple[list[DocumentLine], lis
             first.append(i)
             continue
         m = out[key_at[key]]
+        if qtys is not None:
+            qtys.setdefault(key_at[key], [lines[first[key_at[key]]].pcs()]).append(ln.pcs())
         for f in ("quantity", "cartons", "net_kg", "amount"):
             a, b = getattr(m, f), getattr(ln, f)
             setattr(m, f, None if a is None or b is None else a + b)
@@ -231,7 +242,9 @@ def build_rows(
     present = {d.doc_type for d in docs}
     bl_no = find_bl(docs)
     pairs = pair_lines(ci, pl)
-    lines, first = merge_same_model([p.merged() for p in pairs])
+    qtys: dict[int, list[float | None]] = {}
+    lines, first = merge_same_model([p.merged() for p in pairs], qtys)
+    merged_qtys = {id(lines[i]): q for i, q in qtys.items()}
     src_of = {id(m): pairs[i] for m, i in zip(lines, first, strict=True)}
 
     merged_parts = None
@@ -344,6 +357,8 @@ def build_rows(
         if in_line and not line.outer_color and in_line.outer_color:
             row.set_ai(OUTER_COLOR_COLUMN, in_line.outer_color, _ev(intake, "입고리스트 외색"))
 
+        if id(line) in merged_qtys:
+            row.set_note("합침", merge_note(merged_qtys[id(line)]))
         if merged_parts and line is merged_parts.line:
             row.part_lines = merged_parts.part_lines
             row.set_note(

@@ -27,3 +27,13 @@ def test_not_merged_when_color_part_or_no_model_differs():
     ]
     out, _ = merge_same_model(lines)
     assert len(out) == 5
+
+
+def test_merge_note_counts():
+    from app.a1_history.rows.build import merge_note
+
+    a = DocumentLine(model="CAF-1", quantity=900)
+    b = DocumentLine(model="CAF-1", quantity=1)
+    qtys: dict = {}
+    merge_same_model([a, b], qtys)
+    assert merge_note(qtys[0]) == "같은 모델 CI 2줄 합침 (900 + 1)"
