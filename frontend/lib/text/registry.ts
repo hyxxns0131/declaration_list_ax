@@ -13,6 +13,9 @@ export const REGISTRY = {
     cols: { no: "번호·업소", shipper: "화주", expires: "만료일", days: "남은 날", mail: "메일" },
     none: "없음",
     boxTitle: { factory_code: "해외제조업소 코드", record: "정밀검사 실적" },
+    // 홈 만료 기간 3칸(12/11 SAMC 회의): 왼쪽 카드·오른쪽 목록 단추 공통 이름
+    periods: { near: "1개월 이내", later: "1~3개월 사이", year: "1년" },
+    periodsLabel: "만료 기간",
     expired: (f: number, r: number) => `이미 만료 ${f + r}건 (코드 ${f} · 실적 ${r}) — 펼쳐서 보기`,
     below: (name: string) => `아래로 내리면 자세히 (지금 고른 화주: ${name})`,
     factoryDetail: "해외제조업소 코드 자세히",
