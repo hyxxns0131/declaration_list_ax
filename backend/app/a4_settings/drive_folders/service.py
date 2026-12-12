@@ -43,6 +43,7 @@ import hashlib
 import json
 import logging
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -607,6 +608,8 @@ def prepare_base_folders(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
 SETUP_KEY = "setup"  # store 최상위 {화주 id: {state, reason, at}} — 연결 전에도 남는 준비 기록(이유 코드만, 이름·ID 없음)
 SETUP_READY = "ready"
 SETUP_FAILED = "failed"
+# 새로 만든 폴더가 검색에 보일 때까지 기다리는 간격(드라이브 검색 지연)
+CREATE_SEARCH_RETRY_SEC = (1.5, 3.0, 5.0)
 
 
 def can_prepare(shipper_id: str, rules_dir: Path = RULES_DIR) -> bool:
@@ -680,6 +683,13 @@ def prepare_drive(shipper_id: str, rules_dir: Path = RULES_DIR) -> dict:
             found = resolve(
                 shipper_id, h, rules_dir
             )  # 다시 찾아 하나일 때만 연결(그사이 생긴 같은 이름이면 고르지 않음)
+            # 드라이브 검색은 방금 만든 폴더를 몇 초 늦게 보여 준다(12/12 HS: 만들었는데 not_found → '확인 필요').
+            # 못 찾으면 잠깐 기다렸다 다시 찾는다(다시 만들지는 않음)
+            for wait in CREATE_SEARCH_RETRY_SEC:
+                if found[0] != NOT_FOUND:
+                    break
+                time.sleep(wait)
+                found = resolve(shipper_id, h, rules_dir)
         if found[0] != CONNECTED:
             out["state"] = found[0]
             out["label"] = found[1]

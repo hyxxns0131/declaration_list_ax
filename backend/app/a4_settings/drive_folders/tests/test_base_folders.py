@@ -396,3 +396,25 @@ def test_api_register_success(rules, practice, monkeypatch):
         "folder_created": True,
         "created": BASE,
     }
+
+
+def test_new_folder_found_after_search_lag(rules, practice, monkeypatch):
+    """12/12 HS: 드라이브 검색이 방금 만든 폴더를 늦게 보여 줘 '확인 필요'가 뜨던 문제 — 잠깐 기다렸다 다시 찾는다(다시 만들지 않음)."""
+    sid = _register(rules)
+    tree = _standard_tree()
+    fake = FakeDrive(monkeypatch, tree)
+    real = service.resolve
+    calls = {"n": 0}
+
+    def lagging(*a, **k):
+        calls["n"] += 1
+        if calls["n"] == 2:  # 만든 직후 첫 검색만 못 찾음
+            return (service.NOT_FOUND, "D사")
+        return real(*a, **k)
+
+    monkeypatch.setattr(service, "resolve", lagging)
+    monkeypatch.setattr(service.time, "sleep", lambda s: None)
+    out = service.prepare_drive(sid, rules)
+    assert out["state"] == "ready" and out["folder_created"] is True
+    assert len(_inbox_named(tree, "D사")) == 1  # 폴더는 한 번만 만든다
+    assert fake is not None

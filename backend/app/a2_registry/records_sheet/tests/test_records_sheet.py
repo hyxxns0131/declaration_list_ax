@@ -128,11 +128,19 @@ def test_sync_without_folder_or_login(monkeypatch):
     assert rs.sync("A")["ok"] is False
 
 
-def test_sync_writes_once_then_skips(monkeypatch, tmp_path):
+def _fake_google(monkeypatch, tmp_path, recs: list[Record]):
+    """가짜 구글 시트 + 메모리 실적. → (시트 값 전체, 호출 기록, 저장 기록)"""
     calls: list[tuple[str, str]] = []
+    sheet: list[list[str]] = []  # 시트에 지금 들어 있는 값(1행부터)
+    saved: list[tuple[str, dict]] = []
 
     def fake_call(method, url, h, **kw):
         calls.append((method, url))
+        if method == "PUT" and "/values/A1" in url:
+            sheet[:] = [list(r) for r in kw["json"]["values"]]
+            return {}
+        if method == "GET" and url.endswith(f"/values/A{rs.TOP + 1}:ZZ"):
+            return {"values": sheet[rs.TOP :]}
         if method == "POST" and url == rs.DRIVE_FILES:
             return {"id": "S1", "webViewLink": "u"}
         if method == "GET" and url == rs.DRIVE_FILES:
@@ -141,19 +149,85 @@ def test_sync_writes_once_then_skips(monkeypatch, tmp_path):
             return {"id": "S1", "webViewLink": "u"}
         return {}
 
+    def update(no, changes):
+        saved.append((no, changes))
+        for i, r in enumerate(recs):
+            if r.record_no == no:
+                recs[i] = r.model_copy(update=changes)
+
+    from app.a1_history.fill import service as fill_service
+
+    monkeypatch.setattr(fill_service, "fill", lambda sid: {"judged": 0})
     monkeypatch.setattr(rs, "folder_id", lambda: "root")
     monkeypatch.setattr(rs.google_auth, "headers", lambda: {"Authorization": "x"})
     monkeypatch.setattr(rs, "shipper_folder", lambda root, sid, h: "fA")
-    monkeypatch.setattr(rs, "_records", lambda sid: _recs())
+    monkeypatch.setattr(rs, "_records", lambda sid: list(recs))
+    monkeypatch.setattr(rs.records, "update_record", update)
+    monkeypatch.setattr(rs, "alias_values", lambda v: v)
     monkeypatch.setattr(rs, "_cache_path", lambda: tmp_path / "record_sheets.json")
     monkeypatch.setattr(rs, "_call", fake_call)
+    return sheet, calls, saved
+
+
+def _sheet_row(sheet: list[list[str]], no: str) -> list[str]:
+    return next(r for r in sheet if len(r) > rs.ID_COL and r[rs.ID_COL].startswith(no + "|"))
+
+
+def test_sync_always_rewrites(monkeypatch, tmp_path):
+    sheet, calls, _ = _fake_google(monkeypatch, tmp_path, _recs())
     first = rs.sync("A")
-    assert first["ok"] and not first.get("unchanged") and first["rows"] == 2
+    assert first["ok"] and first["rows"] == 2 and first["pulled"] == 0
     assert any(m == "PUT" for m, _ in calls)
+    assert rs.two_way.ID_HEAD in sheet[rs.TOP + 2]  # 머리글 줄 맨 끝(숨긴 열)
     calls.clear()
-    second = rs.sync("A")
-    assert second["unchanged"] is True
-    assert not any(m == "PUT" for m, _ in calls)
+    # 바뀐 값이 없어도 건너뛰지 않고 매번 다시 쓴다(HS 12/11) — id 없이 시트에 더한 줄은 남지 않는다
+    sheet.append(["다른 PC 값"])
+    assert rs.sync("A")["ok"]
+    assert any(m == "PUT" for m, _ in calls)
+    assert ["다른 PC 값"] not in sheet
+
+
+def test_sheet_edit_goes_to_program(monkeypatch, tmp_path):
+    """시트에서 고친 칸 → 프로그램 저장(양방향, HS 12/11). 고칠 수 없는 칸은 가져오지 않는다."""
+    recs = _recs()
+    sheet, _, saved = _fake_google(monkeypatch, tmp_path, recs)
+    rs.sync("A")
+    memo = rs.HEADERS.index("비고")
+    row = _sheet_row(sheet, "202000000002")
+    row[memo] = "시트 메모"
+    row[rs.HEADERS.index("실적접수번호")] = "999"  # 고칠 수 없는 칸
+    out = rs.sync("A")
+    assert out["pulled"] == 1 and out["conflicts"] == 0
+    assert saved == [("202000000002", {"memo": "시트 메모"})]
+    assert next(r for r in recs if r.record_no == "202000000002").memo == "시트 메모"
+    assert _sheet_row(sheet, "202000000002")[memo] == "시트 메모"  # 다시 쓴 시트에도 그대로
+    assert rs.sync("A")["pulled"] == 0  # 한 번 가져온 값은 다시 가져오지 않는다
+
+
+def test_both_changed_keeps_program(monkeypatch, tmp_path):
+    recs = _recs()
+    sheet, _, saved = _fake_google(monkeypatch, tmp_path, recs)
+    rs.sync("A")
+    memo = rs.HEADERS.index("비고")
+    _sheet_row(sheet, "202000000002")[memo] = "시트 값"
+    recs[1] = recs[1].model_copy(update={"memo": "프로그램 값"})
+    out = rs.sync("A")
+    assert out["pulled"] == 0 and out["conflicts"] == 1 and not saved
+    assert _sheet_row(sheet, "202000000002")[memo] == "프로그램 값"
+
+
+def test_sheet_read_fail_does_not_overwrite(monkeypatch, tmp_path):
+    sheet, calls, _ = _fake_google(monkeypatch, tmp_path, _recs())
+    rs.sync("A")
+
+    def broken(method, url, h, **kw):
+        if method == "GET" and "/values/" in url:
+            raise AppError("google_error", "읽기 실패", 502)
+        return {"id": "S1", "webViewLink": "u"}
+
+    monkeypatch.setattr(rs, "_call", broken)
+    out = rs.sync("A")
+    assert out["ok"] is False and "읽지 못해" in out["reason"]
 
 
 def test_expiry_edit_moves_approval(monkeypatch):

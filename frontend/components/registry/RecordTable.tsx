@@ -1,5 +1,5 @@
 "use client";
-// 실적 표 (DESIGN 6장): 만료 실적은 취소선 + 회색. 행 수정·승인일 조회·서류검사 내역 펼치기. 담당: YHS
+// 실적 표 (DESIGN 6장): 만료 실적은 취소선 + 회색. 행 수정·승인일 조회·서류검사 내역 펼치기. 담당: KHS(12/04까지 YHS)
 // 12/07(HS 요청): 표는 실적접수번호·상태만, [자세히 보기]를 누르면 제조업소·재질·날짜·성적서·서류검사 내역·수정 버튼을 팝업으로 띄운다.
 import { Fragment, type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";

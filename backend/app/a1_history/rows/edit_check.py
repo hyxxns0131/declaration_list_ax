@@ -122,6 +122,16 @@ def date_order_error(row: HistoryRow) -> str:
     return ""
 
 
+def changed(cell: Field | None) -> bool:
+    """담당자가 실제로 값을 바꾼 칸인지. 저장만 하고 값이 프로그램 값과 같으면 고친 칸이 아니다(HS 12/11:
+    B/L 칸을 열었다 그대로 저장하거나 [취소]로 되돌린 칸에 '수정' 테두리가 붙던 문제)."""
+    return (
+        cell is not None
+        and cell.final_value is not None
+        and not _same(cell.final_value, cell.ai_value)
+    )
+
+
 # ── 2. 서류 대조 ──
 def doc_values(items: list[dict], column: str) -> list[tuple[str, object]]:
     """이 칸 서류 대조 항목의 원본 값 [(서류, 값)] — B/L·CI·PL."""
@@ -160,7 +170,7 @@ def odd_one_out(rows: list[HistoryRow], column: str) -> list[HistoryRow]:
     if len(vals) > 2 and len(single) == 1:
         return [r for r, v in vals if v == single[0]]
     if len(vals) == 2:
-        return [r for r, _ in vals if (c := r.cells.get(column)) and c.final_value is not None]
+        return [r for r, _ in vals if changed(r.cells.get(column))]
     return []
 
 
@@ -194,7 +204,7 @@ def check_rows(
     """순수 함수. groups = 신고건별 row_id, items = 행별 서류 대조 항목, totals = 원본 B/L → PL 합계."""
     out: Result = {}
     by_id = {r.row_id: r for r in rows}
-    edited = {r.row_id: {c for c, f in r.cells.items() if f.final_value is not None} for r in rows}
+    edited = {r.row_id: {c for c, f in r.cells.items() if changed(f)} for r in rows}
     base_shapes = {bl_shape(b) for b in doc_bls}
     for r in rows:
         if not edited[r.row_id]:
@@ -254,7 +264,7 @@ def check_rows(
 def check_shipper(shipper_id: str) -> Result:
     """화주의 고친 칸 검사 결과. 고친 칸이 없으면 {}."""
     rows = work_db.list_rows(shipper_id)
-    if not any(f.final_value is not None for r in rows for f in r.cells.values()):
+    if not any(changed(f) for r in rows for f in r.cells.values()):
         return {}
     docs = work_db_more.list_documents(shipper_id)
     doc_bls = {_text(b).upper() for d, _, _, fb in docs for b in (d.bl_no, fb) if _text(b)}

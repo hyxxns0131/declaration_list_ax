@@ -7,6 +7,9 @@
 // 화주 선택·관리(ShipperPicker)가 같이 쓴다. 담당: JUJ
 // 12/11: 등록하면 서버가 이어서 드라이브 폴더(입력한 화주명 + 기본 폴더 4개)를 준비한다. 준비가 끝나면 바로 닫고,
 // 실패·확인 필요면 '화주 등록 완료 / 드라이브 준비 실패'를 나눠 보인 뒤 [확인]으로 닫는다(다시 시도는 화주설정에서).
+// 12/12 HS(KHS): ai=true('AI로 화주 설정하기')일 때만 첫 선적서류(B/L 1건, 필수)를 같이 받는다 → 등록 뒤 드라이브 저장·읽기·AI 설정
+// 추천까지 같은 창에서 진행 단계로 보이고 [화주 설정으로 →]. 서류 처리가 실패해도 화주 등록은 그대로다.
+// ai=false(일반 [＋ 화주 추가])는 예전과 똑같다(서류 칸 없음, [등록] 하나).
 import { useEffect, useState, type CSSProperties } from "react";
 
 import { Button } from "@/components/ui/Button";
@@ -17,13 +20,18 @@ import { ApiError } from "@/lib/api/client";
 import {
   checkNewShipper,
   createShipper,
+  prepareBaseFolders,
+  uploadFirstDocs,
   type DriveSetupResult,
+  type FirstDocsOut,
   type NewShipperCheck,
   type NewShipperField,
 } from "@/lib/api/settings";
 import { SETTINGS } from "@/lib/text/settings";
 
 const N = SETTINGS.newShipper;
+const F = SETTINGS.first;
+const ACCEPT = ".xlsx,.xls,.pdf";
 const DR = SETTINGS.drive;
 const DEBOUNCE_MS = 300;
 
@@ -45,7 +53,10 @@ function lineFor(value: string, state: CheckState | null, field: NewShipperField
 export function NewShipperDialog({
   onClose,
   onCreated,
+  ai = false,
 }: {
+  /** true = 'AI로 화주 설정하기'(첫 선적서류 필수). 기본 false = 일반 화주 추가(예전 그대로). */
+  ai?: boolean;
   /** 예전 화주 ID 중복 검사용. 지금은 서버가 검사하므로 쓰지 않는다(ShipperPicker 호환용으로 남김). */
   existingIds?: string[];
   onClose: () => void;
@@ -58,7 +69,26 @@ export function NewShipperDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   // 등록은 끝났지만 드라이브 준비가 끝나지 않은 경우의 결과(이때는 입력란 대신 결과만 보인다)
-  const [created, setCreated] = useState<{ id: string; setup: DriveSetupResult } | null>(null);
+  const [created, setCreated] = useState<{
+    id: string;
+    setup: DriveSetupResult | null;
+    docs?: { state: "reading" | "done" | "failed"; result?: FirstDocsOut; error?: unknown };
+  } | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  // AI 흐름: 드라이브 준비 [다시 시도] 중 (12/12 HS "멈추면 어떻게 하라는 거야")
+  const [driveRetrying, setDriveRetrying] = useState(false);
+  const retryDrive = async () => {
+    if (!created || driveRetrying) return;
+    setDriveRetrying(true);
+    try {
+      const setup = await prepareBaseFolders(created.id);
+      setCreated((c) => (c ? { ...c, setup } : c));
+    } catch {
+      // 실패하면 기존 안내 그대로(화주설정 › 드라이브 접수 폴더에서도 다시 시도할 수 있음)
+    } finally {
+      setDriveRetrying(false);
+    }
+  };
 
   const codeT = code.trim();
   const nameT = name.trim();
@@ -93,13 +123,25 @@ export function NewShipperDialog({
   const canSave = Boolean(codeT && nameT && result?.code.ok && result.name.ok && !busy);
 
   const create = async () => {
-    if (!canSave) return;
+    if (!canSave || (ai && files.length === 0)) return;
     setBusy(true);
     setError(null);
     try {
       const out = await createShipper(codeT, nameT);
       const id = String(out.settings.shipper_id);
       const setup = out.drive_setup;
+      if (ai) {
+        // 첫 선적서류: 드라이브 저장 → 읽기 → AI 추천(같은 창에서 진행 단계). 실패해도 화주 등록은 끝난 상태
+        setCreated({ id, setup: setup ?? null, docs: { state: "reading" } });
+        setBusy(false);
+        try {
+          const result = await uploadFirstDocs(id, files);
+          setCreated({ id, setup: setup ?? null, docs: { state: "done", result } });
+        } catch (e) {
+          setCreated({ id, setup: setup ?? null, docs: { state: "failed", error: e } });
+        }
+        return;
+      }
       if (setup && setup.state !== "ready" && setup.state !== "not_applicable") {
         setCreated({ id, setup }); // 등록 완료 / 드라이브 준비 실패를 나눠 보인 뒤 [확인]으로 닫는다
         setBusy(false);
@@ -173,7 +215,78 @@ export function NewShipperDialog({
     </div>
   );
 
-  if (created) {
+  if (created?.docs) {
+    const { docs, setup } = created;
+    const driveBad = Boolean(setup && setup.state !== "ready" && setup.state !== "not_applicable");
+    const r = docs.result;
+    // 단계: 등록·드라이브 폴더는 끝남, 서류·AI는 진행 중/끝/실패
+    const mark = (i: number) =>
+      i === 0 ? "✓" : i === 1 ? (driveBad ? "!" : "✓") : docs.state === "reading" ? "…" : docs.state === "done" ? "✓" : "!";
+    return (
+      <Modal
+        title={F.title}
+        onClose={() => onCreated(created.id)}
+        width={530}
+        footer={
+          <Button variant="primary" onClick={() => onCreated(created.id)}>
+            {docs.state === "reading" ? F.goSettingsWhile : F.goSettings}
+          </Button>
+        }
+      >
+        <ol data-testid="first-steps" style={{ margin: 0, paddingLeft: 0, listStyle: "none" }}>
+          {F.steps.map((t, i) => (
+            <li
+              key={t}
+              style={{
+                padding: `${space.xs}px 0`,
+                color: mark(i) === "✓" ? colors.ok : mark(i) === "!" ? colors.mismatch : colors.muted,
+                fontWeight: 600,
+              }}
+            >
+              {mark(i)} {i + 1}. {t}
+            </li>
+          ))}
+        </ol>
+        {docs.state === "reading" && <Notice>{F.workingNote}</Notice>}
+        {driveBad && setup && (
+          <div role="alert" style={{ color: colors.mismatch, fontSize: font.sm, marginTop: space.xs }}>
+            {setup.state === "failed"
+              ? N.driveFailed(DR.baseReasons[setup.reason] ?? DR.baseReasonDefault)
+              : N.driveCheck(setup.label)}
+            <div style={{ marginTop: space.xs }}>
+              <Button small disabled={driveRetrying} onClick={() => void retryDrive()}>
+                {driveRetrying ? F.driveRetrying : F.driveRetry}
+              </Button>
+            </div>
+          </div>
+        )}
+        {docs.state === "failed" && (
+          <>
+            <div role="alert" style={{ color: colors.mismatch, marginTop: space.sm }}>{F.docsFailed}</div>
+            <ErrorLine error={docs.error} />
+          </>
+        )}
+        {r && (
+          <div role="status" data-testid="first-summary" style={{ marginTop: space.sm, fontSize: font.sm }}>
+            <div style={{ color: colors.ok, fontWeight: 600 }}>
+              ✓ {F.done} — {F.summary(r.bl_no, Object.keys(r.setup.ai).length, r.setup.questions.length)}
+            </div>
+            {!r.setup.ai_used && <Notice tone="warn">{F.aiOff}</Notice>}
+            <div style={{ color: r.drive.ok ? colors.muted : colors.mismatch, marginTop: space.xs }}>
+              {r.drive.ok ? F.driveSaved(r.drive.path ?? "") : F.driveFailed(r.drive.reason ?? "")}
+            </div>
+            {r.read_warnings.map((w) => (
+              <div key={w} style={{ color: colors.muted }}>
+                · {w}
+              </div>
+            ))}
+          </div>
+        )}
+      </Modal>
+    );
+  }
+
+  if (created?.setup) {
     const { setup } = created;
     const failed = setup.state === "failed";
     return (
@@ -202,14 +315,19 @@ export function NewShipperDialog({
 
   return (
     <Modal
-      title={N.title}
+      title={ai ? F.title : N.title}
       onClose={onClose}
       width={530}
       footer={
         <>
           <Button onClick={onClose}>{N.cancel}</Button>
-          <Button variant="primary" disabled={!canSave} onClick={create}>
-            {busy ? N.creating : N.create}
+          <Button
+            variant="primary"
+            disabled={!canSave || (ai && files.length === 0)}
+            title={ai && files.length === 0 ? F.needDocs : undefined}
+            onClick={create}
+          >
+            {busy ? N.creating : ai ? F.create : N.create}
           </Button>
         </>
       }
@@ -234,7 +352,25 @@ export function NewShipperDialog({
         nameLine,
         { maxLength: 100 },
       )}
-      <Notice>{N.defaultRules}</Notice>
+      {ai && (
+        <div style={{ marginBottom: space.md }}>
+          <label htmlFor="new-shipper-docs" style={{ fontWeight: 600 }}>
+            {F.docs} <span style={{ color: colors.mismatch }}>{N.required}</span>
+          </label>
+          <input
+            id="new-shipper-docs"
+            type="file"
+            multiple
+            accept={ACCEPT}
+            onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
+            style={{ display: "block", marginTop: space.xs, fontSize: font.sm }}
+          />
+          <span style={help}>
+            {files.length > 0 ? `${F.picked(files.length)}: ${files.map((f) => f.name).join(", ")}` : F.docsHelp}
+          </span>
+        </div>
+      )}
+      <Notice>{ai ? F.aiHelp : N.defaultRules}</Notice>
       {error !== null && <ErrorLine error={error} />}
     </Modal>
   );

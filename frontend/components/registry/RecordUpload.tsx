@@ -1,5 +1,5 @@
 "use client";
-// 수입신고서·성적서 올리기 → 등록 후보 → 등록 (DESIGN 6장, 시나리오 b). 담당: YHS
+// 수입신고서·성적서 올리기 → 등록 후보 → 등록 (DESIGN 6장, 시나리오 b). 담당: KHS(12/04까지 YHS)
 import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/Button";

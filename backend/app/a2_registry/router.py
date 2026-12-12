@@ -1,4 +1,4 @@
-"""영역 라우터 (서류 등록·실적·만료 알림). 담당: YHS
+"""영역 라우터 (서류 등록·실적·만료 알림). 담당: KHS(12/04까지 YHS)
 
 POST /registry/upload, POST /registry/upload/{upload_id}/commit
 GET /registry/records, GET·PATCH /registry/records/{record_no}, POST /registry/records/{no}/approval
@@ -253,7 +253,7 @@ def records_fill_blanks(shipper_id: str, request: Request) -> dict:
 
 @router.post("/records/sheet-sync")
 def records_sheet_sync(shipper_id: str) -> dict:
-    """결과물 드라이브 '실적관리_{화주}사' 구글 시트에 반영(한 방향, 값이 그대로면 쓰지 않음)."""
+    """결과물 드라이브 '실적관리_{화주}사' 구글 시트와 양방향(HS 12/11): 시트에서 고친 칸을 먼저 저장한 뒤 매번 다시 쓴다."""
     return records_sheet.sync(shipper_id)
 
 

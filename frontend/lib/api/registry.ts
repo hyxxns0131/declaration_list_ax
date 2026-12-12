@@ -1,4 +1,4 @@
-// 실적·서류 등록·만료 알림 API (A2). 담당: YHS
+// 실적·서류 등록·만료 알림 API (A2). 담당: KHS(12/04까지 YHS)
 import { api, apiBlob, qs, saveBlob } from "@/lib/api/client";
 import type {
   AlertsOut,
@@ -192,7 +192,7 @@ export const saveRecordCells = (shipperId: string, cells: RecordCell[]) =>
 export async function downloadRecordXlsx(shipperId: string, filename: string): Promise<void> {
   saveBlob(await apiBlob(`/registry/records/xlsx${qs({ shipper_id: shipperId })}`), filename);
 }
-export type RecordSheetOut = { ok: boolean; reason?: string; title?: string; url?: string; rows?: number; at?: string; unchanged?: boolean };
+export type RecordSheetOut = { ok: boolean; reason?: string; title?: string; url?: string; rows?: number; at?: string; pulled?: number; conflicts?: number };
 /** 빈 신청일(유니패스)·검체 재질·색상(검역이력)만 채운다. 있는 값은 덮지 않는다(HS 12/07) */
 export type RecordFillOut = { filled: Record<string, string[]>; checked: number };
 export const fillRecordBlanks = (shipperId: string) =>

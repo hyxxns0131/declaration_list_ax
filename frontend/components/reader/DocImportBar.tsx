@@ -11,13 +11,14 @@ import { UploadDialog } from "@/components/reader/UploadDialog";
 import { DriveProgress } from "@/components/registry/DriveProgress";
 import { useRegistryImport } from "@/components/registry/RegistryImport";
 import { pillPrimary, pillSecondary } from "@/components/review/listUi";
-import { notifyListChanged } from "@/components/review/useListSteps";
+import { notifyListChanged, onFirstImport } from "@/components/review/useListSteps";
 import { Card } from "@/components/ui/Card";
 import { ErrorLine, Notice } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
 import { getShipments, refreshHistory } from "@/lib/api/history";
 import { importSource, listSource, scanInbox } from "@/lib/api/reader";
-import { getShipper } from "@/lib/api/settings";
+import { getFirstSetup, getShipper } from "@/lib/api/settings";
+import { SETTINGS } from "@/lib/text/settings";
 import { T } from "@/lib/text/common";
 import { HOME } from "@/lib/text/home";
 import { CARDS } from "@/lib/text/reader";
@@ -52,6 +53,8 @@ export function DocImportBar({
   const [inboxOn, setInboxOn] = useState(false);
   const [note, setNote] = useState("");
   const [picker, setPicker] = useState(false); // 드라이브에서 하나씩 고르기(⋯ 메뉴)
+  // AI로 화주 설정하기 → [저장] 뒤 첫 선적서류 자동 가져오기 진행(화주 설정 창이 알림, 12/12 HS)
+  const [firstNote, setFirstNote] = useState<{ busy: boolean; warn: boolean; text: string } | null>(null);
 
   const load = useCallback(() => {
     if (!shipperId) return;
@@ -67,12 +70,70 @@ export function DocImportBar({
       .then((d) => setInboxOn(Boolean(d.settings.inbox)))
       .catch(() => setInboxOn(false));
   }, [shipperId]);
+  // 서버 기록으로도 본다: 화주 설정을 저장한 뒤 이 화면으로 왔거나(알림을 놓침) 다른 창에서 저장했어도 '가져오는 중'이 보이고,
+  // 끝나면 표를 다시 읽는다(4초마다 확인, 12/12 HS "다시 만들었는데 안 뜨잖아")
+  useEffect(() => {
+    if (!shipperId) return;
+    let alive = true;
+    let waiting = false;
+    let tries = 0;
+    let timer = 0;
+    const check = () => {
+      getFirstSetup(shipperId)
+        .then((d) => {
+          if (!alive || !d.ai_flow) return;
+          if (d.importing) {
+            waiting = true;
+            setFirstNote({ busy: true, warn: false, text: SETTINGS.first.importing });
+            timer = window.setTimeout(check, 4000);
+          } else if (waiting && d.imported) {
+            waiting = false;
+            const r = d.imported;
+            setFirstNote({ busy: false, warn: false, text: SETTINGS.first.imported(r.bl_no, r.rows, r.archived === "moved") });
+            changedRef.current();
+            importedRef.current?.();
+          } else if (waiting && tries++ < 45) {
+            timer = window.setTimeout(check, 4000); // 시작 알림 직후 서버 기록이 아직이면 조금 더 기다린다(최대 3분)
+          }
+        })
+        .catch(() => undefined); // 못 읽어도 이 화면 동작은 그대로
+    };
+    check();
+    // 화주 설정 창이 '가져오기 시작'을 알리면 서버 기록 확인을 다시 시작한다(끝날 때까지 4초마다)
+    const off = onFirstImport((e) => {
+      if (e.shipperId !== shipperId || e.state !== "start") return;
+      window.clearTimeout(timer);
+      waiting = true;
+      tries = 0;
+      timer = window.setTimeout(check, 4000);
+    });
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+      off();
+    };
+  }, [shipperId]);
 
   const changed = () => {
     load();
     notifyListChanged();
     onChanged();
   };
+  const changedRef = useRef(changed);
+  changedRef.current = changed;
+  const importedRef = useRef(onImported);
+  importedRef.current = onImported;
+  useEffect(() => {
+    setFirstNote(null);
+    return onFirstImport((e) => {
+      if (e.shipperId !== shipperId) return;
+      setFirstNote({ busy: e.state === "start", warn: e.state === "failed", text: e.text });
+      if (e.state === "done") {
+        changedRef.current(); // 표·단계·선적 건 카드를 다시 읽는다
+        importedRef.current?.();
+      }
+    });
+  }, [shipperId]);
   const scan = async () => {
     setBusy("inbox");
     try {
@@ -155,10 +216,7 @@ export function DocImportBar({
     <Card>
       <div style={{ display: "flex", alignItems: "center", gap: space.md, flexWrap: "wrap" }}>
         <strong style={{ fontSize: font.md }}>{B.title}</strong>
-        <Menu label={`⇪ ${B.pc} ▾`} primary disabled={!shipperId}>
-          <MenuItem onClick={() => openUpload()}>{B.pcShip}</MenuItem>
-          <MenuItem onClick={reg.openUpload}>{B.pcRegistry}</MenuItem>
-        </Menu>
+        {/* [⇪ 내 PC에서 올리기 ▾] 버튼은 뺐다(12/12 HS: 화주설정 쪽 기능과 겹침). 선적 건 카드의 [서류 더 올리기]·드라이브에서 하나씩 고르기의 PC 올리기는 그대로 */}
         <button
           type="button"
           style={pillSecondary}
@@ -190,6 +248,7 @@ export function DocImportBar({
         onClose={() => setDriveDone(false)}
       />
       {note && <Notice>{note}</Notice>}
+      {firstNote && <Notice tone={firstNote.warn ? "warn" : "info"}>{firstNote.busy ? `⏳ ${firstNote.text}` : firstNote.text}</Notice>}
       {reg.messages}
       {error !== null && <ErrorLine error={error} onRetry={load} />}
       {picker && <SourcePicker shipperId={shipperId} shipperName={shipperName} onUploadPc={() => openUpload()} onImported={changed} driveOnly />}

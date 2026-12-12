@@ -1,4 +1,4 @@
-"""해외제조업소 코드 갱신 API (A2-5). a2_registry 영역 라우터에 포함된다. 담당: YHS
+"""해외제조업소 코드 갱신 API (A2-5). a2_registry 영역 라우터에 포함된다. 담당: KHS(12/04까지 YHS)
 
 GET /registry/factories?within_days=, PATCH /registry/factories/{code}
 """

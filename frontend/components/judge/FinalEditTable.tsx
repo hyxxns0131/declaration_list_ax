@@ -225,7 +225,9 @@ const Row = memo(function Row({ shipperId, line, r, columns, selFrom, selTo, sel
         // 고친 칸 검사(12/09): 고친 칸 + 같은 신고건 검사에 걸린 칸(합계·같은 B/L). LSY 배경색은 그대로, 테두리만
         const ed = c > 0 ? edits?.[columns[c - 1]] : undefined;
         const fromSheet = manual && (field?.evidence ?? []).some((e) => e.source === "MANUAL" && e.ref === "sheet");
-        const edLevel: EditLevel | null = ed?.level ?? (manual && !fromSheet ? "ok" : null);
+        // 값을 실제로 바꾼 칸만 '수정' 테두리(HS 12/11: 저장만 하고 값이 프로그램 값과 같으면 고친 칸이 아님)
+        const changed = manual && String(field?.final_value ?? "").trim().toUpperCase() !== String(field?.ai_value ?? "").trim().toUpperCase();
+        const edLevel: EditLevel | null = ed?.level ?? (changed && !fromSheet ? "ok" : null);
         const level = c > 0 && !manual ? cellLevel(line.row, columns[c - 1], req) : null;
         const check = level !== null;
         // 빨강·노랑 모두 칸 전체 칠함(12/08 LSY: 알약은 글자가 잘려 칸 색으로)

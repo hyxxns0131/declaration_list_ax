@@ -25,6 +25,8 @@ import { REGISTRY } from "@/lib/text/registry";
 
 const S = REGISTRY.recordSheet;
 const SYNC_DELAY_MS = 3000;
+// 시트에서 고친 값을 가져오는 주기(양방향, HS 요청 12/11). 이 화면이 보일 때만
+const SHEET_POLL_MS = 60000;
 
 export function RecordSheetPanel({
   shipperId,
@@ -45,6 +47,8 @@ export function RecordSheetPanel({
   const [sheet, setSheet] = useState<RecordSheetOut | null>(null);
   const [sheetBusy, setSheetBusy] = useState(false);
   const timer = useRef<number | null>(null);
+  const changedRef = useRef(onChanged); // 부모가 매번 새 함수를 줘도 시트 반영이 다시 돌지 않게
+  changedRef.current = onChanged;
 
   const load = useCallback(() => {
     if (!shipperId) return;
@@ -56,10 +60,27 @@ export function RecordSheetPanel({
     if (!shipperId) return;
     setSheetBusy(true);
     syncRecordSheet(shipperId)
-      .then(setSheet)
+      .then((out) => {
+        setSheet(out);
+        // 시트에서 고친 칸을 가져왔으면 표를 다시 읽는다(양방향, HS 12/11)
+        if (out.ok && out.pulled) {
+          setMsg(S.sheetPulled(out.pulled));
+          load();
+          changedRef.current?.();
+        } else if (out.ok && out.conflicts) {
+          setMsg(S.sheetConflict(out.conflicts));
+        }
+      })
       .catch(() => setSheet({ ok: false, reason: "서버 오류" }))
       .finally(() => setSheetBusy(false));
-  }, [shipperId]);
+  }, [shipperId, load]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") sync();
+    }, SHEET_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [sync]);
 
   const syncLater = useCallback(() => {
     if (timer.current) window.clearTimeout(timer.current);
@@ -70,7 +91,7 @@ export function RecordSheetPanel({
     setTable(null);
     setSheet(null);
     load();
-    // 열 때 빈 칸 채우기(신청일 = 유니패스, 검체 재질·색상 = 검역이력, HS 12/07) → 채웠으면 다시 읽기 → 시트 반영(값이 그대로면 쓰지 않음)
+    // 열 때 빈 칸 채우기(신청일 = 유니패스, 검체 재질·색상 = 검역이력, HS 12/07) → 채웠으면 다시 읽기 → 시트 반영(시트에서 고친 칸을 먼저 가져온 뒤 매번 다시 씀)
     let alive = true;
     fillRecordBlanks(shipperId)
       .then((out) => {
@@ -133,9 +154,7 @@ export function RecordSheetPanel({
       ? ""
       : !sheet.ok
         ? S.sheetFail(sheet.reason ?? "")
-        : sheet.unchanged
-          ? S.sheetSame(sheet.at ?? "")
-          : S.sheetDone(sheet.at ?? "");
+        : S.sheetDone(sheet.at ?? "");
 
 
   const filtered = Boolean(pick.factory || pick.material || pick.model || q);

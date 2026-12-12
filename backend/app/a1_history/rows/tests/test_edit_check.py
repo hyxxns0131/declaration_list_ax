@@ -102,3 +102,15 @@ def test_check_rows_priority_and_group_checks():
     assert out["r4"][C_VESSEL]["level"] == "error"  # 모선명이 한 행만 다름
     assert "r2" not in out or C_VESSEL not in out["r2"]
     assert out["r5"][C_ARRIVAL] == {"level": "ok", "reason": ""}
+
+
+def test_saved_same_as_program_value_is_not_edited():
+    """저장만 하고 값이 프로그램 값과 같으면 고친 칸이 아니다(HS 12/11: B/L 칸 '수정' 테두리 오표시)."""
+    from app.a1_history.rows.edit_check import changed
+    from app.core.schema.fields import Field
+
+    assert not changed(Field(ai_value="SDB87S024117", final_value="SDB87S024117"))
+    assert not changed(Field(ai_value=12, final_value="12"))
+    assert changed(Field(ai_value="SDB87S024117", final_value="SDB87S024118"))
+    assert changed(Field(ai_value=None, final_value="X"))
+    assert not changed(Field(ai_value="X"))
