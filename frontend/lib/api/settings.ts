@@ -4,6 +4,7 @@ import type { Shipper } from "@/lib/types/core";
 import type {
   Catalog,
   DryRunOut,
+  RuleValue,
   ShipperDetail,
   ShipperValues,
 } from "@/lib/types/settings";
@@ -519,3 +520,87 @@ export function saveReferenceUpload(
   body.set("items", JSON.stringify(items));
   return api<ReferencePlan>(referenceUploadPath(id), { method: "POST", body });
 }
+
+// ── 새 화주 첫 선적서류 · AI 설정 추천(HS 12/12, 담당 KHS) ─────────────────────────────
+/** AI(또는 코드)가 추천한 규칙 값 하나. confidence high만 화면에 초록으로 미리 채운다 */
+export interface RuleSuggestion {
+  value: RuleValue;
+  confidence: "high" | "low";
+  evidence: string;
+  source: "ai" | "code" | "common";
+}
+
+export interface FirstQuestionChoice {
+  label: string;
+  values: Record<string, RuleValue>;
+  /** '있음 + 숫자'처럼 값을 더 받아야 하는 선택지 */
+  input?: { key: string; label: string; default?: number };
+}
+
+export interface FirstQuestion {
+  id: string;
+  text: string;
+  why: string;
+  keys: string[];
+  choices: FirstQuestionChoice[];
+  /** AI가 확신 없이 낸 추측(참고용) */
+  guess?: RuleSuggestion | null;
+}
+
+export interface FirstImportResult {
+  how?: "drive" | "local";
+  bl_no: string;
+  rows: number;
+  /** 드라이브에서 가져왔을 때 처리완료 이동 결과: moved·already·conflict·error */
+  archived?: string;
+  warnings?: string[];
+}
+
+export interface FirstSetup {
+  /** 'AI로 화주 설정하기'로 시작한 화주만 true. false면 화면은 예전 그대로(질문·초록·회색 없음) */
+  ai_flow: boolean;
+  /** 첫 선적서류를 읽는 중(화면은 몇 초마다 다시 묻는다) */
+  reading?: boolean;
+  /** 첫 선적서류 처리 실패 이유(다시 올리기 칸에 보임) */
+  error?: string;
+  has_docs: boolean;
+  /** 규칙이 다 정해진 뒤 첫 선적서류를 검역 리스트로 가져온 결과(아직이면 null) */
+  imported: FirstImportResult | null;
+  /** 지금 첫 선적 건을 검역 리스트로 가져오는 중(서버 기록) — 검역 신고 리스트 화면이 안내·자동 새로 읽기 */
+  importing?: boolean;
+  bl_no: string;
+  ai_used: boolean;
+  /** 아직 고르지 않은 규칙 중 확신 높은 추천 → 초록 */
+  ai: Record<string, RuleSuggestion>;
+  /** 첫 서류로 시작한 화주: AI·질문이 아닌 나머지 미설정 규칙 → 공통 값(회색, 12/12 HS) */
+  common: Record<string, { value: RuleValue; evidence: string; source: "common" }>;
+  questions: FirstQuestion[];
+  hidden: { id: string; text: string; why: string }[];
+  facts: { doc_types?: string[]; lines?: number; color_lines?: number; part_lines?: number };
+}
+
+export interface FirstDocsOut {
+  bl_no: string;
+  documents: number;
+  doc_types: string[];
+  read_warnings: string[];
+  drive: { ok: boolean; path?: string; reason?: string };
+  setup: FirstSetup;
+}
+
+export function uploadFirstDocs(id: string, files: File[]) {
+  const body = new FormData();
+  for (const file of files) body.append("files", file);
+  return api<FirstDocsOut>(`/settings/shippers/${encodeURIComponent(id)}/first-docs`, { method: "POST", body });
+}
+
+export type FirstImportOut =
+  | ({ status: "done" | "already" } & FirstImportResult)
+  | { status: "incomplete" | "not_found" | "failed"; reason: string };
+
+/** 규칙이 다 정해진 뒤(저장 다음): 첫 선적서류 → 검역 리스트 첫 선적 건 → 드라이브 '처리완료' */
+export const firstImport = (id: string) =>
+  api<FirstImportOut>(`/settings/shippers/${encodeURIComponent(id)}/first-import`, { method: "POST" });
+
+export const getFirstSetup = (id: string) =>
+  api<FirstSetup>(`/settings/shippers/${encodeURIComponent(id)}/first-setup`);

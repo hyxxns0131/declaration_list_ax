@@ -1,4 +1,4 @@
-// 탭 2. 서류 등록·만료 알림 문구 (DESIGN 6장). 담당: YHS
+// 탭 2. 서류 등록·만료 알림 문구 (DESIGN 6장). 담당: KHS(12/04까지 YHS)
 export const REGISTRY = {
   title: "실적 현황",
   sub: "수입신고서·검사성적서로 등록한 정밀검사 실적입니다. 만료된 실적은 취소선으로 남깁니다.",
@@ -256,8 +256,9 @@ export const REGISTRY = {
     readonly: (cols: string) => `고칠 수 없는 칸은 건너뜀: ${cols}`,
     undone: "되돌림",
     sheetSyncing: "구글 시트 반영 중…",
-    sheetDone: (at: string) => `구글 시트 반영 ${at}`,
-    sheetSame: (at: string) => `구글 시트 그대로(바뀐 값 없음) ${at}`,
+    sheetDone: (at: string) => `구글 시트와 맞춤 ${at} · 시트에서 고쳐도 반영됨`,
+    sheetPulled: (n: number) => `구글 시트에서 고친 ${n}칸을 가져와 저장함 · 검역이력 다시 판단함`,
+    sheetConflict: (n: number) => `시트와 프로그램에서 둘 다 고친 ${n}칸은 프로그램 값을 남김`,
     sheetFail: (why: string) => `구글 시트 반영 안 됨: ${why}`,
     sheetOpen: "구글 시트 열기",
     pick: "왼쪽 사이드바에서 화주를 먼저 고르세요.",

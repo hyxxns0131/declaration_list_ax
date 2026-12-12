@@ -26,6 +26,8 @@ POST /settings/shippers/{id}/reference-upload/classify  '자료 폴더 정리' �
 POST /settings/shippers/{id}/reference-upload/preview   묶음별 배치 경로 미리보기(Drive 읽기만) — 12/10
 POST /settings/shippers/{id}/reference-upload           사본 저장(작업별 결과: 새로 업로드·이미 배치됨·실패·미처리) — 12/10
 GET  /settings/shippers/{id}/reference-upload/progress  사본 저장 진행(실제 처리한 작업 수) — 12/10
+POST /settings/shippers/{id}/first-docs             새 화주 첫 선적서류 → 드라이브 사본·판독·AI 설정 추천(onboarding, KHS) — 12/12
+GET  /settings/shippers/{id}/first-setup            AI 추천(초록)·필수 질문 카드(onboarding, KHS) — 12/12
 POST /settings/shippers/{id}/intake-download            [서류 다운로드 받기] 체크한 선적서류 파일 → 1개는 그대로·여러 개는 ZIP(읽기만) — 12/11
 GET  /settings/shippers/{id}/intake-download/{file_id}  위에서 만든 파일 받기(한 번 받으면 지움) — 12/11
 """
@@ -463,3 +465,9 @@ def delete(shipper_id: str, request: Request) -> dict:
         log.warning("shared shipper delete failed: %s", shipper_id)
         out["shared"] = {"status": "error", "message": getattr(e, "message", "공유 표 삭제 실패")}
     return out
+
+
+# 새 화주 첫 선적서류·AI 설정 추천(HS 12/12, KHS) — 엔드포인트는 onboarding/router.py
+from app.a4_settings.onboarding.router import router as onboarding_router  # noqa: E402
+
+router.include_router(onboarding_router)

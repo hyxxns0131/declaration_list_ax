@@ -65,6 +65,7 @@ export function ShipperSidebarList({ open }: { open: boolean }) {
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [aiAdding, setAiAdding] = useState(false); // 'AI로 화주 설정하기'(첫 선적서류 필수, 일반 화주 추가와 따로 — HS 12/12 KHS)
   const onDirtyChange = useCallback((d: boolean) => setDirty(d), []);
   const closeSettings = () => {
     // 공통 Modal은 Esc를 window에서 받아, 팝업 안의 창(시험 실행·삭제 확인)에서 Esc를 누르면 이 팝업의 onClose도 불린다.
@@ -77,6 +78,7 @@ export function ShipperSidebarList({ open }: { open: boolean }) {
 
   const onCreated = async (id: string) => {
     setAdding(false);
+    setAiAdding(false);
     await reload(); // 새 화주 이름이 목록·팝업 제목에 바로 보이게
     notifyShippersChanged(); // 다른 부품의 공통 목록도
     setShipperId(id); // 방금 만든 화주를 작업 화주로
@@ -195,6 +197,28 @@ export function ShipperSidebarList({ open }: { open: boolean }) {
       >
         {open ? S.add : "＋"}
       </button>
+      <button
+        type="button"
+        onClick={() => setAiAdding(true)}
+        aria-label={SETTINGS.first.title}
+        title={SETTINGS.first.title}
+        style={{
+          display: "block",
+          width: "100%",
+          marginTop: space.xs,
+          padding: `${space.sm}px ${open ? space.sm + 2 : 0}px`,
+          border: `1px dashed ${colors.ok}`,
+          borderRadius: 10,
+          background: colors.bg,
+          color: colors.ok,
+          fontSize: font.sm,
+          fontWeight: 700,
+          textAlign: open ? "left" : "center",
+          cursor: "pointer",
+        }}
+      >
+        {open ? SETTINGS.first.aiAdd : "✦"}
+      </button>
 
       {settingsFor && (
         <BodyPortal>
@@ -214,6 +238,11 @@ export function ShipperSidebarList({ open }: { open: boolean }) {
       {adding && (
         <BodyPortal>
           <NewShipperDialog onClose={() => setAdding(false)} onCreated={(id) => void onCreated(id)} />
+        </BodyPortal>
+      )}
+      {aiAdding && (
+        <BodyPortal>
+          <NewShipperDialog ai onClose={() => setAiAdding(false)} onCreated={(id) => void onCreated(id)} />
         </BodyPortal>
       )}
     </section>

@@ -11,7 +11,6 @@
 - 구글 로그인·폴더가 없으면 아무것도 만들지 않고 이유만 돌려준다.
 """
 
-import hashlib
 import io
 import json
 import re
@@ -23,6 +22,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
 from app.a2_registry.records import service as records
+from app.a2_registry.records_sheet import two_way
 from app.a2_registry.records_sheet.fill import _edit1
 from app.a3_judge.item_sheet.alias_mask import alias_values
 from app.a3_judge.item_sheet.google_sheet import folder_id, shipper_folder
@@ -34,7 +34,8 @@ from app.core.storage import drive, google_auth
 DRIVE_FILES = "https://www.googleapis.com/drive/v3/files"
 SHEETS_API = "https://sheets.googleapis.com/v4/spreadsheets"
 SHEET_MIME = "application/vnd.google-apps.spreadsheet"
-NOTICE = "이 시트는 프로그램이 씁니다. 여기서 고친 값은 다음 반영 때 덮어써집니다 — 수정은 프로그램 '만료 알림 › 실적 관리'에서."
+# 시트에서 고쳐도 프로그램에 반영된다(양방향, HS 요청 12/11 — two_way.py)
+NOTICE = "프로그램 '만료 알림 › 실적 관리'와 서로 반영됩니다 — 여기서 고친 제품명·검체 재질·부품·색상·신청일·승인일·만료일·비고는 프로그램에 저장됩니다(실적접수번호·업소·재질 줄, 줄 추가·삭제는 반영 안 됨, 맨 끝 숨긴 열은 지우지 마세요)."
 NO_NAME = "(제품명 없음)"
 
 # (머리글, 고칠 때 바꾸는 값, 목록 칸인지). 값이 None이면 읽기만
@@ -766,13 +767,69 @@ def _find_or_create(shipper_id: str, folder: str, h: dict[str, str]) -> tuple[st
     return sid, url
 
 
-def sheet_values(ls: list[dict], now: str) -> list[list[str]]:
-    """1행 안내(반영 시각) · 2행 빈 줄 · 3행부터 lines()."""
+def sheet_values(ls: list[dict], now: str, ids: list[str] | None = None) -> list[list[str]]:
+    """1행 안내(반영 시각) · 2행 빈 줄 · 3행부터 lines(). ids가 있으면 맨 끝(숨긴 열)에 행 id(양방향)."""
     rows = plain_rows(ls)
     for x, row in zip(ls, rows, strict=True):
         for i in x.get("need", []):
             row[i] = row[i] or NEED_TEXT
+    if ids is not None:
+        rows = [[*row, i] for row, i in zip(rows, ids, strict=True)]
     return [[f"{NOTICE} (반영 {now})"], [""], *rows]
+
+
+EDIT_COLS = [k for k, (_, f, _) in enumerate(COLUMNS) if f]  # 시트에서 고치면 가져오는 칸
+ID_COL = len(HEADERS)  # 숨긴 '행 id' 열(0부터)
+
+
+def _read_sheet(sid: str, h: dict[str, str]) -> list[list[object]]:
+    """시트 3행부터 지금 값(글자 그대로)."""
+    body = _call(
+        "GET",
+        f"{SHEETS_API}/{sid}/values/A{TOP + 1}:ZZ",
+        h,
+        params={"valueRenderOption": "FORMATTED_VALUE"},
+    )
+    return body.get("values") or []
+
+
+def _pull(shipper_id: str, sid: str, h: dict[str, str], ls: list[dict]) -> tuple[int, int]:
+    """시트에서 고친 칸 → 프로그램 저장(화면에서 고친 것과 같은 길). → (저장한 칸 수, 충돌 수)."""
+    base = (_load().get(shipper_id) or {}).get("base") or {}
+    if not base:
+        return 0, 0  # 처음(아직 기억한 값 없음): 가져오지 않고 시트를 프로그램 값으로 맞춘다
+    ids = two_way.ids_of(ls)
+    now = two_way.now_rows(ls, ids, NEED_TEXT)
+    edits, conflicts = two_way.diff(base, _read_sheet(sid, h), now, EDIT_COLS, ID_COL, NEED_TEXT)
+    if not edits:
+        return 0, conflicts
+    where = {i: x for x, i in zip(ls, ids, strict=True) if i}
+    by_no: dict[str, list[tuple[str, int, str]]] = {}
+    for rid, k, v in edits:
+        by_no.setdefault(where[rid]["record_no"], []).append((rid, k, v))
+    saved = 0
+    for no, cells in by_no.items():
+        rec = next((r for r in _records(shipper_id) if r.record_no == no), None)
+        if rec is None:
+            continue
+        work, changes = rec, {}
+        for rid, k, v in cells:
+            x = where[rid]
+            try:
+                ch = to_change(HEADERS[k], v, work, x["sample"], x["model"])
+            except AppError:
+                continue  # 날짜 형식이 틀린 칸 등: 가져오지 않고 다음 반영 때 프로그램 값으로 돌아간다
+            work = work.model_copy(update=ch)
+            changes.update(ch)
+            saved += 1
+        if changes:
+            records.update_record(no, changes)
+    if saved:
+        # 화면 저장과 같이 검역이력 다시 판단(위에서 import하면 순환 import라 여기서)
+        from app.a1_history.fill import service as fill_service
+
+        fill_service.fill(shipper_id)
+    return saved, conflicts
 
 
 TOP = 2  # 시트에서 lines()가 시작하는 행(0부터)
@@ -941,11 +998,26 @@ def _format(sid: str, h: dict[str, str], ls: list[dict]) -> None:
                 }
             }
         )
+    reqs.append(  # 행 id 열 숨기기(양방향, two_way.py)
+        {
+            "updateDimensionProperties": {
+                "range": {
+                    "sheetId": gid,
+                    "dimension": "COLUMNS",
+                    "startIndex": ID_COL,
+                    "endIndex": ID_COL + 1,
+                },
+                "properties": {"hiddenByUser": True},
+                "fields": "hiddenByUser",
+            }
+        }
+    )
     _call("POST", f"{SHEETS_API}/{sid}:batchUpdate", h, json={"requests": reqs})
 
 
 def sync(shipper_id: str) -> dict:
-    """{ok, reason} 또는 {ok, title, url, rows, at, unchanged?}. 화주 실적 전체를 시트에 덮어쓴다."""
+    """{ok, reason} 또는 {ok, title, url, rows, at, pulled, conflicts}.
+    시트에서 고친 칸을 먼저 프로그램에 저장(pulled)한 뒤, 화주 실적 전체를 매번 시트에 덮어쓴다(건너뛰지 않음)."""
     root = folder_id()
     if not root:
         return {
@@ -955,16 +1027,30 @@ def sync(shipper_id: str) -> dict:
     h = google_auth.headers()
     if not h:
         return {"ok": False, "reason": "구글 로그인 필요(token.json 없음 또는 만료)."}
-    recs = _records(shipper_id)
-    ls = lines(recs, settings=_settings(shipper_id))
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
     folder = shipper_folder(root, shipper_id, h)
     sid, url = _find_or_create(shipper_id, folder, h)
-    digest = hashlib.sha256(json.dumps(ls, ensure_ascii=False).encode()).hexdigest()
-    out = {"ok": True, "title": sheet_title(shipper_id), "url": url, "rows": len(recs), "at": now}
-    data = _load()
-    if (data.get(shipper_id) or {}).get("digest") == digest:
-        return {**out, "unchanged": True}
+    # 1) 시트에서 고친 칸을 먼저 프로그램에 저장(양방향, HS 12/11). 시트를 못 읽으면 덮어쓰지 않는다(고친 값을 잃지 않게)
+    try:
+        pulled, conflicts = _pull(
+            shipper_id, sid, h, lines(_records(shipper_id), settings=_settings(shipper_id))
+        )
+    except AppError as e:
+        return {"ok": False, "reason": f"시트를 읽지 못해 반영하지 않았습니다: {e.message}"}
+    # 2) 건너뛰지 않고 매번 프로그램 값으로 시트 전체를 다시 쓴다(HS 12/11: "앞으로도 똑같이 유지해 건너뛰지 말고")
+    recs = _records(shipper_id)
+    ls = lines(recs, settings=_settings(shipper_id))
+    ids = two_way.ids_of(ls)
+    want = sheet_values(ls, now, ids)
+    out = {
+        "ok": True,
+        "title": sheet_title(shipper_id),
+        "url": url,
+        "rows": len(recs),
+        "at": now,
+        "pulled": pulled,
+        "conflicts": conflicts,
+    }
     _call("POST", f"{SHEETS_API}/{sid}/values/A1:ZZ:clear", h, json={})
     # 글자 그대로(RAW): 실적번호·날짜가 숫자·날짜로 바뀌지 않게
     _call(
@@ -972,10 +1058,10 @@ def sync(shipper_id: str) -> dict:
         f"{SHEETS_API}/{sid}/values/A1",
         h,
         params={"valueInputOption": "RAW"},
-        json={"range": "A1", "majorDimension": "ROWS", "values": sheet_values(ls, now)},
+        json={"range": "A1", "majorDimension": "ROWS", "values": want},
     )
     data = _load()
-    data.setdefault(shipper_id, {})["digest"] = digest
+    data.setdefault(shipper_id, {})["base"] = two_way.now_rows(ls, ids, NEED_TEXT)
     _store(data)
     try:  # 색·테두리는 보기용이라 실패해도 값 반영은 성공
         _format(sid, h, ls)

@@ -1,8 +1,8 @@
-"""서류 등록 탭(YHS) 정보로 완성된 검역 리스트의 제조사·재질·재질 구분·실적을 채운다. 담당: KHS [신규]
+"""서류 등록 탭(KHS, 12/04까지 YHS) 정보로 완성된 검역 리스트의 제조사·재질·재질 구분·실적을 채운다. 담당: KHS [신규]
 (검역 리스트 탭 4단계, 제안서 1번 둘째 줄, HS 요청 11/26)
 
 판단 로직은 새로 만들지 않는다:
-- 제품·실적 데이터는 YHS a2_registry(products.products_for, records.list_records)에서 읽기만.
+- 제품·실적 데이터는 a2_registry(KHS, products.products_for, records.list_records)에서 읽기만.
 - 재질·실적·제조사 고르기는 LSY a3_judge/pipeline(judge_rows)을 그대로 부른다(rows_service.rejudge).
   a3가 만료 실적은 고르지 않고, 후보가 여럿·근거 없음이면 비우고 need_check + 비고 '⚠️ 실적: …'.
 - final_value는 건드리지 않는다(a3 set_ai 규칙). 등록 정보가 하나도 없는 모델은 비고 '⚠️ 등록 정보: 서류 등록 필요'.

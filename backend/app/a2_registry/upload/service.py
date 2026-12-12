@@ -1,4 +1,4 @@
-"""수입신고서·시험성적서 → 등록 후보 → 저장. 담당: YHS [개선] A2-1 (기존 declarations.py, test_report.py)
+"""수입신고서·시험성적서 → 등록 후보 → 저장. 담당: KHS(12/04까지 YHS) [개선] A2-1 (기존 declarations.py, test_report.py)
 
 - 판독 JSON(기존 도구 형식, kind=수입신고서|시험성적서)은 그대로 읽는다. AI에 넘기지 않는다.
 - PDF는 글자를 뽑아 core/llm.py로 판독. AI가 꺼져 있으면 후보에 "AI 판독 꺼짐 - 값 직접 입력"을 남긴다.

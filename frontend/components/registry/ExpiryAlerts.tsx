@@ -1,5 +1,5 @@
 "use client";
-// 만료 임박 + 알림 메일 (DESIGN 6장): 3개월·1개월 전, 실적·해외제조업소 코드, 같은 대상·같은 단계 1번만. 담당: YHS
+// 만료 임박 + 알림 메일 (DESIGN 6장): 3개월·1개월 전, 실적·해외제조업소 코드, 같은 대상·같은 단계 1번만. 담당: KHS(12/04까지 YHS)
 import { useCallback, useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/Button";

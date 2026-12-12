@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>화주 추가 + 필수 질문 시안 (12/12)</title>
+<style>
+*{box-sizing:border-box} body{margin:0;background:#f0f3f8;font-family:"Malgun Gothic","Apple SD Gothic Neo",sans-serif;color:#202d43;font-size:13px}
+.wrap{display:flex;gap:28px;padding:28px;align-items:flex-start}
+.cap{font-size:12px;font-weight:700;color:#2875db;margin:0 0 8px 2px}
+.modal{width:440px;background:#fff;border-radius:14px;box-shadow:0 12px 40px rgba(30,42,68,.18);padding:22px 22px 18px}
+.modal h2{margin:0 0 14px;font-size:17px}
+label.f{display:block;font-size:12px;font-weight:700;margin:12px 0 5px}
+.req{color:#e54560}
+.in{border:1px solid #dce3ed;border-radius:8px;padding:9px 11px;font-size:13px;background:#fff}
+.ok{color:#438167;font-size:11.5px;margin-top:4px}
+.drop{border:1.5px dashed #9fbbe6;background:#f5f9fe;border-radius:10px;padding:14px;text-align:center;color:#2875db}
+.drop b{display:block;font-size:13px;margin-bottom:3px}
+.drop small{color:#68768b}
+.files{margin-top:8px;border:1px solid #e4e9f1;border-radius:8px}
+.files div{display:flex;justify-content:space-between;padding:6px 10px;border-top:1px solid #eef1f6;font-size:12px}
+.files div:first-child{border-top:0}
+.tag{font-size:11px;padding:1px 7px;border-radius:9px;background:#eaf0f8;color:#2875db;font-weight:700}
+.path{margin-top:8px;font-size:11.5px;color:#68768b;background:#f1f4f8;border-radius:6px;padding:6px 9px}
+.path code{color:#202d43}
+.btns{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;border-top:1px solid #e4e9f1;padding-top:14px}
+.b{border-radius:8px;padding:8px 16px;font-weight:700;font-size:13px;border:1px solid #dce3ed;background:#fff;color:#202d43}
+.bp{background:#2875db;border-color:#2875db;color:#fff}
+.bd{background:#c9d6ea;border-color:#c9d6ea;color:#fff}
+.steps{margin-top:12px;font-size:12px;line-height:1.9}
+.steps .d{color:#438167}.steps .n{color:#2875db;font-weight:700}.steps .w{color:#9aa5b5}
+.page{width:760px;background:#fff;border-radius:14px;box-shadow:0 8px 32px rgba(30,42,68,.06);padding:20px 22px}
+.page h2{margin:0 0 4px;font-size:17px}.sub{color:#68768b;font-size:12px;margin-bottom:14px}
+.qcard{border:1px solid #cfe0f6;background:#f7fbff;border-radius:12px;padding:14px 16px}
+.qhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.qhead b{font-size:14px}.prog{font-size:12px;color:#2875db;font-weight:700}
+.bar{height:6px;background:#e4ecf7;border-radius:4px;margin-bottom:12px}.bar i{display:block;height:6px;width:67%;background:#2875db;border-radius:4px}
+.q{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:start;padding:10px 0;border-top:1px solid #e4ecf7}
+.q:first-of-type{border-top:0}
+.num{width:20px;height:20px;border-radius:50%;background:#2875db;color:#fff;font-size:11px;display:grid;place-items:center;font-weight:700}
+.num.todo{background:#fff;border:1.5px solid #e54560;color:#e54560}
+.qt{font-weight:700;line-height:1.45}
+.ev{margin-top:4px;font-size:11.5px;color:#438167}
+.ev.none{color:#78658f}
+.ev .k{color:#9aa5b5;font-weight:400}
+.yn{display:flex;border:1px solid #dce3ed;border-radius:8px;overflow:hidden;white-space:nowrap}
+.yn span{padding:6px 13px;font-weight:700;font-size:12px;color:#68768b;background:#fff}
+.yn span+span{border-left:1px solid #dce3ed}
+.yn .on{background:#2875db;color:#fff}
+.yn .rec{background:#eaf0f8;color:#2875db}
+.extra{margin-top:6px;display:flex;gap:6px;align-items:center;font-size:12px}
+.extra .in{padding:4px 8px;width:70px}
+.chip{font-size:11px;border-radius:9px;padding:1px 7px;margin-left:6px;font-weight:700}
+.chip.ai{background:#eef6f1;color:#438167}.chip.need{background:#fbefee;color:#e54560}
+.hidden{margin-top:10px;font-size:11.5px;color:#68768b;background:#fff;border:1px dashed #dce3ed;border-radius:8px;padding:7px 10px}
+.rest{margin-top:14px;border:1px solid #e4e9f1;border-radius:12px;padding:12px 16px;color:#9aa5b5}
+.rest b{color:#202d43}
+.foot{display:flex;justify-content:space-between;align-items:center;margin-top:14px}
+.foot small{color:#e54560;font-weight:700}
+.hint{font-weight:400;color:#68768b}
+.legend{display:flex;gap:16px;font-size:11.5px;color:#68768b;margin:-4px 0 12px}
+.sw{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.sb{background:#2875db}.sg{background:#438167}.sr{background:#fff;border:1.5px solid #e54560}.sx{background:#c3ccd8}
+.rules{margin-top:14px;border:1px solid #e4e9f1;border-radius:12px;padding:6px 16px 10px}
+.gh{font-size:12px;font-weight:700;color:#68768b;margin:10px 0 4px}
+.r{display:grid;grid-template-columns:22px 1fr;gap:10px;padding:7px 8px;border-radius:8px;margin:2px -8px}
+.r.g{background:#eef6f1}
+.cb{width:18px;height:18px;border-radius:4px;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:700;margin-top:1px}
+.on-g{background:#438167}.on-b{background:#2875db}.on-x{background:#c3ccd8}
+.v{margin-left:6px;font-weight:700;color:#438167}.r.b .v2{color:#2875db;font-size:11.5px;margin-left:6px}.r.x .v2{color:#9aa5b5;font-size:11.5px;margin-left:6px}
+.r.x b{color:#68768b;font-weight:600}
+.why{font-size:11.5px;color:#438167;margin-top:2px}
+.more{margin-top:8px;font-size:12px;color:#68768b}
+</style></head><body>
+<div class="wrap">
+<div>
+  <p class="cap">① 화주 추가 창 (등록 버튼은 맨 아래)</p>
+  <div class="modal">
+    <h2>새 화주 추가</h2>
+    <label class="f">사업자 통관고유부호 <span class="req">*</span></label>
+    <div class="in">가나다라1234567</div><div class="ok">✓ 형식 맞음 · 다른 화주와 겹치지 않음</div>
+    <label class="f">화주명 <span class="req">*</span></label>
+    <div class="in">C사(가상) 주식회사</div><div class="ok">✓ 사용 가능 · AI로 보낼 때 이 이름은 가려집니다</div>
+    <label class="f">첫 선적서류 1건 <span style="font-weight:400;color:#68768b">(선택 · 올리면 AI가 읽고 설정을 미리 채웁니다)</span></label>
+    <div class="drop"><b>⤒ 파일·폴더 고르기 또는 끌어 놓기</b><small>CI · PL · B/L (엑셀·PDF) — B/L 1건만</small></div>
+    <div class="files">
+      <div><span>C_INVOICE_2612.xlsx</span><span class="tag">CI · PL</span></div>
+      <div><span>BL_ABCD1234567.pdf</span><span class="tag">B/L</span></div>
+    </div>
+    <div class="path">저장 자리(고를 필요 없음): <code>C사 / 선적서류 / ABCD1234567 /</code></div>
+    <div class="btns"><span class="b">취소</span><span class="b bp">등록</span></div>
+  </div>
+  <p class="cap" style="margin-top:22px">② [등록] 누른 뒤 진행 (같은 창)</p>
+  <div class="modal">
+    <h2>C사 등록 중</h2>
+    <div class="steps">
+      <div class="d">✓ 화주 등록 (C사)</div>
+      <div class="d">✓ 드라이브 폴더 4개 만듦 (선적서류 · 현품사진 및 한글표시 사항 · 결과물 · 처리완료)</div>
+      <div class="d">✓ 서류 2개 → 선적서류 / ABCD1234567 에 저장</div>
+      <div class="d">✓ 서류 읽음 (CI 14줄 · 색상 칸 있음)</div>
+      <div class="n">● AI가 화주 설정 추천 중… (화주명 가린 뒤 보냄)</div>
+      <div class="w">○ 모르는 것만 질문 준비</div>
+    </div>
+    <div class="btns"><span class="b bd">화주 설정으로 →</span></div>
+  </div>
+</div>
+
+<div>
+  <p class="cap">③ 화주 설정: AI가 먼저 채운 칸(초록) + 꼭 필요한데 모르는 것만 질문 카드</p>
+  <div class="page">
+    <h2>화주 설정 · C사</h2>
+    <div class="sub">첫 선적서류(B/L ABCD1234567)를 AI가 읽고 규칙 5개를 미리 채웠습니다. 초록 칸을 확인하고, 위 질문 4개에 답한 뒤 저장하세요.</div>
+    <div class="legend"><span><i class="sw sb"></i>파랑 = 직접 고른 값</span><span><i class="sw sg"></i>초록 = AI 추천(저장 전 확인)</span><span><i class="sw sr"></i>답 필요</span><span><i class="sw sx"></i>공통 기본값</span></div>
+    <div class="qcard">
+      <div class="qhead"><b>꼭 필요한데 서류로 알 수 없는 것 4개</b><span class="prog">2 / 4 답함</span></div>
+      <div class="bar"><i style="width:50%"></i></div>
+      <div class="q"><span class="num todo">1</span><div><div class="qt">자료 폴더를 모델번호로 찾나요? <span class="hint">(아니요 = 실적번호)</span></div>
+        <div class="ev none">선적서류에는 없는 정보 <span class="chip need">답 필요</span></div></div>
+        <div class="yn"><span>예</span><span>아니요</span></div></div>
+      <div class="q"><span class="num todo">2</span><div><div class="qt">현품 사진을 신고 때마다 새로 받나요? <span class="hint">(아니요 = 한 번 받은 것 재사용)</span></div>
+        <div class="ev none">선적서류에는 없는 정보 <span class="chip need">답 필요</span></div></div>
+        <div class="yn"><span>예</span><span>아니요</span></div></div>
+      <div class="q"><span class="num">3</span><div><div class="qt">한 신고건에 실적을 여러 개 써도 되나요?</div>
+        <div class="ev none">선적서류에는 없는 정보</div></div>
+        <div class="yn"><span>예</span><span class="on">아니요</span></div></div>
+      <div class="q"><span class="num">4</span><div><div class="qt">신고건당 최대 행 수가 있나요?</div>
+        <div class="ev none">선적서류에는 없는 정보</div><div class="extra">최대 <span class="in">5</span> 행</div></div>
+        <div class="yn"><span class="on">예</span><span>아니요</span></div></div>
+    </div>
+
+    <div class="rules">
+      <div class="gh">접수</div>
+      <div class="r g"><span class="cb on-g">✓</span><div><b>받는 서류</b> <span class="v">CI · PL · B/L</span> <span class="chip ai">AI 추천</span><div class="why">올린 서류: CI·PL(엑셀 시트 2개), B/L(PDF)</div></div></div>
+      <div class="r g"><span class="cb on-g">✓</span><div><b>색상이 보이는 현품 사진이 필수인 제품이 있어요</b> <span class="chip ai">AI 추천</span><div class="why">CI 'COLOR' 칸에 색상 4종(BLACK·WHITE·IVORY·GRAY)</div></div></div>
+      <div class="gh">신고 묶음</div>
+      <div class="r x"><span class="cb on-x">✓</span><div><b>모선이 같아야 같은 신고</b> <span class="v2">공통 기본값</span></div></div>
+      <div class="r g"><span class="cb on-g">✓</span><div><b>색상이 같아야 같은 신고</b> <span class="chip ai">AI 추천</span><div class="why">CI 14줄 중 9줄에 색상, 같은 모델이 색상만 다르게 여러 줄</div></div></div>
+      <div class="r g"><span class="cb on-g">●</span><div><b>색상 기준</b> <span class="v">내색</span> <span class="chip ai">AI 추천</span><div class="why">품명에 'INNER COLOR' 표기</div></div></div>
+      <div class="r b"><span class="cb on-b">✓</span><div><b>제조사가 같아야 같은 신고</b> <span class="v2">담당자가 고름</span></div></div>
+      <div class="gh">재질·실적</div>
+      <div class="r g"><span class="cb on-g">✓</span><div><b>시험성적서 색상과 현품 색상 비교</b> <span class="chip ai">AI 추천</span><div class="why">색상이 다른 같은 모델이 있어 비교 필요</div></div></div>
+      <div class="more">▸ 나머지 규칙 14개 (공통 기본값) 펼치기</div>
+    </div>
+    <div class="foot"><small>답이 필요한 질문 2개 · AI 추천 5칸은 저장하면 확인한 값(파랑)이 됩니다</small><span class="b bd">저장</span></div>
+  </div>
+</div>
+</div>
+</div>
+</body></html>

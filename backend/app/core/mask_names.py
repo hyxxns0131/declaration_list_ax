@@ -19,7 +19,7 @@ from pathlib import Path
 import httpx
 
 from app.core.config import get_settings
-from app.core.masking import all_names, load_names, mask_file
+from app.core.masking import added_file, all_names, load_added, load_names, mask_file
 
 RETRY_SEC = 30 * 60
 _LOCK = threading.Lock()
@@ -283,3 +283,25 @@ def status() -> dict:
         "path": str(mask_file()),
         "last_error": _state["last_error"],
     }
+
+
+def add(shipper_id: str, names: list[str]) -> int:
+    """새 화주(화면 등록, 12/12 HS)의 실제 화주명을 PC 전용 목록에 더한다 → 그 화주 서류를 AI로 보낼 때 가린다.
+    목록이 아직 없으면 DB에서 먼저 만든다(새 이름만 들어간 목록이 되어 A·B 화주를 못 가리는 일이 없게).
+    이미 있는 이름은 다시 넣지 않는다. 더한 이름 수. 이름은 돌려주지도 찍지도 않는다."""
+    clean = [n.strip() for n in names if n and n.strip()]
+    if not clean:
+        return 0
+    ensure()
+    with _LOCK:
+        # 화면에서는 가리지 않도록 따로 둔다(masking.ADDED_FILE) — AI로 보낼 때만 가린다
+        data = load_added()
+        have = data.get(shipper_id, [])
+        new = [n for n in clean if n not in have]
+        if not new:
+            return 0
+        data[shipper_id] = have + new
+        path = added_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        return len(new)

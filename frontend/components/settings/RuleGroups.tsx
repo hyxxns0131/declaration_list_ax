@@ -93,6 +93,8 @@ function ComboRow({
   defaults,
   onPick,
   pending = false,
+  ai,
+  common,
 }: {
   combo: RuleCombo;
   rules: RuleDef[];
@@ -101,6 +103,9 @@ function ComboRow({
   onPick: (rule: RuleDef, v: boolean) => void;
   /** 묶음 안 규칙이 하나라도 미설정(새 화주 12/08) */
   pending?: boolean;
+  /** AI 추천 근거(12/12) */
+  ai?: string;
+  common?: string;
 }) {
   const idx = pending ? -1 : comboIndex(combo, values);
   const differs = !pending && combo.keys.some((k) => JSON.stringify(values[k]) !== JSON.stringify(defaults[k]));
@@ -113,7 +118,7 @@ function ComboRow({
     }
   };
   return (
-    <Row>
+    <Row ai={ai} common={common}>
       <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
         <span>{combo.label}</span>
         <select value={idx} onChange={(e) => pick(Number(e.target.value))} aria-label={combo.label}>
@@ -286,6 +291,8 @@ export function RuleGroups({
   unsaved = false,
   savedCount = 0,
   pendingKeys = [],
+  aiSuggested = {},
+  commonSuggested = {},
 }: {
   catalog: Catalog;
   values: ShipperValues;
@@ -299,7 +306,13 @@ export function RuleGroups({
   savedCount?: number;
   /** 아직 고르지 않은 규칙 키(새 화주 12/08) */
   pendingKeys?: string[];
+  /** AI가 첫 선적서류로 미리 채운 규칙(키 → 근거). 사람이 바꾸면 부르는 쪽이 뺀다(초록 → 파랑, 12/12) */
+  aiSuggested?: Record<string, string>;
+  /** 공통 값으로 미리 채운 규칙(키 → 이유, 회색). 사람이 바꾸면 빠진다 */
+  commonSuggested?: Record<string, string>;
 }) {
+  const commonOf = (keys: string[]) => keys.map((k) => commonSuggested[k]).filter(Boolean).join(" / ") || undefined;
+  const aiOf = (keys: string[]) => keys.map((k) => aiSuggested[k]).filter(Boolean).join(" / ") || undefined;
   const pendingSet = new Set(pendingKeys);
   const exceptions = (Array.isArray(values.exceptions) ? values.exceptions : []) as ShipperException[];
   const combos = combosFor(catalog, values);
@@ -429,6 +442,8 @@ export function RuleGroups({
                 defaults={defaults}
                 onPick={(rule, v) => change(rule, v)}
                 pending={c.keys.some((k) => pendingSet.has(k))}
+                ai={aiOf(c.keys)}
+                common={commonOf(c.keys)}
               />
             ))}
 
@@ -439,7 +454,11 @@ export function RuleGroups({
             if (r.key === "photo_color_required" || r.key === "photo_color_products") return null;
             if (r.key === "photo_submission_mode") {
               return (
-                <Row key={r.key}>
+                <Row
+                  key={r.key}
+                  ai={aiOf(["photo_submission_mode", "photo_color_required", "photo_color_products"])}
+                  common={commonOf(["photo_submission_mode", "photo_color_required", "photo_color_products"])}
+                >
                   <PhotoSettings
                     modeRule={r}
                     colorRule={g.rules.find((x) => x.key === "photo_color_required")}
@@ -482,7 +501,7 @@ export function RuleGroups({
                 />
               );
             return (
-              <Row key={r.key}>
+              <Row key={r.key} ai={aiOf([r.key])} common={commonOf([r.key])}>
                 <div style={{ display: "flex", alignItems: "center", gap: space.sm, flexWrap: "wrap" }}>
                   {isBool && input}
                   <span>{r.label}</span>
@@ -543,9 +562,48 @@ export function RuleGroups({
   );
 }
 
-/** 규칙 한 줄: 위쪽 얇은 구분선 + 여백 */
-function Row({ children }: { children: ReactNode }) {
-  return <div style={{ padding: `${space.sm + 4}px 0`, borderTop: `1px solid ${colors.line}` }}>{children}</div>;
+/** 규칙 한 줄: 위쪽 얇은 구분선 + 여백. ai = AI 추천 근거(새 화주 12/12) → 초록 바탕·'AI 추천' 글자·근거 한 줄 */
+function Row({ children, ai, common }: { children: ReactNode; ai?: string; common?: string }) {
+  if (!ai && common)
+    return (
+      <div
+        data-common-default="true"
+        style={{
+          padding: `${space.sm + 4}px ${space.sm}px`,
+          borderTop: `1px solid ${colors.line}`,
+          borderLeft: `3px solid ${colors.approved}`,
+          background: colors.bgSubtle,
+          accentColor: colors.muted, // 공통 값은 회색(직접 고른 값 파랑·AI 추천 초록과 구분)
+        }}
+      >
+        {children}
+        <div style={{ display: "flex", gap: space.xs, alignItems: "center", flexWrap: "wrap", marginTop: space.xs, fontSize: font.sm, color: colors.muted }}>
+          <Badge>{SETTINGS.first.commonBadge}</Badge>
+          <span>{common}</span>
+        </div>
+      </div>
+    );
+  if (!ai) return <div style={{ padding: `${space.sm + 4}px 0`, borderTop: `1px solid ${colors.line}` }}>{children}</div>;
+  return (
+    <div
+      data-ai-suggested="true"
+      style={{
+        padding: `${space.sm + 4}px ${space.sm}px`,
+        borderTop: `1px solid ${colors.line}`,
+        borderLeft: `3px solid ${colors.ok}`,
+        background: colors.okSoft,
+        accentColor: colors.ok, // 체크박스·라디오도 초록(직접 고른 값은 기본 파랑)
+      }}
+    >
+      {children}
+      <div style={{ display: "flex", gap: space.xs, alignItems: "center", flexWrap: "wrap", marginTop: space.xs, fontSize: font.sm, color: colors.ok }}>
+        <Badge tone="ok">{SETTINGS.first.aiBadge}</Badge>
+        <span>
+          {SETTINGS.first.aiEvidence} {ai}
+        </span>
+      </div>
+    </div>
+  );
 }
 
 /** 설명 한 줄(체크박스 규칙은 체크박스만큼 들여씀) */
