@@ -19,6 +19,7 @@ import { useSheetGrid } from "@/components/judge/useSheetGrid";
 import { hasRed, useRequiredColumns } from "@/components/judge/cellLevel";
 import { SpecSetDialog, specSetSize } from "@/components/judge/SpecSetDialog";
 import { JudgeEvidence } from "@/components/judge/JudgeEvidence";
+import { DocValuesPopup } from "@/components/judge/DocValuesPopup";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, PageHeader } from "@/components/ui/Card";
@@ -57,6 +58,7 @@ export default function JudgePage() {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [evidence, setEvidence] = useState<{ row: HistoryRow; column: string } | null>(null);
+  const [docCell, setDocCell] = useState<{ row: HistoryRow; column: string } | null>(null); // 서류별 값 팝업(12/13)
   const [specSet, setSpecSet] = useState<{ row: HistoryRow; size: number } | null>(null); // 세트 나눔 행 X(12/09)
   // 행이 많을 때(화주당 100~400행) 기본은 '확인할 것만'·승인 안 된 것만(12/01)
   // 12/03 회의: 판단·수정에도 검역이력의 모든 행(승인 안 된 것), 칸은 검역이력 시트 순서
@@ -271,6 +273,7 @@ export default function JudgePage() {
                           rows={d.row_ids.map((id) => byId.get(id)).filter((r): r is HistoryRow => !!r)}
                           activeId={null}
                           onEdit={(row, column) => setEvidence({ row, column })}
+                          onSource={(row, column) => setDocCell({ row, column })}
                           attention={attention}
                           req={req}
                           onChanged={() => {
@@ -331,6 +334,14 @@ export default function JudgePage() {
             void load();
             scheduleHistorySync(shipperId);
           }}
+        />
+      )}
+      {docCell && (
+        <DocValuesPopup
+          row={docCell.row}
+          column={docCell.column}
+          onClose={() => setDocCell(null)}
+          onOpenDrawer={(rowId) => setDrawerRow(rowId)}
         />
       )}
       {evidence && (

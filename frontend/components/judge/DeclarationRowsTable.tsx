@@ -19,7 +19,8 @@ import type { RequiredColumns } from "@/lib/api/judge";
 import { primaryColumn } from "@/components/judge/groupDiff";
 import { shown } from "@/lib/format";
 import { T } from "@/lib/text/common";
-import { JUDGE } from "@/lib/text/judge";
+import { DOC_VALUES, JUDGE } from "@/lib/text/judge";
+import { hasDocValues } from "@/components/judge/DocValuesPopup";
 import type { HistoryRow } from "@/lib/types/history";
 // 전체 등록 사항 표는 검은 격자선 없이 연한 선만(12/08 LSY, 검은 선은 검역이력 표만)
 
@@ -86,6 +87,7 @@ export function DeclarationRowsTable({
   activeId,
   onOpen,
   onEdit,
+  onSource,
   attention,
   decl,
   columns,
@@ -99,6 +101,8 @@ export function DeclarationRowsTable({
   /** 없으면 제품명은 글자만(12/03: 아래 상세 패널 없앰 — 근거는 칸의 [근거] 창에서) */
   onOpen?: (row: HistoryRow) => void;
   onEdit: (row: HistoryRow, column: string) => void;
+  /** 서류로 채운 칸을 누르면 서류별 값 팝업(12/13 LSY). 없으면 글자만 */
+  onSource?: (row: HistoryRow, column: string) => void;
   attention: (row: HistoryRow) => string;
   /** 이 행들이 속한 신고건의 묶음 값. 같은 값은 흐리게, 다를 때만 진하게(12/01 B안) */
   decl?: { factoryCode: string; material: string; recordNos: string[] };
@@ -331,9 +335,28 @@ export function DeclarationRowsTable({
                           (!value && specNotNeeded(row, column, req)) ? (
                           // 제품명은 줄을 바꿔 전부 보임(12/08 LSY: 영문 제품명이 '…'로 잘려 재질 구분 판단을 못 봄)
                           <span
-                            title={value}
+                            title={onSource && hasDocValues(column) ? `${value} — ${DOC_VALUES.open}` : value}
+                            role={onSource && hasDocValues(column) ? "button" : undefined}
+                            tabIndex={onSource && hasDocValues(column) ? 0 : undefined}
+                            onClick={onSource && hasDocValues(column) ? () => onSource(row, column) : undefined}
+                            onKeyDown={
+                              onSource && hasDocValues(column)
+                                ? (e) => {
+                                    if (e.key === "Enter") onSource(row, column);
+                                  }
+                                : undefined
+                            }
                             style={
-                              column.includes("제품명")
+                              onSource && hasDocValues(column)
+                                ? {
+                                    cursor: "pointer",
+                                    textDecoration: "underline dotted",
+                                    textUnderlineOffset: 3,
+                                    ...(column.includes("제품명")
+                                      ? { display: "inline-block", maxWidth: "100%", whiteSpace: "normal", overflowWrap: "anywhere" }
+                                      : { display: "inline-block", maxWidth: "100%", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", verticalAlign: "bottom" }),
+                                  }
+                                : column.includes("제품명")
                                 ? {
                                     display: "inline-block",
                                     maxWidth: "100%",

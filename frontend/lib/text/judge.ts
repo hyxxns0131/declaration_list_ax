@@ -467,3 +467,17 @@ export const JUDGE = {
     MANUAL: "담당자",
   } as Record<string, string>,
 } as const;
+
+/** 서류 칸 팝업: 칸을 누르면 서류별로 읽은 값(DocValuesPopup, 12/13 LSY) */
+export const DOC_VALUES = {
+  open: "서류별 값 보기",
+  title: (column: string, name: string) => `${column} · 서류별 값${name ? ` (${name})` : ""}`,
+  doc: "서류",
+  value: "읽은 값",
+  final: "리스트에 들어간 값",
+  item: (item: string) => `품목: ${item}`,
+  none: "이 칸은 서류에서 읽은 값이 없습니다. (직접 입력했거나 유니패스·계산으로 채운 칸)",
+  empty: "—",
+  drawer: "서류 대조 서랍에서 고르기",
+  close: "닫기",
+} as const;
