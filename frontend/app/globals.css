@@ -360,3 +360,10 @@ main table { font-variant-numeric: tabular-nums; }
 .rs-top .rs-tools { background: transparent; border: none; box-shadow: none; padding: 0; gap: 8px; }
 .rs-top .rs-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; }
 .rs-top .rs-help[open] { order: 10; flex-basis: 100%; }
+/* HS 12/12: 위 만료 예정 목록은 글씨·칸을 줄여 가로 스크롤 없이 한눈에(코드·화주·만료일·남은 날까지) */
+.samc-summary .expiry-table-wrap { padding: 0 10px; }
+.samc-summary .expiry-table-wrap table { font-size: 12px; }
+.samc-summary .expiry-table-wrap table th { padding: 7px 8px; font-size: 11.5px; }
+.samc-summary .expiry-table-wrap table td { padding: 7px 8px; }
+.samc-summary .expiry-table-wrap .expiry-detail-trigger { padding: 2px 0; font-size: 12px; }
+.samc-summary .expiry-table-wrap .expiry-days { padding: 1px 6px; font-size: 11.5px; }

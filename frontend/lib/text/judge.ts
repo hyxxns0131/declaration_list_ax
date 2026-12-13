@@ -27,6 +27,11 @@ export const JUDGE = {
   },
   // 탭 4 화면 (DESIGN 5장 맨 앞)
   page: {
+    editedMark: "✎ 담당자가 고친 값",
+    editedOriginal: "원래 값",
+    editedNone: "없음",
+    editError: "⛔ 오류",
+    editNote: "서류와 다름",
     title: "판단·수정",
     sub: "동일 모선·제조업소·재질로 묶은 신고건입니다.",
     rejudged: (n: number) => `기업 설정으로 ${n}행을 다시 판단했습니다 (확정 값 유지)`,
@@ -466,4 +471,24 @@ export const JUDGE = {
     RULE: "규칙",
     MANUAL: "담당자",
   } as Record<string, string>,
+} as const;
+
+/** 서류 칸 팝업: 칸을 누르면 서류별로 읽은 값(DocValuesPopup, 12/13 LSY) */
+export const DOC_VALUES = {
+  open: "서류별 값 보기",
+  title: (column: string, name: string) => `${column} · 서류별 값${name ? ` (${name})` : ""}`,
+  doc: "서류",
+  value: "읽은 값",
+  final: "리스트에 들어간 값",
+  item: (item: string) => `품목: ${item}`,
+  none: "이 칸은 서류에서 읽은 값이 없습니다. (직접 입력했거나 유니패스·계산으로 채운 칸)",
+  empty: "—",
+  drawer: "서류 대조 서랍에서 자세히",
+  use: "이 값 쓰기",
+  manual: "직접 입력",
+  now: "지금",
+  save: "저장",
+  revert: "프로그램 값으로 되돌리기",
+  confirmDiff: (v: string, docs: string) => `입력한 값 "${v}"은(는) 서류 값(${docs})과 다릅니다. 이대로 저장할까요?`,
+  close: "닫기",
 } as const;
