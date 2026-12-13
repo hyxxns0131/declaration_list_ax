@@ -19,7 +19,12 @@ from app.a3_judge.color.check import (  # noqa: F401 (color_words: 예전 이름
     color_words,
 )
 from app.a3_judge.record_pick import no_record
-from app.a3_judge.record_pick.eligibility import covers_materials, covers_product, factory_match
+from app.a3_judge.record_pick.eligibility import (
+    covers_materials,
+    covers_product,
+    factory_match,
+    material_set,
+)
 from app.a3_judge.record_pick.spec_filter import spec_ok as spec_fits
 from app.a3_judge.record_pick.spec_filter import split_by_spec
 from app.core.schema.record import Record
@@ -50,7 +55,7 @@ def _reason(
     if not checks["품명"]:
         out.append("다른 품명")
     if not checks["재질"]:
-        missing = sorted(set(materials) - set(rec.materials))
+        missing = sorted(material_set(materials) - material_set(rec.materials))
         out.append(f"재질 부족: {', '.join(missing)} 없음" if missing else "재질이 정해지지 않음")
     if not checks["재질 구분"]:
         out.append(f"재질 구분 다름({rec.spec_class})")
@@ -126,7 +131,7 @@ def choose_record(
                 "fits": fits,
                 # 근거 패널용: 검사별 통과 여부·빠진 재질·제외 이유 (11/26 [개선])
                 "checks": checks,
-                "missing_materials": sorted(set(materials) - set(r.materials)),
+                "missing_materials": sorted(material_set(materials) - material_set(r.materials)),
                 "status": "후보",
                 "reason": reason,
             }
@@ -146,11 +151,11 @@ def choose_record(
     notes: list[str] = []
     if same_spec and spec:
         kept, skipped_pairs, no_spec = split_by_spec(pool, spec, lambda x: x[0].spec_class)
-        skipped = [r.record_no for r, _ in skipped_pairs]
+        skipped = [f"{r.record_no}(실적 {r.spec_class} ↔ 이 행 {spec})" for r, _ in skipped_pairs]
         if skipped:
             notes.append(f"재질 구분이 달라 건너뛴 실적: {', '.join(skipped)}")
-        if no_spec:
-            notes.append("실적 쪽 재질 구분 기록 없음 → 같은 구분인지 확인 필요")
+        # 실적 쪽 구분 기록 없음 문구는 고른 실적 기준으로 아래에서 붙인다(12/09: 다른 후보가 비어도 뜨던 것)
+        del no_spec
         if pool and not kept:
             out.precise_needed, out.need_check = True, True
             out.note = no_record.spec_mismatch(notes)
@@ -199,6 +204,8 @@ def choose_record(
             _mark(out)
             return out
 
+    if same_spec and spec and not best.spec_class:
+        notes.append("실적 쪽 재질 구분 기록 없음 → 같은 구분인지 확인 필요")
     out.record_no = best.record_no
     out.value = format_record_cell(best.record_no, best.approved_on)
     _mark(out)

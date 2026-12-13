@@ -1,21 +1,18 @@
 """GET /core/health(로그인 없이), GET /core/shippers, GET /core/integrations,
 연결 상태(GET /core/connections, POST /core/connections/check, PUT /core/ai-choice). 담당: KHS"""
 
-import json
-
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
 from app.core import connections, llm
 from app.core.auth.deps import require_login
-from app.core.config import REPO_ROOT, get_settings
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.google_router import router as google_router
 from app.core.storage import drive, gmail
 
 router = APIRouter(prefix="/core", tags=["core"])
 router.include_router(google_router)  # /core/google/...
-RULES_DIR = REPO_ROOT / "backend" / "rules" / "shippers"
 
 
 @router.get("/health")
@@ -51,18 +48,18 @@ def integrations() -> dict:
 
 
 @router.get("/shippers", dependencies=[Depends(require_login)])
-def shippers() -> list[dict]:
-    """화주 목록(가명). rules/shippers/*.json의 shipper_id·display_name만 돌려준다."""
-    out = []
-    for p in sorted(RULES_DIR.glob("*.json")):
-        data = json.loads(p.read_text(encoding="utf-8"))
-        out.append(
-            {
-                "shipper_id": data.get("shipper_id", p.stem),
-                "display_name": data.get("display_name", p.stem),
-            }
-        )
-    return out
+def shippers(request: Request) -> list[dict]:
+    """화주 목록(가명). 저장소 기본 화주 + 화면에서 추가한 화주(DATA_DIR), 삭제된 화주 제외.
+    A4 공개 함수만 부른다(AGENTS 4-2). 함수 안에서 불러 core → 영역 import 순서 문제를 피한다.
+    (JUJ 제안·담당자 승인 12/01, KHS 검토 필요)"""
+    from app.a4_settings.shippers import shared
+    from app.a4_settings.shippers.service import list_shippers
+
+    try:  # 화주 공유 표에서 다른 PC가 추가한 화주를 받아 온다(HS 결정 12/10, 15초에 최대 1번)
+        shared.pull((getattr(request.state, "session", None) or {}).get("remote_token"))
+    except Exception:  # 받기 실패가 화면을 막지 않게
+        pass
+    return list_shippers()
 
 
 class CheckIn(BaseModel):

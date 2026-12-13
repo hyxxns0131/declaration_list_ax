@@ -20,6 +20,11 @@ def _alias(shipper_id: str) -> str:
     return f"{shipper_alias(shipper_id)}사"
 
 
+def shipper_label(shipper_id: str) -> str:
+    """결과물에 보이는 화주 가명(A사·B사, 새 화주 S0003 → 탭 1 별칭 'C사'). 내부 id와 구분해 쓴다(12/03)."""
+    return _alias(shipper_id)
+
+
 def alias_pairs() -> list[tuple[re.Pattern[str], str]]:
     out: list[tuple[str, str]] = []
     for sid, names in load_names().items():

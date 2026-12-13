@@ -14,8 +14,16 @@ NOT_HEAT_WORDS = ("가열조리용 이외", "가열조리용이외", "비가열"
 FLAT_WORDS = ("평판", "액체 못 채움", "액체를 채울 수 없")
 
 _NUM = r"(\d+(?:[.,]\d+)?)"
-DEPTH_RE = re.compile(r"깊이\s*[:：]?\s*" + _NUM + r"\s*(mm|cm|㎜|㎝)?", re.I)
-VOLUME_RE = re.compile(r"용량\s*[:：]?\s*" + _NUM + r"\s*(ml|mℓ|㎖|l|ℓ|리터)?", re.I)
+_CMP = r"\s*(이상|미만|이하|초과)?"
+DEPTH_RE = re.compile(r"깊이\s*(?:가)?\s*[:：]?\s*" + _NUM + r"\s*(mm|cm|㎜|㎝)?" + _CMP, re.I)
+VOLUME_RE = re.compile(r"용량\s*[:：]?\s*" + _NUM + r"\s*(ml|mℓ|㎖|l|ℓ|리터)?" + _CMP, re.I)
+# '용량 600mL 이상 3L 미만'의 뒤쪽(위 끝)
+VOLUME_UPPER_RE = re.compile(
+    r"용량\s*[:：]?\s*[\d.,]+\s*(?:ml|mℓ|㎖|l|ℓ|리터)?\s*(?:이상|초과)\s*"
+    + _NUM
+    + r"\s*(ml|mℓ|㎖|l|ℓ|리터)?\s*(미만|이하)",
+    re.I,
+)
 
 
 class SpecInput(BaseModel):
@@ -23,6 +31,10 @@ class SpecInput(BaseModel):
     volume_ml: float | None = None
     flat: bool | None = None
     heat: bool | None = None  # None = 적지 않음
+    # 12/07 LSY: '깊이 2.5cm 이상'과 '미만'을 구분(전에는 둘 다 '깊이 2.5cm'로 읽어 같은 구분으로 비교됨)
+    depth_cmp: str = ""  # 이상·미만·이하·초과 또는 ''(실제 값)
+    volume_cmp: str = ""
+    volume_upper_ml: float | None = None  # 용량 구간 위 끝(미만)
 
     def empty(self) -> bool:
         return (
@@ -42,10 +54,16 @@ def parse_spec(text: str) -> SpecInput:
     if m := DEPTH_RE.search(t):
         v = _num(m.group(1))
         out.depth_cm = v / 10 if (m.group(2) or "").lower() in ("mm", "㎜") else v
+        out.depth_cmp = m.group(3) or ""
     if m := VOLUME_RE.search(t):
         v = _num(m.group(1))
         unit = (m.group(2) or "ml").lower()
         out.volume_ml = v * 1000 if unit in ("l", "ℓ", "리터") else v
+        out.volume_cmp = m.group(3) or ""
+    if m := VOLUME_UPPER_RE.search(t):
+        v = _num(m.group(1))
+        unit = (m.group(2) or "ml").lower()
+        out.volume_upper_ml = v * 1000 if unit in ("l", "ℓ", "리터") else v
     if any(w in t for w in FLAT_WORDS):
         out.flat = True
     if any(w in t for w in NOT_HEAT_WORDS):
@@ -59,16 +77,29 @@ def _fmt(v: float) -> str:
     return f"{v:g}"
 
 
+def _vol(v: float) -> str:
+    return f"{_fmt(v / 1000)}L" if v >= 1000 else f"{_fmt(v)}mL"
+
+
+def effective(value: float | None, cmp: str) -> float | None:
+    """'2.5 미만'처럼 범위로 적힌 값을 표 비교용 한 점으로(12/07). 미만·이하는 아주 조금 작게."""
+    if value is None:
+        return None
+    return value - 1e-6 if cmp in ("미만", "이하") else value
+
+
 def format_spec(s: SpecInput) -> str:
     """RULES 11-5 형식으로: 깊이 → 용량 → 평판 → 가열조리용."""
     parts: list[str] = []
     if s.flat:
         parts.append("평판(액체 못 채움)")
     elif s.depth_cm is not None:
-        parts.append(f"깊이 {_fmt(s.depth_cm)}cm")
+        parts.append(f"깊이 {_fmt(s.depth_cm)}cm" + (f" {s.depth_cmp}" if s.depth_cmp else ""))
     if s.volume_ml is not None:
-        v = s.volume_ml
-        parts.append(f"용량 {_fmt(v / 1000)}L" if v >= 1000 else f"용량 {_fmt(v)}mL")
+        txt = f"용량 {_vol(s.volume_ml)}" + (f" {s.volume_cmp}" if s.volume_cmp else "")
+        if s.volume_upper_ml is not None:
+            txt += f" {_vol(s.volume_upper_ml)} 미만"
+        parts.append(txt)
     if s.heat is True:
         parts.append("가열조리용")
     elif s.heat is False:

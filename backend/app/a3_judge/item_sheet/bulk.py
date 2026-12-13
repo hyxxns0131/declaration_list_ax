@@ -19,14 +19,14 @@ from openpyxl import Workbook
 
 from app.a3_judge.history_lookup.model_key import product_base
 from app.a3_judge.item_sheet.alias_mask import alias_pairs, alias_text
-from app.a3_judge.item_sheet.build import HEADERS, build_item_sheet
+from app.a3_judge.item_sheet.build import HEADERS, WHERE, build_item_sheet
+from app.a3_judge.item_sheet.period_rules import PeriodRules
 from app.a3_judge.item_sheet.validate import check_one_declaration
 from app.a3_judge.item_sheet.writer import write_xlsx
-from app.a4_settings.engine.service import get_rules
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.schema.declaration import Declaration
-from app.core.schema.history import C_BL, C_NAME_KO, C_RECORD, HistoryRow
+from app.core.schema.history import C_BL, C_MATERIAL, C_NAME_KO, C_RECORD, C_SPEC, HistoryRow
 from app.core.storage import local_db, work_db, work_db_more
 
 GROUP_BASES: dict[str, str] = {
@@ -65,13 +65,13 @@ GROUP_FN: dict[str, Callable[[Declaration, list[HistoryRow]], str]] = {
 
 
 def _declarations(shipper_id: str) -> list[tuple[int, Declaration, list[HistoryRow]]]:
-    """(화면 번호 1부터, 신고건, 표 순서 행)."""
+    """(화면 번호 1부터, 신고건, 신고건 안 순서 행). 12/07: 신고건 정렬(sort_by·자료 폴더 검색 기준)을 그대로 따른다."""
     decls = work_db_more.list_declarations(shipper_id)
-    order = {r.row_id: i for i, r in enumerate(work_db.list_rows(shipper_id))}
     out = []
     for no, d in enumerate(decls, start=1):
         rows = work_db.get_rows(d.row_ids) if d.row_ids else []
-        rows.sort(key=lambda r: order.get(r.row_id, 0))
+        pos = {rid: i for i, rid in enumerate(d.row_ids)}
+        rows.sort(key=lambda r: pos.get(r.row_id, 0))
         out.append((no, d, rows))
     return out
 
@@ -101,29 +101,69 @@ def _problems(rows: list[HistoryRow], settings: object) -> list[str]:
     if missing:
         reasons.append(
             f"실적 자료 없음 {len(missing)}행 ({', '.join(missing[:3])}{' 외' if len(missing) > 3 else ''})"
+            f" → {WHERE['record']}"
+        )
+    # 재질이 유리제·도자기제·법랑·옹기류인데 재질 구분이 빈 행(12/04 LSY: 이 재질이면 필수)
+    no_spec = [f"{r.text(C_BL)} {r.model}".strip() for r in rows if spec_missing(r)]
+    if no_spec:
+        reasons.append(
+            f"재질 구분 없음 {len(no_spec)}행 ({', '.join(no_spec[:3])}{' 외' if len(no_spec) > 3 else ''})"
+            " → 유리제·도자기제·법랑·옹기류는 깊이·용량·용도 입력"
+        )
+    # 만료 실적 번호만 보이게 넣은 행(12/04): 담당자가 바꾸기 전에는 품목사항에서 뺀다
+    gone = [
+        f"{r.text(C_BL)} {r.model}".strip()
+        for r in rows
+        if (c := r.cells.get(C_RECORD)) and c.final_value is None and EXPIRED_MARK in (c.memo or "")
+    ]
+    if gone:
+        reasons.append(
+            f"만료 실적 {len(gone)}행 ({', '.join(gone[:3])}{' 외' if len(gone) > 3 else ''}) → 정밀검사 필요"
         )
     return reasons
 
 
-REVIEW_NOTICE = "검토용 — 여러 신고건이 함께 있습니다. 유니패스에는 신고건별 파일을 올리세요."
+EXPIRED_MARK = "이 번호로 신고 불가"
+
+
+def spec_missing(row: HistoryRow) -> bool:
+    """재질이 재질 구분 대상(유리제·도자기제·법랑·옹기류)인데 재질 구분 칸이 빔."""
+    from app.a3_judge.material.codes import material_list
+    from app.a3_judge.spec_class.classify import judge_spec
+
+    if row.text(C_SPEC).strip():
+        return False
+    return bool(judge_spec(material_list(row.text(C_MATERIAL)), "", None).families)
+
+
+def check(rules: PeriodRules, rows: list[HistoryRow], decl: Declaration | None = None) -> list[str]:
+    """신고건 검사(당시 규칙, 12/04). 당시 규칙을 못 찾으면 지금 규칙으로 검사하지 않고 그 이유로 보류."""
+    if not rows:
+        return ["행이 없습니다"]
+    settings, hold = rules.for_rows(rows, decl)
+    if settings is None:
+        return [hold]
+    return _problems(rows, settings)
+
+
 REVIEW_HEAD = ("신고건", "신고 가능", "막힌 이유")
 
 
 def review_workbook(
-    items: list[tuple[int, Declaration, list[HistoryRow]]], settings: object
+    items: list[tuple[int, Declaration, list[HistoryRow]]], rules: PeriodRules
 ) -> bytes:
     """검토용 전체 엑셀(시연 피드백 11/27): 시트 1장에 모든 신고건, 신고건 사이 빈 행 1개(기존 시트 방식).
     막힌 신고건도 넣고 '신고 가능 = N' + 이유를 적는다. 신고용 파일과 헷갈리지 않게 1행에 안내를 둔다."""
     wb = Workbook()
     ws = wb.active
     ws.title = "검토용_전체"
-    ws.append([REVIEW_NOTICE])
+    # 12/04 LSY: 엑셀은 안내 행 없이 바로 머리글·행(검토용이라는 건 파일 이름·시트 이름으로)
     ws.append([*REVIEW_HEAD, *(h for h, _ in HEADERS)])
     pairs = alias_pairs()
     for i, (no, _d, rows) in enumerate(items):
         if i:
             ws.append([])  # 신고건 경계 = 빈 행 1개
-        reasons = _problems(rows, settings)
+        reasons = check(rules, rows, _d)
         ok = "Y" if not reasons else "N"
         why = " / ".join(reasons)
         for values in build_item_sheet(rows).rows if rows else []:
@@ -140,20 +180,35 @@ def review_workbook(
             ws.append([f"신고건{no:02d}", ok, why])
     if not items:
         ws.append(["내려받을 신고건이 없습니다"])
+    from app.a3_judge.item_sheet.fit import fit_xlsx
+
+    fit_xlsx(
+        ws, skip_rows=1, header_row=1
+    )  # 위아래 가운데·칸 너비 = 내용, 1행 안내는 너비 계산에서 뺌(12/04 LSY)
     buf = BytesIO()
     wb.save(buf)
     return buf.getvalue()
 
 
-def review_export(shipper_id: str, declaration_ids: list[str] | None = None) -> tuple[str, bytes]:
-    """(파일 이름, xlsx). 전체 또는 고른 신고건. 검사에 걸린 신고건도 이유와 함께 넣는다."""
+def review_export(
+    shipper_id: str,
+    declaration_ids: list[str] | None = None,
+    user_token: str | None = None,
+    row_ids: list[str] | None = None,
+) -> tuple[str, bytes]:
+    """(파일 이름, xlsx). 전체 또는 고른 신고건. 검사에 걸린 신고건도 이유와 함께 넣는다.
+    row_ids가 있으면 각 신고건에서 고른 행만(검역이력에서 여러 신고건을 골라 품목사항으로 넘김, 12/08 LSY)."""
     items = _declarations(shipper_id)
     if declaration_ids:
         wanted = set(declaration_ids)
         items = [x for x in items if x[1].declaration_id in wanted]
+    if row_ids:
+        keep = set(row_ids)
+        items = [(n, d, [r for r in rows if r.row_id in keep]) for n, d, rows in items]
+        items = [x for x in items if x[2]]
     if not items:
         raise AppError("not_found", "신고건이 없습니다. 검역 리스트에서 서류를 먼저 올리세요.", 404)
-    data = review_workbook(items, get_rules(shipper_id))
+    data = review_workbook(items, PeriodRules(shipper_id, user_token))
     return f"품목사항_검토용_{_safe(shipper_id, 20)}_{date.today():%Y%m%d}.xlsx", data
 
 
@@ -162,6 +217,7 @@ def export(
     declaration_ids: list[str] | None = None,
     group_by: str | None = None,
     group_keys: list[str] | None = None,
+    user_token: str | None = None,
 ) -> dict:
     """ZIP 만들기. declaration_ids가 있으면 그 신고건만, group_by+group_keys면 그 묶음의 신고건만, 둘 다 없으면 전체."""
     all_decls = _declarations(shipper_id)
@@ -184,13 +240,13 @@ def export(
     if not chosen:
         raise AppError("not_found", "고른 신고건이 없습니다.", 404)
 
-    settings = get_rules(shipper_id)
+    rules = PeriodRules(shipper_id, user_token)  # 신고건마다 당시 규칙(12/04)
     included: list[dict] = []
     excluded: list[dict] = []
     buf = BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for no, d, rows in chosen:
-            reasons = _problems(rows, settings)
+            reasons = check(rules, rows, d)
             if reasons:
                 excluded.append(
                     {"declaration_id": d.declaration_id, "number": no, "reasons": reasons}
@@ -209,7 +265,7 @@ def export(
                     "warnings": sheet.warnings,
                 }
             )
-        zf.writestr(f"검토용_전체_{_safe(shipper_id, 20)}.xlsx", review_workbook(chosen, settings))
+        zf.writestr(f"검토용_전체_{_safe(shipper_id, 20)}.xlsx", review_workbook(chosen, rules))
         lines = [
             f"신고건 {x['number']} ({x['declaration_id']}): {' / '.join(x['reasons'])}"
             for x in excluded

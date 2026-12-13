@@ -297,7 +297,7 @@ export function UploadDialog({
               type="button"
               onClick={() => {
                 onClose();
-                router.push("/history/review/");
+                router.push("/judge/");
               }}
               style={{ ...pillPrimary, height: 40, marginTop: space.sm }}
             >

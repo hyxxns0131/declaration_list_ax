@@ -37,6 +37,9 @@ def mask_inputs(value: object, names: list[str]) -> object:
 # 형식: {"A": ["A기업", "A기업 영문 표기"], "B": ["B기업"]}  — 화주 id → 서류에 적히는 이름들(영문·약칭 포함)
 #       배열만 두면 모든 화주 공통 목록으로 본다.
 MASK_FILE = "mask_names.json"
+# 화면에서 새로 등록한 화주(AI 화주 설정, HS 12/12)의 입력 화주명. AI로 보낼 때만 가리고 화면에서는 가리지 않는다
+# (새 화주는 입력한 화주명이 곧 화면 이름이라, 화면에서 가리면 목록에 '[화주]'로 보인다). 형식은 MASK_FILE과 같다.
+ADDED_FILE = "mask_names_added.json"
 
 
 def mask_file():  # -> Path (config를 늦게 불러 순환 import를 피한다)
@@ -45,11 +48,23 @@ def mask_file():  # -> Path (config를 늦게 불러 순환 import를 피한다)
     return get_settings().data_path / MASK_FILE
 
 
+def added_file():  # -> Path
+    return mask_file().with_name(ADDED_FILE)
+
+
 def load_names() -> dict[str, list[str]]:
     """{화주 id: [이름]}. 파일이 없거나 형식이 틀리면 빈 dict(→ AI로 보내지 않는다)."""
+    return _read_names(mask_file())
+
+
+def load_added() -> dict[str, list[str]]:
+    """새로 등록한 화주의 입력 화주명(AI 전송 때만 가림)."""
+    return _read_names(added_file())
+
+
+def _read_names(path) -> dict[str, list[str]]:
     import json
 
-    path = mask_file()
     if not path.exists():
         return {}
     try:
@@ -67,9 +82,19 @@ def load_names() -> dict[str, list[str]]:
     }
 
 
-def all_names() -> list[str]:
-    """모든 화주의 이름(한 서류에 다른 화주 이름이 섞여도 가리도록 전부 쓴다)."""
+def base_names() -> list[str]:
+    """PC 전용 목록(mask_names.json)의 이름만. 목록이 '있는지'(AI 전송 허용·DB에서 만들기)는 이것으로 본다."""
     return sorted({n for names in load_names().values() for n in names}, key=len, reverse=True)
+
+
+def all_names() -> list[str]:
+    """모든 화주의 이름(한 서류에 다른 화주 이름이 섞여도 가리도록 전부 쓴다). 새로 등록한 화주 이름 포함.
+    기본 목록이 없으면 빈 목록(새 화주 이름만으로는 AI 전송을 허용하지 않는다)."""
+    base = base_names()
+    if not base:
+        return []
+    added = {n for names in load_added().values() for n in names}
+    return sorted(set(base) | added, key=len, reverse=True)
 
 
 # ── 화면으로 나가는 API 응답에서 화주 정보 가리기 (팀 규칙, HS 요청 11/30) ─────────────────────
@@ -94,7 +119,9 @@ _SCREEN_RE: dict[tuple[str, ...], re.Pattern[str] | None] = {}
 
 def screen_names() -> list[str]:
     """화면에서 가릴 화주 이름(가명 표기는 뺀다)."""
-    return [n for n in all_names() if not PSEUDONYM.match(n)]
+    return [
+        n for n in base_names() if not PSEUDONYM.match(n)
+    ]  # 새 화주 입력 이름은 화면에서 가리지 않는다
 
 
 def _names_re(names: list[str]) -> re.Pattern[str] | None:

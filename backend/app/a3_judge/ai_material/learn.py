@@ -62,3 +62,18 @@ def forget(shipper_id: str, term: str) -> bool:
 
 def memory_list(shipper_id: str) -> list[dict]:
     return sorted(_load(shipper_id).values(), key=lambda x: x.get("term", ""))
+
+
+def apply_memory(shipper_id: str, terms: list[dict]) -> list[dict]:
+    """라벨 표의 못 맞춘 표기에 '전에 고른 값'을 채워 보여 준다(화면·경고용, 저장 파일은 안 바꿈).
+    12/01 LSY: 비슷한 표기는 담당자가 고쳐 둘 수 있어야 함 → 한 번 저장하면 다음부터 맞춘 것으로 보임."""
+    data = _load(shipper_id)
+    out = []
+    for t in terms:
+        t = dict(t)
+        hit = data.get(_key(str(t.get("raw", ""))))
+        if hit and hit.get("code_name"):  # 담당자가 저장해 둔 값이 프로그램이 맞춘 값보다 먼저
+            t["code_name"] = hit["code_name"]
+            t["how"] = "전에 고른 값(담당자)"
+        out.append(t)
+    return out

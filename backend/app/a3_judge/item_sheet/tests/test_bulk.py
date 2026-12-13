@@ -68,8 +68,8 @@ def test_one_sheet_never_mixes_declarations(client):  # noqa: F811
     # 검토용 전체: 시트 1장, 모든 신고건(막힌 건 포함), 신고건 사이 빈 행 1개 (시연 피드백 11/27)
     book = next(n for n in zf.namelist() if n.startswith("검토용_전체"))
     ws = load_workbook(BytesIO(zf.read(book))).active
-    assert ws.cell(1, 1).value.startswith("검토용") and ws.cell(2, 1).value == "신고건"
-    labels = [r[0] for r in ws.iter_rows(min_row=3, values_only=True)]
+    assert ws.cell(1, 1).value == "신고건"  # 12/04: 안내 행 없이 바로 머리글
+    labels = [r[0] for r in ws.iter_rows(min_row=2, values_only=True)]
     assert len({x for x in labels if x}) == len(decls)
     assert labels.count(None) == len(decls) - 1  # 경계 빈 행
 
@@ -79,7 +79,7 @@ def test_review_download_alone(client):  # noqa: F811
     r = client.get("/api/judge/item-sheet/review", params={"shipper_id": "A"})
     assert r.status_code == 200 and "spreadsheetml" in r.headers["content-type"]
     ws = load_workbook(BytesIO(r.content)).active
-    flags = {row[1] for row in ws.iter_rows(min_row=3, values_only=True) if row[0]}
+    flags = {row[1] for row in ws.iter_rows(min_row=2, values_only=True) if row[0]}
     assert flags <= {"Y", "N"} and len(decls) >= 1
 
 

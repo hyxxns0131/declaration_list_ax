@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -25,15 +26,14 @@ class Settings(BaseSettings):
 
     # 1. 실행 환경
     app_env: str = "local"
-    api_host: str = "127.0.0.1"
-    api_port: int = 8000
     cors_origins: str = "http://localhost:3000"
     data_dir: str = "data"
     local_db_path: str = "data/app.db"
 
     # 2. AI (core/llm.py)
     llm_enabled: bool = True
-    # AI는 OpenAI만 쓴다(HS 결정 11/26). 예전 .env의 AI_PROVIDER·ANTHROPIC_API_KEY·CLAUDE_MODEL 줄은 무시된다(extra="ignore")
+    # AI는 OpenAI만 쓴다(HS 결정 11/26). 쓰지 않는 예전 .env 줄(AI_PROVIDER·ANTHROPIC_API_KEY·CLAUDE_MODEL·API_HOST·
+    # API_PORT·SPREADSHEET_ID·ITEM_SPREADSHEET_ID·DRIVE_LAW_FOLDER_ID 등)은 남아 있어도 무시된다(extra="ignore", HS 12/08 정리)
     openai_api_key: str = ""
     openai_model: str = ""
     mask_shipper_names: bool = True
@@ -42,7 +42,6 @@ class Settings(BaseSettings):
     google_credentials_file: str = "credentials.json"
     google_token_file: str = "token.json"
     drive_inbox_folder_id: str = ""
-    drive_law_folder_id: str = ""
     # OAuth 데스크톱 앱 클라이언트를 .env에서 읽는다(credentials.json 파일 대신, 값이 있으면 우선)
     google_client_type: str = "installed"
     google_client_id: str = ""
@@ -50,9 +49,6 @@ class Settings(BaseSettings):
     google_auth_uri: str = "https://accounts.google.com/o/oauth2/auth"
     google_token_uri: str = "https://oauth2.googleapis.com/token"
     google_redirect_uri: str = "http://localhost:8080/"
-    # 구글 시트 ID (공유본만. 운영용 ID 금지)
-    spreadsheet_id: str = ""  # 검역 이력 (공유본)
-    item_spreadsheet_id: str = ""  # 품목사항 (공유본)
     # '선적서류 공유' 폴더. 비우면 이름으로 찾는다(검역 리스트 ① 드라이브에서 고르기, 공유 드라이브 지도 11/28)
     drive_shipping_folder_id: str = ""
     # 프로그램이 드라이브에 새로 만드는 폴더·파일·시트 이름 앞 글자(HS 요청 12/01: 기존 자료와 구별).
@@ -65,11 +61,16 @@ class Settings(BaseSettings):
     # 쓰기용 연습 드라이브(11/30 LSY): 기존 공유 드라이브는 읽기 전용(프로그램 계정 뷰어). 폴더 만들기·업로드 사본·
     # 처리완료 이동·품목사항 시트는 이 폴더 안에서만. 비우면 드라이브에 쓰지 않는다(읽기는 그대로)
     drive_write_folder_id: str = ""
-    item_sheet_folder_id: str = (
-        ""  # 품목사항 구글 시트를 만들 폴더(연습용 드라이브 안). 비우면 drive_write_folder_id
-    )
     gmail_sender: str = ""
     alert_email_to: str = ""
+
+    @model_validator(mode="after")
+    def _one_drive_root(self) -> "Settings":
+        """드라이브 읽기·쓰기 통합(12/08 LSY): 연습용 드라이브(DRIVE_WRITE_FOLDER_ID) 하나에서 읽고 쓴다.
+        DRIVE_INBOX_FOLDER_ID가 비어 있으면 같은 폴더를 읽기 맨 위로 쓴다(따로 적으면 그 값 유지)."""
+        if not self.drive_inbox_folder_id:
+            self.drive_inbox_folder_id = self.drive_write_folder_id
+        return self
 
     # 4. 유니패스 (mock | live). 신청서 작성·전송 코드는 만들지 않는다
     unipass_mode: str = "mock"
@@ -81,15 +82,16 @@ class Settings(BaseSettings):
     # 5. 식약처 (공공데이터포털)
     mfds_overseas_maker_api_key: str = ""
     mfds_import_rcpt_entp_api_key: str = ""
-    mfds_material_code_api_key: str = ""
 
-    # 5-1. 기타 공공 API (연결 상태 화면에서 검사만. 탭 6. 연결 설정)
+    # 5-1. 기타 공공 API: 공전 개정 확인·[?] 요약(a2_registry/law_watch)과 연결 상태 화면
     law_api_oc: str = ""  # 법제처 OPEN API (등록한 공인 IP에서만 동작)
     foodsafety_api_key: str = ""  # 식품안전나라
 
     # 6. Supabase (읽기만. 쓰기는 PM 스크립트)
     supabase_url: str = ""
     supabase_anon_key: str = ""
+    # 통관고유부호 HMAC 키(화주 공유 표 shippers.code_hmac, 마이그레이션 20261210000000). 팀 공유·저장소 제외
+    shipper_code_pepper: str = ""
 
     # 업무 수치 (법령·실무 규칙. 코드에 숫자를 박지 않는다, AGENTS 0-5)
     # 정밀검사 실적 유효기간: 승인일 + 5년 (SAMC 실무 규칙) — 근거 조항 최신본 확인 필요

@@ -32,6 +32,7 @@ class MappedTerm(BaseModel):
     raw: str  # 라벨 글자(다듬은 것)
     code_name: str = ""  # 맞춘 재질 코드명(없으면 빈 글자)
     how: str = ""  # 코드명 그대로 · 약어표 · 표기 차이 · 세부 · 후보 여러 개
+    covered: bool = False  # 맨 바탕 이름('금속제')이 같이 맞춘 세부 코드명에 이미 들어감(12/09)
 
 
 class MaterialMap(BaseModel):
@@ -44,7 +45,7 @@ class MaterialMap(BaseModel):
 
     @property
     def unknown(self) -> list[str]:
-        return [t.raw for t in self.terms if not t.code_name]
+        return [t.raw for t in self.terms if not t.code_name and not t.covered]
 
 
 def split_label_materials(text: str) -> list[str]:
@@ -90,17 +91,49 @@ def map_label_materials(
                 out.terms += parts
                 continue
         out.terms.append(mapped)
+    _mark_covered(out.terms)
     return out
+
+
+def _mark_covered(terms: list[MappedTerm]) -> None:
+    """못 맞춘 맨 바탕 이름('금속제')이 같이 맞춘 코드명 '금속제(…)'의 바탕이면 '세부 재질에 포함'으로(12/09 LSY).
+    공식 코드명에 맨 '금속제'는 없다(12/09 확인) — 성적서 쪽 material/resolve.to_code_names와 같은 규칙."""
+    for t in terms:
+        if t.code_name:
+            continue
+        inner = [
+            m.code_name for m in terms if m.code_name and split_code_name(m.code_name)[0] == t.raw
+        ]
+        if inner:
+            t.covered, t.how = True, f"세부 재질에 포함({', '.join(sorted(set(inner)))})"
 
 
 def _map_term(term: str, known: set[str], al: dict[str, str]) -> MappedTerm:
     name, how = _one(term, known, al)
-    if not name and not how:
+    if not name:
+        # 통째로 못 맞추거나 후보가 여럿이어도 세부로 다시 본다(12/01 실제 라벨: '금속제(스테인레스 스틸)'이
+        # 스테인레스·스테인레스합금제 등 여러 후보에 걸려 세부를 안 보던 것)
         _base, detail = split_code_name(term)
         if detail:  # '금속제(스테인레스 스틸)' → 세부 '스테인레스 스틸'로 다시
-            name, how = _one(tidy(detail), known, al)
-            how = f"세부({detail})로 맞춤" if name else how
+            d_name, d_how = _one(tidy(detail), known, al)
+            if d_name:
+                name, how = d_name, f"세부({detail})로 맞춤"
+            elif not how:
+                how = d_how
+    if not name:
+        name, how = _ocr_last_char(term, known) or (name, how)
     return MappedTerm(raw=term, code_name=name, how=how or "못 맞춤")
+
+
+def _ocr_last_char(term: str, known: set[str]) -> tuple[str, str] | None:
+    """OCR이 끝 글자 '제'를 숫자·다른 한 글자로 읽은 경우('도자기4' → '도자기제', 12/09 B사 라벨).
+    끝 한 글자만 '제'로 바꿔 공식 코드명과 똑같을 때만. 재질 칸에 저절로 넣지 않는다(담당자가 누를 때만)."""
+    if len(term) < 3 or term.endswith("제"):
+        return None
+    guess = term[:-1] + "제"
+    if guess in known:
+        return guess, f"OCR 오타 추정('{term}' → '{guess}') → 확인 필요"
+    return None
 
 
 def _ocr_split(term: str, known: set[str], al: dict[str, str]) -> list[MappedTerm]:

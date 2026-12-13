@@ -51,3 +51,23 @@ def test_second_invoice_becomes_reference():
     assert _combined_name("VBL001_PL&INV.xlsx") and not _combined_name(
         "VBL001 10.30 - AIR FRYER.xls"
     )
+
+
+def test_value_in_one_doc_only_is_not_mismatch_even_if_ai_says_so():
+    """B/L 번호가 BL에만, 순중량이 PL에만 있으면 누락이지 불일치가 아니다(HS 12/08)."""
+    bl = item("B/L 번호", None, None, "BL0001", "BL0001", cell="B/L Number")
+    net = item("순중량", None, 95.5, None, None, cell="순중량")
+    two = item("모델", "M-1", "M-2", None, "M-1", cell="모델")
+    for it in (bl, net, two):
+        assert it["status"] in ("일치", "불일치")
+    merge_ai([bl, net], {"B/L 번호": {"same": False}, "순중량": {"same": False}})
+    assert bl["different"] is False and bl["status"] == "일치"
+    assert net["different"] is False
+    merge_ai([two], {"모델": {"same": False}})
+    assert two["different"] is True  # 서류 2개가 실제로 다르면 그대로 불일치
+
+
+def test_same_values_with_one_empty_doc_is_not_mismatch():
+    it = item("모델", "Z-1", "Z-1", "", None, cell="모델")
+    merge_ai([it], {"모델": {"same": False, "reason": "BL에 모델명 없음"}})
+    assert it["different"] is False

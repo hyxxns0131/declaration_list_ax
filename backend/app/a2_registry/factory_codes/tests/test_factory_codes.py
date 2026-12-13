@@ -48,10 +48,34 @@ def test_list_marks_unknown_and_alert_sent_once(db, monkeypatch):
     from app.a2_registry.alerts import service as alerts
     from app.a2_registry.factory_codes import service
     from app.core.storage import gmail
+    from app.core.storage import work_db_more as store
 
     today = date(2026, 11, 25)
+    # 12/04: 가상 샘플은 목록에 안 나온다 → 실적에서 온 가상 코드 하나를 직접 넣는다
+    store.save_factory(
+        {
+            "code": "ZZ000000001",
+            "name": "가상 공장",
+            "address": "",
+            "source": "실적",
+            "registered_on": None,
+            "expires_on": None,
+            "status": "확인 필요",
+        }
+    )
+    store.save_factory(
+        {
+            "code": "ZZ000000002",
+            "name": "샘플",
+            "address": "",
+            "source": service.SAMPLE_SOURCE,
+            "registered_on": None,
+            "expires_on": None,
+            "status": "확인 필요",
+        }
+    )
     rows = {f.code: f for f in service.list_factories(today=today)}
-    assert rows, "samples/mfds/factories.json 가상 코드가 보여야 한다"
+    assert list(rows) == ["ZZ000000001"], "가상 샘플(samples) 줄은 숨긴다"
     code = sorted(rows)[0]
     assert rows[code].status == "확인 필요" and rows[code].expires_on is None
 
@@ -70,3 +94,127 @@ def test_list_marks_unknown_and_alert_sent_once(db, monkeypatch):
     assert "[해외제조업소 코드]" in sent_mail[0]
     # 같은 코드·같은 단계는 다시 보내지 않는다
     assert alerts.send(None, "전체", today=today)["sent"] == 0
+
+
+def test_code_variants_extra_zero_first():
+    from app.a2_registry.factory_codes.service import code_variants
+
+    assert code_variants("AB123456789") == []  # 맞는 형식
+    assert code_variants("AB1230456789") == ["AB123456789"]  # 0 묶음만 줄임
+    assert code_variants("AB1000045678") == ["AB100045678"]  # 가운데 0 묶음 0000 → 000
+    assert code_variants("AB12000006789") == ["AB120006789"]  # 0이 둘 더
+    assert code_variants("AB10045678") == ["AB100045678"]  # 0이 하나 빠짐 → 0 묶음 늘림
+    assert code_variants("AB12345678") == []  # 0이 없으면 끼울 곳 없음(확인 필요)
+
+
+def test_name_queries():
+    from app.a2_registry.factory_codes.service import name_queries
+
+    q = name_queries("Test Kitchen Ware Co., Ltd.")
+    assert (
+        q[0] == "Test Kitchen Ware Co., Ltd." and "TEST KITCHEN WARE" in q and "TEST KITCHEN" in q
+    )
+
+
+def test_refresh_fixes_ten_digit_code_and_manual_expires(db):
+    from app.a2_registry.factory_codes import service
+    from app.core.storage import work_db_more as store
+
+    base = {
+        "name": "",
+        "address": "",
+        "registered_on": None,
+        "expires_on": None,
+        "status": "확인 필요",
+    }
+    store.save_factory({**base, "code": "ZZ1230456789", "source": "실적"})
+    store.save_factory({**base, "code": "ZZ999999999", "source": "실적"})
+
+    def fake(code: str) -> dict:
+        return {"expires_on": "2027-05-01", "name": "가상"} if code == "ZZ123456789" else {}
+
+    got = service.refresh_from_mfds(lookup=fake, today=date(2026, 12, 4))
+    assert got["fixed"] == [{"code": "ZZ1230456789", "site_code": "ZZ123456789"}]
+    assert "ZZ999999999" in got["failed"]
+    m = service.set_expires("ZZ999999999", "2027-01-31", today=date(2026, 12, 4))
+    assert (m.expires_on, m.status) == ("2027-01-31", "만료 임박")
+    rows = {f.code: f for f in service.list_factories(today=date(2026, 12, 4))}
+    assert rows["ZZ1230456789"].expires_on == "2027-05-01"
+
+
+def test_refresh_finds_by_name_when_code_wrong(db):
+    from app.a2_registry.factory_codes import service
+    from app.core.storage import work_db_more as store
+
+    base = {
+        "address": "",
+        "registered_on": None,
+        "expires_on": None,
+        "status": "확인 필요",
+        "source": "실적",
+    }
+    store.save_factory({**base, "code": "ZZ000000009", "name": "가상 공장"})
+    store.save_factory(
+        {**base, "code": "ZZ000000008", "name": "둘 공장", "address": "1 TEST ROAD CITY"}
+    )
+
+    def search(name: str) -> list[dict]:
+        if name == "가상 공장":
+            return [
+                {"code": "ZZ111111111", "name": name, "address": "", "expires_on": "2028-01-01"}
+            ]
+        return [
+            {
+                "code": "ZZ222222222",
+                "name": name,
+                "address": "1 Test Road, City",
+                "expires_on": "2027-02-02",
+            },
+            {
+                "code": "ZZ333333333",
+                "name": name,
+                "address": "9 OTHER ST",
+                "expires_on": "2027-03-03",
+            },
+        ]
+
+    got = service.refresh_from_mfds(lookup=lambda _c: {}, today=date(2026, 12, 4), search=search)
+    assert {b["site_code"] for b in got["by_name"]} == {"ZZ111111111", "ZZ222222222"}
+    rows = {f.code: f for f in service.list_factories(today=date(2026, 12, 4))}
+    assert rows["ZZ000000008"].expires_on == "2027-02-02"
+
+
+def test_refresh_prefers_existing_code_in_list(db):
+    from app.a2_registry.factory_codes import service
+    from app.core.storage import work_db_more as store
+
+    base = {
+        "name": "",
+        "address": "",
+        "registered_on": None,
+        "status": "확인 필요",
+        "source": "실적",
+    }
+    store.save_factory(
+        {**base, "code": "ZZ100045678", "expires_on": "2027-09-09", "source": service.MFDS_SOURCE}
+    )
+    store.save_factory({**base, "code": "ZZ1000045678", "expires_on": None})
+    got = service.refresh_from_mfds(
+        lookup=lambda _c: {}, today=date(2026, 12, 4), search=lambda _n: []
+    )
+    assert {"code": "ZZ1000045678", "site_code": "ZZ100045678"} in got["fixed"]
+
+
+def test_missing_codes(monkeypatch):
+    from app.a2_registry.factory_codes import service
+    from app.core.schema.history import C_MAKER, HistoryRow
+    from app.core.storage import work_db
+
+    a = HistoryRow(row_id="1", shipper_id="T", model="111")
+    a.set_ai(C_MAKER, "ABC CERAMICS CO., LTD", [])
+    b = HistoryRow(row_id="2", shipper_id="T", model="222")
+    b.set_ai(C_MAKER, "XYZ LTD (CN0001)", [])
+    monkeypatch.setattr(work_db, "list_rows", lambda sid=None: [a, b])
+    got = service.missing_codes("T")
+    assert [g["name"] for g in got] == ["ABC CERAMICS CO., LTD"]
+    assert got[0]["models"] == ["111"]

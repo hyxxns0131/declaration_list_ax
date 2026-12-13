@@ -10,6 +10,7 @@
 
 import json
 import mimetypes
+import time
 from pathlib import Path
 
 import httpx
@@ -22,6 +23,68 @@ UPLOAD = "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&
 FOLDER_MIME = "application/vnd.google-apps.folder"
 # 공유 드라이브(팀 KITA 협업 폴더) 항목도 보이게 하는 조회 옵션
 ALL_DRIVES = {"supportsAllDrives": "true", "includeItemsFromAllDrives": "true"}
+
+
+# ── 구글 API 한도 재시도(LSY 12/03, 기업 질문 12/02) ──
+# 구글은 분당·사용자별 호출 수를 제한한다(정확한 숫자는 Google Cloud 콘솔 → API → 할당량에서 확인 필요).
+# 한도(429, 403 rateLimitExceeded·userRateLimitExceeded)나 구글 쪽 일시 오류(500·502·503·504)·접속 끊김이면
+# 1초 → 2초 → 4초 → 8초 기다렸다 다시 시도한다(최대 4번). Retry-After가 오면 그 값(최대 30초)을 따른다.
+# 그래도 안 되면 마지막 응답/오류를 그대로 돌려줘 원래 오류 처리를 탄다(프로그램 값은 그대로, 시트만 늦게 반영).
+RETRY_DELAYS = (1.0, 2.0, 4.0, 8.0)
+RETRY_STATUS = {429, 500, 502, 503, 504}
+RATE_REASONS = ("rateLimitExceeded", "userRateLimitExceeded")
+_sleep = time.sleep  # 테스트에서 바꿔 끼움
+_calls: dict[str, int] = {}  # 날짜별 호출 수(사용량 확인용, 프로그램이 켜져 있는 동안만)
+
+
+def _should_retry(r: httpx.Response) -> bool:
+    status = getattr(r, "status_code", 200)
+    if status in RETRY_STATUS:
+        return True
+    if status == 403:
+        try:
+            errs = r.json().get("error", {}).get("errors", [])
+        except ValueError:
+            return False
+        return any(e.get("reason") in RATE_REASONS for e in errs if isinstance(e, dict))
+    return False
+
+
+def _wait(r: httpx.Response | None, i: int) -> float:
+    if r is not None:
+        ra = getattr(r, "headers", {}).get("retry-after", "")
+        if ra.strip().isdigit():
+            return min(float(ra), 30.0)
+    return RETRY_DELAYS[i]
+
+
+def google_request(method: str, url: str, split: bool = True, **kw) -> httpx.Response:
+    """httpx.request와 같지만 구글 한도·일시 오류면 기다렸다 다시 시도한다. 드라이브·시트 호출 공용."""
+    for i in range(len(RETRY_DELAYS) + 1):
+        day = time.strftime("%Y-%m-%d")
+        _calls[day] = _calls.get(day, 0) + 1
+        try:
+            # httpx.get/post/patch로 나눠 부름(기존 테스트가 그 함수를 바꿔 끼움)
+            fn = (
+                getattr(httpx, method.lower(), None)
+                if split and method.upper() in ("GET", "POST", "PATCH")
+                else None
+            )
+            r = fn(url, **kw) if fn else httpx.request(method, url, **kw)
+        except httpx.TransportError:
+            if i == len(RETRY_DELAYS):
+                raise
+            _sleep(_wait(None, i))
+            continue
+        if i == len(RETRY_DELAYS) or not _should_retry(r):
+            return r
+        _sleep(_wait(r, i))
+    raise AssertionError("unreachable")
+
+
+def call_counts() -> dict[str, int]:
+    """날짜별 구글 API 호출 수(재시도 포함). 하루 사용량을 숫자로 확인할 때."""
+    return dict(_calls)
 
 
 def status() -> dict:
@@ -49,7 +112,8 @@ def _find_or_create(name: str, parent: str, h: dict[str, str]) -> str:
     found = _find_either(name, parent, h)
     if found:
         return found
-    r = httpx.post(
+    r = google_request(
+        "POST",
         API,
         params={"fields": "id", "supportsAllDrives": "true"},  # 연습용 드라이브가 공유 드라이브여도
         json={"name": practice_name(name), "mimeType": FOLDER_MIME, "parents": [parent]},
@@ -109,7 +173,7 @@ def upload(local: Path, name: str, parts: list[str]) -> dict:
             "metadata": ("metadata", meta, "application/json; charset=UTF-8"),
             "file": (name, local.read_bytes(), mime),
         }
-        r = httpx.post(UPLOAD, files=files, headers=h, timeout=120)
+        r = google_request("POST", UPLOAD, files=files, headers=h, timeout=120)
         r.raise_for_status()
         return {"ok": True, "file_id": r.json()["id"]}
     except httpx.HTTPError as e:
@@ -135,7 +199,8 @@ def move_folder(name_parts: list[str], to_parts: list[str]) -> dict:
             else get_settings().drive_write_folder_id
         )
         dst = folder_path(to_parts)
-        r = httpx.patch(
+        r = google_request(
+            "PATCH",
             f"{API}/{src}",
             params={
                 "addParents": dst,
@@ -159,7 +224,8 @@ INBOX_DONE = "가져옴"  # 가져온 B/L 폴더는 {화주}/가져옴/ 으로 �
 
 def list_children(folder_id: str, h: dict[str, str]) -> list[dict]:
     """폴더 안 항목 [{id, name, mimeType}] (휴지통 제외)."""
-    r = httpx.get(
+    r = google_request(
+        "GET",
         API,
         params={
             "q": f"'{folder_id}' in parents and trashed = false",
@@ -176,7 +242,8 @@ def list_children(folder_id: str, h: dict[str, str]) -> list[dict]:
 
 
 def download(file_id: str, h: dict[str, str]) -> bytes:
-    r = httpx.get(
+    r = google_request(
+        "GET",
         f"{API}/{file_id}",
         params={"alt": "media", "supportsAllDrives": "true"},
         headers=h,
@@ -190,7 +257,9 @@ def find_child(name: str, parent: str, h: dict[str, str]) -> str | None:
     """parent 안에서 이름이 name인 폴더 id. 없으면 None(만들지 않는다 — 목록 보기는 읽기만)."""
     safe = name.replace("'", "\\'")
     q = f"name = '{safe}' and '{parent}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false"
-    r = httpx.get(API, params={"q": q, "fields": "files(id)", **ALL_DRIVES}, headers=h, timeout=30)
+    r = google_request(
+        "GET", API, params={"q": q, "fields": "files(id)", **ALL_DRIVES}, headers=h, timeout=30
+    )
     r.raise_for_status()
     files = r.json().get("files", [])
     return files[0]["id"] if files else None
@@ -207,8 +276,10 @@ def inbox_folders(shipper_id: str) -> tuple[list[tuple[str, list[tuple[str, byte
         return [], "드라이브 미연결: 구글 토큰 갱신 실패"
     try:
         root = get_settings().drive_inbox_folder_id
-        # 실제 화주 폴더 이름은 'A기업'(공유 드라이브 지도 11/28), 예전 코드는 'A' → 둘 다 찾아본다
-        top = find_child(f"{shipper_id}기업", root, h) or find_child(shipper_id, root, h)
+        # 화주 폴더 이름: 'A사' 형식 하나(12/08 통일)
+        from app.a3_judge.model_docs.service import shipper_folder_name
+
+        top = find_child(shipper_folder_name(shipper_id), root, h)
         new_id = find_child(INBOX_NEW, top, h) if top else None
         if not new_id:
             return [], ""
@@ -232,6 +303,8 @@ def inbox_folders(shipper_id: str) -> tuple[list[tuple[str, list[tuple[str, byte
 # 팀 폴더는 공유 드라이브(KITA 협업 폴더)에 있다 → 목록·받기마다 공유 드라이브 항목을 포함하라고 알려야 보인다.
 # 실제 선적서류 위치(팀 '공유 드라이브 지도' 11/28): 선적서류 공유/{A기업|B기업}/{1,2,3…} (폴더 1개 = 선적 1건).
 SHIPPING_FOLDER_NAME = "선적서류 공유"
+# 화주 폴더 안 선적서류 자리(12/11 팀 구조): {전체 폴더}/{A사}/선적서류/{B/L 폴더 이름은 무엇이든}/서류
+SHIPPER_SHIPPING_DIR = "선적서류"
 _found: dict[str, str] = {}
 SHEET_MIME = "application/vnd.google-apps.spreadsheet"
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -250,6 +323,11 @@ MAX_FOLDERS = 150  # 한 번 훑을 때 여는 폴더 수 상한(드라이브 AP
 MAX_DEPTH = 4
 
 
+def same_name(a: object, b: object) -> bool:
+    """드라이브 폴더 이름 비교: 띄어쓰기는 무시('한글표시사항' = '한글표시 사항', 12/08 LSY)."""
+    return "".join(str(a or "").split()) == "".join(str(b or "").split())
+
+
 def shipping_folder_id(h: dict[str, str] | None = None) -> str:
     """선적서류 공유 폴더 id: .env DRIVE_SHIPPING_FOLDER_ID → 없으면 이름으로 찾기(읽기만, 한 번 찾으면 기억)."""
     s = get_settings()
@@ -262,7 +340,8 @@ def shipping_folder_id(h: dict[str, str] | None = None) -> str:
         return ""
     q = f"name = '{SHIPPING_FOLDER_NAME}' and mimeType = '{FOLDER_MIME}' and trashed = false"
     try:
-        r = httpx.get(
+        r = google_request(
+            "GET",
             API,
             params={"q": q, "fields": "files(id)", "corpora": "allDrives", **ALL_DRIVES},
             headers=h,
@@ -303,7 +382,7 @@ def _children(folder_id: str, h: dict[str, str]) -> list[dict]:
         }
         if token:
             params["pageToken"] = token
-        r = httpx.get(API, params=params, headers=h, timeout=30)
+        r = google_request("GET", API, params=params, headers=h, timeout=30)
         r.raise_for_status()
         body = r.json()
         out += body.get("files", [])
@@ -316,8 +395,28 @@ def is_doc(f: dict) -> bool:
     return f.get("mimeType") == SHEET_MIME or str(f.get("name", "")).lower().endswith(DOC_EXTS)
 
 
-def shipment_folders() -> tuple[list[dict], str]:
+def shipper_shipping_folder(shipper_folder: str, h: dict[str, str] | None = None) -> str:
+    """연결된 화주 폴더 바로 아래 '선적서류' 폴더 id(띄어쓰기 무시). 없거나 못 읽으면 ''."""
+    h = h or google_auth.headers()
+    if not h or not shipper_folder:
+        return ""
+    try:
+        kids = _children(shipper_folder, h)
+    except httpx.HTTPError:
+        return ""
+    hit = [
+        k
+        for k in kids
+        if k.get("mimeType") == FOLDER_MIME and same_name(k.get("name"), SHIPPER_SHIPPING_DIR)
+    ]
+    return str(hit[0]["id"]) if len(hit) == 1 else ""
+
+
+def shipment_folders(
+    only: list[tuple[str, str, str]] | None = None,
+) -> tuple[list[dict], str]:
     """선적 건 후보: 서류 파일이 바로 들어 있는 폴더(폴더 1개 = 선적서류 1건, RULES 11-1).
+    only: 훑을 시작 폴더 [(키, 화면 이름, id)] — 주면 roots() 대신 그것만(화주 '선적서류' 폴더, 12/11).
     [{root, folder_id, path:[이름...], files:[{id, name, mimeType, size}]}], 이유(연결 안 되면)."""
     st = status()
     if not st["ok"]:
@@ -328,7 +427,7 @@ def shipment_folders() -> tuple[list[dict], str]:
     out: list[dict] = []
     opened = 0
     try:
-        for key, _label, root_id in roots():
+        for key, _label, root_id in only if only is not None else roots():
             queue: list[tuple[str, list[str]]] = [(root_id, [])]
             while queue and opened < MAX_FOLDERS:
                 fid, path = queue.pop(0)
@@ -368,7 +467,8 @@ def download_doc(f: dict) -> tuple[str, bytes] | None:
     if not h:
         return None
     if f.get("mimeType") == SHEET_MIME:
-        r = httpx.get(
+        r = google_request(
+            "GET",
             f"{API}/{f['id']}/export",
             params={"mimeType": XLSX_MIME, "supportsAllDrives": "true"},
             headers=h,

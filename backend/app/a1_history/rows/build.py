@@ -11,6 +11,7 @@ import uuid
 
 from app.a1_history.missing.service import MARK_COLUMNS, apply_missing, is_mark
 from app.a3_judge.spare_parts.merge import merge_spare_lines
+from app.a4_settings.engine.service import current_rules_since
 from app.core.schema.document import DocumentLine, ParsedDocument
 from app.core.schema.fields import Evidence, Field
 from app.core.schema.history import (
@@ -160,6 +161,41 @@ def pair_lines(ci: ParsedDocument | None, pl: ParsedDocument | None) -> list[_Li
     return out
 
 
+def merge_note(qtys: list[float | None]) -> str:
+    """합친 줄 비고(12/12 LSY): '같은 모델 CI 2줄 합침 (900 + 1)'. 수량을 모르는 줄은 '?'."""
+    parts = " + ".join("?" if q is None else f"{q:g}" for q in qtys)
+    return f"같은 모델 CI {len(qtys)}줄 합침 ({parts})"
+
+
+def merge_same_model(
+    lines: list[DocumentLine], qtys: dict[int, list[float | None]] | None = None
+) -> tuple[list[DocumentLine], list[int]]:
+    """같은 B/L에서 모델·부분품 여부·색이 같은 줄을 한 줄로(12/12 SAMC: 담당자 검역이력은 CI 900개 줄 + 무상 1개 줄을
+    한 행 901개로 씀). 수량·카톤·순중량·금액은 합계(하나라도 모르면 비움), 카톤당 수량은 같을 때만.
+    돌려주는 두 번째 값 = 새 줄마다 원래 첫 줄의 번호(출처 찾기용). 모델이 빈 줄은 합치지 않는다.
+    qtys를 주면 합친 줄 번호 → 원래 줄 수량들을 채운다(비고 '…줄 합침'용)."""
+    out: list[DocumentLine] = []
+    first: list[int] = []
+    key_at: dict[tuple, int] = {}
+    for i, ln in enumerate(lines):
+        key = (ln.model.strip().upper(), ln.is_part, ln.color.strip(), ln.outer_color.strip())
+        if not key[0] or key not in key_at:
+            if key[0]:
+                key_at[key] = len(out)
+            out.append(ln.model_copy())
+            first.append(i)
+            continue
+        m = out[key_at[key]]
+        if qtys is not None:
+            qtys.setdefault(key_at[key], [lines[first[key_at[key]]].pcs()]).append(ln.pcs())
+        for f in ("quantity", "cartons", "net_kg", "amount"):
+            a, b = getattr(m, f), getattr(ln, f)
+            setattr(m, f, None if a is None or b is None else a + b)
+        if m.qty_per_carton != ln.qty_per_carton:
+            m.qty_per_carton = None
+    return out, first
+
+
 def intake_line(intake: ParsedDocument | None, line: DocumentLine) -> DocumentLine | None:
     """입고리스트에서 같은 모델(부분품 여부까지 같은) 줄 하나. 같은 모델이 여러 줄이면 색이 하나로 같을 때만."""
     if not intake:
@@ -206,8 +242,10 @@ def build_rows(
     present = {d.doc_type for d in docs}
     bl_no = find_bl(docs)
     pairs = pair_lines(ci, pl)
-    lines = [p.merged() for p in pairs]
-    src_of = {id(m): p for m, p in zip(lines, pairs, strict=True)}
+    qtys: dict[int, list[float | None]] = {}
+    lines, first = merge_same_model([p.merged() for p in pairs], qtys)
+    merged_qtys = {id(lines[i]): q for i, q in qtys.items()}
+    src_of = {id(m): pairs[i] for m, i in zip(lines, first, strict=True)}
 
     merged_parts = None
     if getattr(settings, "merge_spare_parts", False):
@@ -223,11 +261,13 @@ def build_rows(
     if not lines:
         lines = [DocumentLine()]  # 서류에 품목이 없어도 B/L 행 1개는 만든다
 
+    since = current_rules_since(shipper_id)  # 새 행 = 지금 규칙 기간(AGENTS 5-6)
     rows: list[HistoryRow] = []
     for line in lines:
         row = HistoryRow(
             row_id=uuid.uuid4().hex[:12],
             shipper_id=shipper_id,
+            rule_since=since,
             shipment_bl=bl_no,
             model=line.model,
             is_part=line.is_part,
@@ -294,13 +334,13 @@ def build_rows(
 
         currency = (ci.currency if ci else "") or ""
         row.set_ai(C_CURRENCY, currency or None, _ev(ci))
-        row.set_ai(
-            C_PRICE, line.amount, _ev(ci, "CI 금액(Amount)") if line.amount is not None else []
-        )
+        # 소수 찌꺼기 정리(235484.99999999997 → 235485): 엑셀 말고 PDF·AI·저장된 판독값으로 온 금액도(12/11 S열)
+        amount = round(line.amount, 2) if line.amount is not None else None  # 금액은 소수 2자리(12/11 LSY: 4668.493846 → 4668.49)
+        row.set_ai(C_PRICE, amount, _ev(ci, "CI 금액(Amount)") if amount is not None else [])
         if currency == "USD" and line.amount is not None:
             row.set_ai(
                 C_PRICE_USD,
-                line.amount,
+                amount,
                 [Evidence(source="FX", ref="USD", note="CI 통화가 USD라 가격(수출국) 그대로")],
             )
         elif line.amount is not None:
@@ -317,6 +357,8 @@ def build_rows(
         if in_line and not line.outer_color and in_line.outer_color:
             row.set_ai(OUTER_COLOR_COLUMN, in_line.outer_color, _ev(intake, "입고리스트 외색"))
 
+        if id(line) in merged_qtys:
+            row.set_note("합침", merge_note(merged_qtys[id(line)]))
         if merged_parts and line is merged_parts.line:
             row.part_lines = merged_parts.part_lines
             row.set_note(

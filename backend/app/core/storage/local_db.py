@@ -126,7 +126,7 @@ MIGRATIONS: list[tuple[int, str]] = [
     ),
 ]
 
-# 버전 5: 해외제조업소 코드 갱신 관리(A2-5, YHS). 발송 기록은 alerts_sent를 같이 쓰고
+# 버전 5: 해외제조업소 코드 갱신 관리(A2-5, KHS · 12/04까지 YHS). 발송 기록은 alerts_sent를 같이 쓰고
 # record_no 칸에 "factory_code:<코드>"를 넣어 실적과 구분한다(같은 코드·같은 단계 1회).
 MIGRATIONS.append(
     (

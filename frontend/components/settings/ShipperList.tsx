@@ -30,11 +30,14 @@ export function ShipperList({
   current,
   onPick,
   onAdd,
+  onAiAdd,
 }: {
   shippers: Shipper[];
   current: string;
   onPick: (id: string) => void;
   onAdd: () => void;
+  /** 'AI로 화주 설정하기'(첫 선적서류로 설정 채우기, HS 12/12 KHS). 없으면 버튼을 그리지 않는다 */
+  onAiAdd?: () => void;
 }) {
   return (
     <Card title={SETTINGS.list} style={{ marginBottom: 0 }}>
@@ -69,6 +72,15 @@ export function ShipperList({
         >
           {SETTINGS.add}
         </button>
+        {onAiAdd && (
+          <button
+            type="button"
+            onClick={onAiAdd}
+            style={{ ...item, marginTop: 8, marginBottom: 0, borderStyle: "dashed", borderColor: colors.ok, color: colors.ok, fontWeight: 600 }}
+          >
+            {SETTINGS.first.aiAdd}
+          </button>
+        )}
       </nav>
     </Card>
   );

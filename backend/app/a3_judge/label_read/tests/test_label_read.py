@@ -111,7 +111,7 @@ def test_read_model_label_end_to_end(fake_ocr, monkeypatch):
     monkeypatch.setattr(
         model_docs,
         "find_model_docs",
-        lambda s, m: {
+        lambda s, m, *_: {
             "ok": True,
             "files": [{"id": "f1", "name": "DEMO-K01 라벨.xlsx", "kind": "excel"}],
         },

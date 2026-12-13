@@ -92,7 +92,8 @@ def test_a_flow_upload_to_item_sheet(client):
     xl = client.get(f"/api/judge/item-sheet/{made['file_id']}")
     assert xl.status_code == 200
     ws = load_workbook(BytesIO(xl.content)).active
-    assert ws.cell(1, 1).value == "제품명" and ws.cell(2, 3).value == "Y"
+    # 머리글은 유니패스 신고용 양식 그대로(예: "제품명(100)", LSY #38)
+    assert str(ws.cell(1, 1).value).startswith("제품명") and ws.cell(2, 3).value == "Y"
 
 
 def test_item_sheet_rejects_mixed_declarations(client):

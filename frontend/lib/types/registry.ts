@@ -1,4 +1,4 @@
-// 백엔드 a2_registry 응답과 같은 타입. 담당: YHS
+// 백엔드 a2_registry 응답과 같은 타입. 담당: KHS(12/04까지 YHS)
 import type { Evidence } from "@/lib/types/history";
 import type { DriveStatus } from "@/lib/types/reader";
 
@@ -107,6 +107,7 @@ export interface FactoryCode {
 
 export interface AlertsOut {
   items: AlertItem[];
+  expired?: AlertItem[]; // 이미 만료(12/04): 화면에만, 메일 없음
   summary: Record<string, number>;
   mail: { ok: boolean; reason: string };
   today: string;

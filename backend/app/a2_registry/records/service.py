@@ -1,4 +1,4 @@
-"""실적 유효기간·만료 판정, 실적 조회·수정. 담당: YHS [개선] A2-2
+"""실적 유효기간·만료 판정, 실적 조회·수정. 담당: KHS(12/04까지 YHS) [개선] A2-2
 
 정밀검사 실적 유효기간: 승인일 + 5년, 그날까지 사용 가능
 (SAMC 실무 규칙, 기존 도구 MAINTENANCE.md 8장 2026-11-05 확정)
@@ -31,6 +31,7 @@ EDITABLE = {
     "products",
     "product_names",
     "memo",
+    "sample_parts",  # 실적 관리 표에서 검체 재질·부품·색상 고치기(12/07)
 }
 
 
@@ -138,7 +139,8 @@ def update_record(record_no: str, changes: dict) -> Record:
     bad = set(changes) - EDITABLE
     if bad:
         raise AppError("invalid_input", f"고칠 수 없는 칸: {', '.join(sorted(bad))}")
-    rec = rec.model_copy(update=changes)
+    # 검증해서 만든다(검체 sample_parts가 dict로 와도 SamplePart로, 12/07)
+    rec = Record.model_validate({**rec.model_dump(), **changes})
     rec = refresh(rec)
     store.save_record(rec, sid)
     return rec

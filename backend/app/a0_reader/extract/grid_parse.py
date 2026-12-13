@@ -68,7 +68,9 @@ def to_float(v: object) -> float | None:
     if v is None:
         return None
     if isinstance(v, int | float):
-        return float(v)
+        # 엑셀 수식 칸(단가 × 수량)의 저장값은 소수 찌꺼기가 붙는다: 261.65 × 900 = 235484.99999999997
+        # → 소수 6자리에서 정리(화면·엑셀 표시값 235,485.00과 같게, 12/11 SAMC 회의 S열)
+        return round(float(v), 6)
     s = re.sub(r"[^0-9.\-]", "", str(v))
     try:
         return float(s) if s not in ("", "-", ".") else None

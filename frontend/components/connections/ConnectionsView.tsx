@@ -1,5 +1,5 @@
 "use client";
-// 탭 6. 연결 설정 화면 본문. part="external" → 전체 연결 표(/connections), part="ai" → AI 모델 카드(/connections/ai).
+// 탭 5. 연결 설정 화면 본문. part="external" → 전체 연결 표(/connections), part="ai" → AI 모델 카드(/connections/ai).
 // 두 화면이 같은 상태·[연결 검사] 동작을 쓰므로 한 파일에 둔다. 담당: KHS (HS 요청 11/25)
 import { useCallback, useEffect, useState } from "react";
 

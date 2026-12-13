@@ -127,6 +127,27 @@ def test_warnings():
 def test_write_xlsx_text_cells():
     data = write_xlsx(build_item_sheet([row("m1")]))
     ws = load_workbook(BytesIO(data)).active
-    assert [c.value for c in ws[1]] == [h for h, _ in HEADERS]
+    assert [c.value for c in ws[1]] == FORM_EXPECTED
+    assert ws.title == "시트1"
     assert ws.cell(2, 8).value == "0001"  # 앞자리 0 보존(글자로)
     assert ws.cell(2, 3).value == "Y"
+
+
+# 12/02 기업이 공유한 유니패스 품목사항 양식 1행(글자 그대로)
+FORM_EXPECTED = [
+    "제품명(100)",
+    "한글명(100)",
+    "대표품목여부(Y or N)",
+    "수량(10)",
+    "순중량(10)",
+    "과세가격(22)",
+    "화물관리번호1(11)",
+    "화물관리번호2(4)",
+    "화물관리번호3(4)",
+    "가공기간시작일(8)",
+    "가공기간종료일(8)",
+    "소비기한시작일(8)",
+    "소비기한종료일(8)",
+    "도축기간시작일(8)",
+    "도축기간종료일(8)",
+]

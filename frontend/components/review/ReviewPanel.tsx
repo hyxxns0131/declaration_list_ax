@@ -99,7 +99,7 @@ export function ReviewPanel({
   }, [load]);
 
   const router = useRouter();
-  /** 1차 확인 완료 → 확인 표시 후 5번 탭(품목사항 엑셀)에서 최종 확인(HS 요청 12/01) */
+  /** 1차 확인 완료 → 확인 표시 후 4번 탭 품목사항(최종 확인 표)에서 최종 확인(HS 요청 12/01·12/02) */
   const finish = async () => {
     if (!data) return;
     setBusy(true);
@@ -107,7 +107,7 @@ export function ReviewPanel({
       if (!data.confirmed) await confirmRow(rowId, true);
       notifyListChanged();
       onConfirmed(rowId);
-      router.push("/item-sheet/");
+      router.push("/judge/item-sheet/");
     } catch (e) {
       setError(e);
       setBusy(false);

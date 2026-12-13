@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 
 import { NewShipperDialog } from "@/components/settings/NewShipperDialog";
+import { forget as forgetDriveFolder } from "@/components/settings/driveFolderCache";
 import { Button } from "@/components/ui/Button";
 import { SectionTitle } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
@@ -58,6 +59,7 @@ export function ShipperPicker({
     setError(null);
     try {
       await deleteShipper(removing.shipper_id);
+      forgetDriveFolder(removing.shipper_id); // 지운 화주의 드라이브 목록 캐시도 버린다
       const gone = removing;
       setRemoving(null);
       onDeleted(gone);
@@ -115,7 +117,10 @@ export function ShipperPicker({
                   type="button"
                   aria-label={`${s.display_name} ${P.remove}`}
                   title={`${s.display_name} ${P.remove}`}
-                  onClick={() => setRemoving(s)}
+                  onClick={() => {
+                    setError(null); // 새로 여는 삭제 창에 이전 오류를 남기지 않는다
+                    setRemoving(s);
+                  }}
                   style={{
                     position: "absolute",
                     top: space.sm,

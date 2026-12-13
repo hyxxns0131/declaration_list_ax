@@ -127,9 +127,9 @@ export function statusReason(r: HistoryRow): { short: string; full: string } {
 }
 
 const ISSUE_HREF: Partial<Record<IssueAction, string>> = {
-  registry: "/registry/",
-  factories: "/registry/factories/",
-  upload: "/history/upload/",
+  registry: "/judge/", // 12/06: 서류 등록은 전체 등록 사항 맨 위 서류 불러오기로 옮김
+  factories: "/", // 해외제조업소 코드 자세히는 만료 알림 아래
+  upload: "/judge/",
 };
 
 /** 상태 칸의 쉬운 말 한 줄 + 할 곳으로 가는 버튼(글자로, 색만으로 구분하지 않음) */
@@ -368,7 +368,7 @@ export function ListTable({
   onSave?: (row: HistoryRow, column: string, value: CellValue) => Promise<void>;
   onDeleteRow?: (row: HistoryRow) => void;
   onOpenEvidence: (row: HistoryRow, column: string) => void;
-  /** 행 순서 바꾸기·지우기. 탭 5(칸 고치기 표)처럼 주지 않으면 버튼을 그리지 않는다 */
+  /** 행 순서 바꾸기·지우기. 4번 탭 최종 확인 표처럼 주지 않으면 버튼을 그리지 않는다 */
   onMove?: (rowId: string, dir: -1 | 1) => void;
   /** ③ 신고건 합치기·되돌리기(HS 결정 11/30) */
   onMergeGroup?: (fromId: string, intoId: string) => void;

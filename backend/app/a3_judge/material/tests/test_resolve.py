@@ -71,3 +71,47 @@ def test_order_setting():
 def test_unknown_official_name_need_check():
     r = resolve_material("DEMO-M01", past(mat="이상한재질"), ALIASES, known={"금속제"})
     assert r.value == "이상한재질" and r.flag == "need_check" and "코드명" in r.memo
+
+
+def test_report_superset_is_not_conflict():
+    """12/07: 실적 성적서 재질이 신고서 재질을 모두 포함하면 문제 아님(후보에는 남김)."""
+    from app.a3_judge.material.resolve import _mat_set
+
+    assert _mat_set("고무제, 폴리프로필렌") <= _mat_set("고무제, 알루미늄, 폴리프로필렌")
+
+
+def test_report_superset_whole_flow():
+    """신고서 '금속제' + 성적서 '고무제, 금속제'(실적 전체) → 문제 아님, 후보에는 둘 다."""
+    prod = {"materials": ["금속제"], "receipt_no": "DEMO-R2", "receipt_date": "2025-01-01"}
+    r = resolve_material("DEMO-M01", None, ALIASES, product=prod, records=[REC])
+    assert r.value == "금속제" and r.flag == "ok"
+    assert "고무제, 금속제" in r.candidates
+
+
+def test_report_coarse_names_not_conflict():
+    from app.a3_judge.material.resolve import _report_overlaps
+
+    mine = {"고무제", "금속제(불소수지도장)", "스테인레스", "폴리프로필렌"}
+    rep = {"고무제", "금속제", "불소수지", "폴리프로필렌"}
+    assert _report_overlaps(mine, rep, {}, None)
+    assert not _report_overlaps({"유리제"}, {"폴리프로필렌"}, {}, None)
+
+
+def test_report_to_code_names():
+    from app.a3_judge.material.resolve import to_code_names
+
+    known = {
+        "고무제",
+        "금속제(불소수지도장)",
+        "금속제(크롬도금)",
+        "불소수지",
+        "폴리프로필렌",
+        "스테인레스",
+    }
+    assert to_code_names("고무제, 금속제, 불소수지, 폴리프로필렌", {}, known) == (
+        "고무제, 금속제(불소수지도장), 폴리프로필렌"
+    )
+    assert to_code_names("불소수지", {}, None) == "불소수지"
+    # 불소수지만 있으면 불소수지 코드명 그대로, 금속제만 있으면 그대로(코드명 확인 필요로 남음)
+    assert to_code_names("불소수지, 고무제", {}, known) == "고무제, 불소수지"
+    assert to_code_names("금속제", {}, known) == "금속제"

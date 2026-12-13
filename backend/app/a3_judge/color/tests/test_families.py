@@ -51,3 +51,9 @@ def test_unknown_color_name_needs_check():
         _color_ok(_rec("노랑", "FOGGY GRAY"), "BLUE") is None
     )  # 검체 중 모르는 이름이 있으면 확인
     assert _color_ok(_rec("노랑"), "BLUE") is False  # 둘 다 사전에 있고 다르면 다름
+
+
+def test_soleil_is_yellow() -> None:
+    from app.a3_judge.color.families import color_group
+
+    assert color_group("SOLEIL") == color_group("노랑") == "YELLOW"

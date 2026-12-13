@@ -1,7 +1,7 @@
 # 기구·용기·포장 검역 신고 리스트 자동 작성 및 이력 관리 프로그램
 
 > 상태: 초안 · 작성일: 2026-11-24 · 작성: KHS(PM)
-> 기준 자료: ① 기업 제안서 ② SAMC 발표자료 PDF ③ 11/24 SAMC 미팅 정리 ④ Leafn 저장소 구조 ⑤ SAMC 기존 도구 공유본
+> 기준 자료: ① 기업 제안서 ② SAMC 발표자료 PDF ③ 11/24 SAMC 미팅 정리 ④ SAMC 기존 도구 공유본
 > KITA 무역 AX마스터 2기 최종 프로젝트 2조 · 기업 과제(SAMC 관세사무소) 1~4번
 
 **한 줄 요약:** 화주가 보낸 선적서류를 올리면 검역이력 행이 만들어지고, 재질·실적이 근거와 함께 골라지고, 신고건으로 묶여 유니패스에 올릴 품목사항 엑셀까지 나오는 프로그램입니다. 실제 신고는 하지 않으며 최종 판단은 담당자가 합니다.
@@ -36,7 +36,7 @@
 
 | 번호 | 담당 | 기능 | 화면 | 폴더 |
 |---|---|---|---|---|
-| 1 | YHS | 수입신고서·성적서 등록, 실적 표, 해외제조업소 코드 갱신, 만료 알림 메일(3·1개월 전) | 탭 2. 서류 등록·만료 알림 (`/registry`) | `backend/app/a2_registry/`, `frontend/app/registry/` `components/registry/` |
+| 1 | KHS | 수입신고서·성적서 등록, 실적 표, 해외제조업소 코드 갱신, 만료 알림 메일(3·1개월 전) | 탭 2. 서류 등록·만료 알림 (`/registry`) | `backend/app/a2_registry/`, `frontend/app/registry/` `components/registry/` |
 | 2 | KHS (PM) | 서류 판독, 검역이력 행 생성, 서류 대조, 검수 패널, 홈 대시보드, 공통 코드·DB, (후순위) 유니패스 반입 상태 | 홈 (`/`) · 탭 3. 검역 리스트 (`/history`, 메인 화면) · 탭 1 첫 화면 화주 선택 배치 · 탭 6. 연결 설정 (`/connections`) | `backend/app/core/` `a0_reader/` `a1_history/` `law_data/`, `frontend/app/page.tsx` `app/history/` `components/home/` `components/reader/` `review/` |
 | 3 | LSY | 재질·실적·제조사 판단, 신고건 묶음, 품목사항 엑셀 | 탭 4. 재질·실적 판단 (`/judge`) · 탭 5. 품목사항 엑셀 (`/item-sheet`, HS 요청 11/26) | `backend/app/a3_judge/`, `frontend/app/judge/` `components/judge/` |
 | 4 | JUJ | 화주 설정(공통 규칙 / 화주별 선택 규칙), 규칙 적용 엔진 | 탭 1. 기업 설정 (`/settings`, 규칙 설정 `/settings/rules`) | `backend/app/a4_settings/` `rules/`, `frontend/app/settings/` `components/settings/` |
@@ -79,15 +79,15 @@ declaration_list/
 │  ├─ law_data/                     KHS  material_codes/ law_docs/ fx_rates/
 │  ├─ a0_reader/      (1번 KHS)     classify/ extract/ upload/
 │  ├─ a1_history/     (1번 KHS)     rows/ missing/ crosscheck/ review/ archive/ arrival/ price/
-│  ├─ a2_registry/    (2번 YHS)     upload/ products/ records/ alerts/ factory_codes/ drive_sync/
+│  ├─ a2_registry/    (2번 KHS)     upload/ products/ records/ alerts/ factory_codes/ drive_sync/
 │  ├─ a3_judge/       (3번 LSY)     pipeline/ history_lookup/ material/ spec_class/ factory/ record_pick/
 │  │                                color/ spare_parts/ rule_check/ grouping/ item_sheet/ ai_material/  (AGENTS 4-5)
 │  └─ a4_settings/    (4번 JUJ)     shippers/ catalog/ engine/ dry_run/
 │     └─ (기능 폴더마다) router.py service.py models.py tests/
 ├─ backend/prompts/<영역>/  rules/ (JUJ)  templates/ (LSY)  scripts/seed/ (KHS)  tests/e2e/ (KHS)
 ├─ frontend/
-│  ├─ app/            layout.tsx·page.tsx(홈) settings/ (JUJ, 탭 1)  registry/ (YHS, 탭 2)  history/ (KHS, 탭 3)  judge/ (LSY, 탭 4)  item-sheet/ (LSY, 탭 5)  connections/ (KHS, 탭 6)
-│  ├─ components/     ui/ (공통)  home/·reader/·review/ (KHS)  registry/ (YHS)  judge/ (LSY)  settings/ (JUJ)
+│  ├─ app/            layout.tsx·page.tsx(홈) settings/ (JUJ, 탭 1)  registry/ (KHS, 탭 2)  history/ (KHS, 탭 3)  judge/ (LSY, 탭 4)  item-sheet/ (LSY, 탭 5)  connections/ (KHS, 탭 6)
+│  ├─ components/     ui/ (공통)  home/·reader/·review/ (KHS)  registry/ (KHS)  judge/ (LSY)  settings/ (JUJ)
 │  └─ lib/            api/<영역>.ts  text/<영역>.ts  types/ (KHS)
 ├─ supabase/migrations/ (KHS)   samples/A/ samples/B/   data/ (git 제외)
 └─ docs/              handover/ meetings/ (KHS)   notes/<이니셜>/ (각자)
@@ -108,7 +108,7 @@ cp .env.example .env            # Windows: copy .env.example .env
 **팀원 `.env`에 넣을 것** (나머지는 비워 둬도 실행됩니다)
 | 변수 | 값 | 어디서 |
 |---|---|---|
-| `SUPABASE_URL` | `https://cqxmndycpbozjfrtlvbi.supabase.co` | `.env.example`에 이미 들어 있음 |
+| `SUPABASE_URL` | `https://rbmwdhhsbalesliagrso.supabase.co` | `.env.example`에 이미 들어 있음 |
 | `SUPABASE_ANON_KEY` | `sb_publishable_…` | PM에게 받기 (대시보드 Project Settings → API Keys → publishable 키) |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | 프로그램 계정 1개 | PM에게 직접 받기 (채팅·커밋 금지) |
 | `AUTH_SECRET_KEY` | 아무 긴 무작위 문자열 | `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
@@ -121,7 +121,7 @@ cp .env.example .env            # Windows: copy .env.example .env
 python backend/scripts/seed/build_local_seed.py "C:/Users/user/Desktop/SAMC_DATA" data/app.db
 python backend/scripts/seed/push_supabase.py      # .env에 secret 키를 넣은 뒤
 ```
-Supabase 대시보드: https://supabase.com/dashboard/project/cqxmndycpbozjfrtlvbi
+Supabase 대시보드: https://supabase.com/dashboard/project/rbmwdhhsbalesliagrso
 
 화면 쪽은 `frontend/.env.local`에 한 줄을 넣습니다.
 ```

@@ -1,4 +1,4 @@
-"""해외제조업소 코드 갱신 관리 모델 (A2-5). 담당: YHS"""
+"""해외제조업소 코드 갱신 관리 모델 (A2-5). 담당: KHS(12/04까지 YHS)"""
 
 from typing import Literal
 
@@ -20,3 +20,8 @@ class FactoryCode(BaseModel):
 
 class FactoryPatch(BaseModel):
     registered_on: str | None = None  # 비우면 등록일 모름("확인 필요")으로 되돌린다
+
+
+class ExpiresPatch(BaseModel):
+    expires_on: str | None = None  # 담당자 만료일(12/04). 비우면 확인 필요
+    name: str = ""

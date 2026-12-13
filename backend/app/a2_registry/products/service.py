@@ -1,4 +1,4 @@
-"""제품별 재질·해외제조업소(수입신고서 등록). 담당: YHS [개선] A2-1 (기존 material_json.py, declarations.py)
+"""제품별 재질·해외제조업소(수입신고서 등록). 담당: KHS(12/04까지 YHS) [개선] A2-1 (기존 material_json.py, declarations.py)
 
 공개 함수(A3 재질 판단 ②가 부른다): latest_for_model, products_for, save_product
 저장 형태(dict): model, product_ko, product_en, materials[이름], material_codes[코드],

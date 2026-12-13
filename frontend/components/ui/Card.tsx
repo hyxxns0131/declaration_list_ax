@@ -48,7 +48,7 @@ export function PageHeader({ title, sub, actions }: { title: string; sub?: strin
 export function SectionTitle({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   return (
     <div style={{ display: "flex", alignItems: "center", gap: space.sm, marginBottom: space.sm + 4 }}>
-      <h2 className="card-title" style={{ margin: 0, fontSize: 15, fontWeight: 700, color: colors.heading }}>
+      <h2 className="card-title" style={{ margin: 0, fontSize: font.lg, fontWeight: 700, color: colors.heading }}>
         {children}
       </h2>
       {actions && <div style={{ marginLeft: "auto", display: "flex", gap: space.sm }}>{actions}</div>}

@@ -1,10 +1,10 @@
 # RULES.md — 협업·코드·데이터·업무 규칙
 
 > 상태: 초안 · 작성일: 2026-11-24 · 작성: KHS(PM)
-> 기준 자료: ① 기업 제안서 ② SAMC 발표자료 PDF ③ 11/24 SAMC 미팅 정리 ④ Leafn 저장소 구조 ⑤ SAMC 기존 도구 공유본(AGENTS.md, MAINTENANCE.md, `customs/companies/company_a.py`, 검역 이력 양식)
+> 기준 자료: ① 기업 제안서 ② SAMC 발표자료 PDF ③ 11/24 SAMC 미팅 정리 ④ SAMC 기존 도구 공유본(AGENTS.md, MAINTENANCE.md, `customs/companies/company_a.py`, 검역 이력 양식)
 > 자료가 충돌하면 ③ > ① > ② 순서로 따른다. 기술 판단 기준은 [AGENTS.md](AGENTS.md), 화면은 [DESIGN.md](DESIGN.md)에 있다.
 
-**이 문서의 역할:** 팀원 4명과 AI 도구가 같은 방식으로 일하게 하는 규칙이다(Leafn CODING_RULES·DB_RULES·PR 템플릿 역할). 0~10장은 협업·코드·DB 규칙, 11장은 업무(도메인) 규칙이다. 11장은 코드가 지켜야 할 업무 사실이므로, 코드와 11장이 다르면 코드를 고친다.
+**이 문서의 역할:** 팀원 4명과 AI 도구가 같은 방식으로 일하게 하는 규칙이다(코딩 규칙·DB 규칙·PR 양식을 한곳에 모음). 0~10장은 협업·코드·DB 규칙, 11장은 업무(도메인) 규칙이다. 11장은 코드가 지켜야 할 업무 사실이므로, 코드와 11장이 다르면 코드를 고친다.
 
 ---
 
@@ -130,7 +130,7 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 - [ ] 화주 실명 없음 (코드·주석·테스트·스크린샷)
 - [ ] 실제 화주 서류·API 키·.env·드라이브/시트 ID 없음
 - [ ] LLM 호출은 core/llm.py 경유, 마스킹 적용
-- [ ] 프로그램 코드에서 Supabase에 쓰지 않음(쓰기는 PM 스크립트만), 화주 실명 없음
+- [ ] 프로그램 코드에서 Supabase에 쓰지 않음(쓰기는 PM 스크립트만, 예외: `core/storage/rule_versions.py`의 버전 기록 추가), 화주 실명 없음
 
 ## 업무 규칙 점검 (해당 시)
 - [ ] final_value(담당자 확정 값)를 덮어쓰지 않음
@@ -157,6 +157,8 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 
 원칙: **1 기능 ID = 1 폴더 = 1 담당자.** 폴더별 기능 목록은 [AGENTS.md 4장](AGENTS.md#4장-저장소-구조).
 
+> 팀 변경(HS 12/04): YHS가 팀에서 빠져 2번 영역(`a2_registry/`, 탭 2 서류 등록·만료 알림, `components/registry/`, `lib/api/registry.ts`)은 KHS가 맡는다. 아래 표의 담당도 KHS로 바꿨다(개인 브랜치 YHS는 기록으로만 남김).
+
 | 경로 | 소유 | 다른 사람이 고칠 때 |
 |---|---|---|
 | `backend/app/core/` (schema·llm·masking·unipass·storage 포함) | KHS | PR 설명에 변경 요청 → KHS가 반영 |
@@ -166,9 +168,9 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 | `backend/tests/e2e/` | KHS | 변경 요청 |
 | `backend/app/law_data/`, `a0_reader/`, `a1_history/` | KHS | 소유자 확인 후 PM 수락 |
 | `frontend/components/reader/`, `components/review/`, `lib/api/core·reader·history.ts`, `lib/types/` | KHS | 소유자 확인 후 PM 수락 |
-| `backend/app/a2_registry/` | YHS | 소유자 확인 후 PM 수락 |
+| `backend/app/a2_registry/` | KHS | 소유자 확인 후 PM 수락 |
 | `frontend/app/page.tsx`(홈), `frontend/app/history/`(탭 2), `components/home/`, `lib/nav.ts`, `lib/hooks/` | KHS | 소유자 확인 후 PM 수락 |
-| `frontend/app/registry/`(탭 1), `components/registry/`, `lib/api/registry.ts` | YHS | 소유자 확인 후 PM 수락 |
+| `frontend/app/registry/`(탭 1), `components/registry/`, `lib/api/registry.ts` | KHS | 소유자 확인 후 PM 수락 |
 | `backend/app/a3_judge/`, `backend/templates/item_sheet.xlsx` | LSY | 소유자 확인 후 PM 수락 |
 | `frontend/app/judge/`(탭 3), `components/judge/`, `lib/api/judge.ts` | LSY | 소유자 확인 후 PM 수락 |
 | `backend/app/a4_settings/`, `backend/rules/` | JUJ | 소유자 확인 후 PM 수락 |
@@ -218,7 +220,7 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 
 ## 6. 탭과 부품의 경계
 
-- 홈 + 탭 6개, 탭 하나 = 담당 1명(홈 KHS `/`, 탭 1 JUJ `/settings`, 탭 2 YHS `/registry`, 탭 3 KHS `/history`(메인 화면), 탭 4 LSY `/judge`, 탭 5 LSY `/item-sheet`(HS 요청 11/26), 탭 6 KHS `/connections`). 탭 순서 변경: 로직 점검 반영 11/25.
+- 홈 + 탭 6개, 탭 하나 = 담당 1명(홈 KHS `/`, 탭 1 JUJ `/settings`, 탭 2 KHS `/registry`, 탭 3 KHS `/history`(메인 화면), 탭 4 LSY `/judge`, 탭 5 LSY `/item-sheet`(HS 요청 11/26), 탭 6 KHS `/connections`). 탭 순서 변경: 로직 점검 반영 11/25.
 - 탭 안의 세부 화면은 왼쪽 사이드바 메뉴로 나눈다(탭마다 2~3개, 경로는 `<탭>/<세부>/page.tsx`). 사이드바 목록은 `lib/nav.ts` 한 곳(PM 수정)이고, 세부 화면 page.tsx는 그 탭 담당이 만든다.
 - 탭 페이지(`app/**/page.tsx`)는 **배치와 상태 연결만** 한다. 데이터 가공·판단을 하지 않는다.
 - 탭 페이지 파일은 그 탭 담당만 고친다. 남의 탭에 기능을 넣을 때는 부품을 만들어 props로 넘긴다.
@@ -253,13 +255,13 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 ### 7-2. Supabase에 두는 것과 권한 (PM 결정 11/25)
 - **공개 표**(`material_codes`, `material_aliases`, `law_documents`, `fx_rates`): publishable 키만으로 누구나 읽는다.
 - **고객사 자료**(`samc_*` 표, Storage `samc-originals`): 프로그램 계정으로 로그인해야 읽는다. publishable 키만으로는 0건이 나온다.
-- 쓰기는 PM의 secret 키(`push_supabase.py`, 마이그레이션)로만 한다. 팀원이 Supabase에 쓰는 코드를 만들지 않는다.
+- 쓰기는 PM의 secret 키(`push_supabase.py`, 마이그레이션)로만 한다. 팀원이 Supabase에 쓰는 코드를 만들지 않는다. 예외: 기업 설정 버전 기록은 `core/storage/rule_versions.save_version`만 불러 `rule_versions` 표에 추가한다(AGENTS 5-6).
 - 아직 Supabase에 두지 않는 것: 프로그램이 만드는 작업 데이터(검역이력 행, 담당자 수정 기록, 신고건, 알림 기록). 로컬 SQLite에 둔다.
 - 화주 실명은 Supabase에도 쓰지 않는다(A기업·B기업 가명 폴더 그대로).
 - 기업 보안 조건(SAMC 확인)이 나오면 이 절을 다시 본다.
 
 ### 7-3. DB 규칙
-- **Supabase:** 테이블 추가·변경은 `supabase/migrations/<날짜시간>_<이름>.sql` 파일로만, PM만 한다. 모든 테이블 RLS 켜고 `select` 정책만 둔다.
+- **Supabase:** 테이블 추가·변경은 `supabase/migrations/<날짜시간>_<이름>.sql` 파일로만, PM만 한다. 모든 테이블 RLS 켜고 `select` 정책만 둔다(예외: `rule_versions`는 `insert`도, AGENTS 5-6).
 - **로컬 SQLite:** 테이블 생성·변경은 `core/storage/local_db.py`의 버전 순서 마이그레이션으로만 한다(PM). 기능 폴더에서 `CREATE TABLE`·`ALTER`를 쓰지 않는다.
 - 새 테이블·칸이 필요하면 PR 설명에 "DB 변경 요청: 테이블, 칸, 이유"를 쓴다.
 - 테이블 이름은 영어 `snake_case` 복수형(`history_rows`). 담당 칸 구성은 [AGENTS.md 5장](AGENTS.md#5장-데이터).
@@ -396,14 +398,14 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 
 | 조건 | 강도 | 근거 |
 |---|---|---|
-| 같은 모선 (화물관리번호 앞 11자리) | **반드시** | [미팅][PDF] — 앞 11자리 판정은 확인 필요 2 |
-| 같은 해외제조업소 코드 | **반드시** | [미팅][기존 `group_by_maker`] |
+| 같은 모선 (화물관리번호 앞 11자리) | 기본 켬(화주 설정 `group_by_vessel`) | [미팅][PDF] — 앞 11자리 판정은 확인 필요 2 |
+| 같은 해외제조업소 코드 | 기본 켬(화주 설정 `group_by_maker`) | [미팅][기존 `group_by_maker`] — 코드로 비교, 코드가 없을 때만 이름(HS 결정 12/04) |
 | 같은 재질 | 보통(화주 설정) | [미팅][기존] |
 | 같은 색상 / 같은 내색 | 화주·제품별(설정) | [미팅][제안서 개선 ②] |
 | 신고건당 최대 행 수 | 화주 설정 | [제안서][PDF] B사 5개 |
 | 정렬 기준(품목군 등) | 화주 설정 | [제안서 개선 ②] |
 
-- 반드시 조건을 어기는 묶음은 만들지 않는다. 사람이 강제로 묶으면 `warnings`에 남긴다.
+- 묶음 조건 4개(모선·제조사·재질·색상)는 모두 화주 설정으로 끌 수 있다(HS 요청 12/07, 전에는 모선·제조사가 '반드시'). 끌 때 화면이 "정말 해제하시겠습니까?"를 묻는다. 켜진 조건을 어기는 묶음은 만들지 않고, 사람이 강제로 묶으면 `warnings`에 남긴다. 모선·제조사 끄기의 실제 묶음 반영은 LSY `a3_judge/grouping` 연결 뒤(그 전에는 화면에 '연결 전').
 - **사람이 바꾼 묶음을 존중한다:** 빈 행 구간 = 신고 1건. 재질이 섞여 있어도 한 건으로 보고, 묶음 재질 = 합집합. 행 이동은 수정으로 보지 않는다 [기존].
 - **묶음 재질 규칙:** 한 신고건에 재질이 다른 행이 있으면, 그 신고가 쓰는 실적 중 하나가 모든 재질을 포함해야 한다. 아니면 재질 칸에 "신고 묶음 규칙 위배" 표시(`one_record_per_declaration`, B사는 끔) [기존].
 
@@ -431,13 +433,13 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 | 과거 코드 우선 | `prefer_past_factory_code`가 켜진 화주는 회사명이 같고 서류 공장 ≠ 과거 신고 공장이면 과거 신고 코드를 쓴다(A사, 화주 요청 "최대한 실적대로 신고") | [PDF][기존] |
 | 2년 갱신 관리 | A2-5로 만든다(11-8-1). 제안서 2번, HS 결정 11/25로 범위에 다시 넣음 | [제안서] |
 
-### 11-8-1. 해외제조업소 코드 갱신 (A2-5 YHS)
+### 11-8-1. 해외제조업소 코드 갱신 (A2-5 KHS)
 - 유효기간 = 등록(갱신)일 + **2년**. 설정값 `FACTORY_CODE_VALID_YEARS`(기본 2). 근거 법령: 수입식품안전관리 특별법 시행규칙(해외제조업소 등록 유효기간) — **최신본 확인 필요**.
 - 만료 **3개월·1개월 전** 알림(실적 만료 알림과 같은 메일·`alerts_sent` 기록 방식, 종류 `factory_code`). 같은 코드·같은 단계는 1회만.
 - 등록(갱신)일을 모르면 만료일을 추측하지 않고 상태 "확인 필요"로 둔다.
 - 만료된 코드는 지우지 않고 상태 "만료"로 남긴다.
 
-### 11-8. 실적 고르기·유효기간·만료 (A3-2 LSY, A2-2·A2-3 YHS)
+### 11-8. 실적 고르기·유효기간·만료 (A3-2 LSY, A2-2·A2-3 KHS)
 **고르기** [PDF][기존 `choose_approval`]
 - 쓸 수 있는 실적: **같은 공장(업소코드) + 같은 품명 + 제품 재질을 모두 포함 + 유효**.
 - 그중 **재질을 가장 많이 포함하는(가장 포괄적인) 실적**, 같으면 최신. 만료되면 다음 실적.
@@ -480,7 +482,7 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 - 신청서의 다른 칸(공통사항, 한글표시사항 7개 항목, 현품사진 첨부)은 범위 밖이다. 필수 칸 범위는 확인 필요 5.
 
 ### 11-11. 화주별 특이 규칙
-화주별 차이는 코드가 아니라 `backend/rules/shippers/<id>.json`의 스위치로만 둔다. 키 이름은 기존 도구 `CompanyRules` 필드 이름을 그대로 쓰고, 기존에 없는 키는 (제안)이다. 화면 묶음은 [DESIGN.md 7장](DESIGN.md#7-화주-설정-첨부-화면-2).
+화주별 차이는 코드가 아니라 `backend/rules/shippers/<id>.json`의 스위치로만 둔다. 키 이름은 기존 도구 `CompanyRules` 필드 이름을 그대로 쓰고, 기존에 없는 키는 (제안)이다. A3가 쓰는 키(`prefer_past_factory_code` `spare_same_as_model` `group_by_vessel` `group_by_maker` `group_by_color` `one_record_per_declaration` `same_record_same_spec`)는 `core/schema/shipper.py`에 기본값과 함께 정식으로 적었다(LSY 요청, KHS 12/04). 화면 묶음은 [DESIGN.md 7장](DESIGN.md#7-화주-설정-첨부-화면-2).
 
 | 화면 묶음 | 키 | 뜻 | 기본 | A사(가전) | B사(주방용품) |
 |---|---|---|---|---|---|
@@ -493,12 +495,13 @@ main  ←  dev  ←  KHS / YHS / LSY / JUJ
 | 재질·실적 | `same_record_same_spec` | 같은 실적을 쓰는 행은 재질 구분도 같게 | true | 확인 필요 | 확인 필요 |
 | 재질·실적 | `color_check` | 시험성적서 색상과 현품 색상 비교 | true | false (접촉부 색 변화 거의 없음) | true (실적이 색상별) |
 | 재질·실적 | `material_source_order` (제안) | 재질 판단 근거 순서 | 이력·신고서·성적서·사진 | 기본 | 확인 필요 |
-| 신고 묶음 | `group_by_maker` | 제조사가 같아야 같은 신고 | true (끌 수 없음) | true | true |
+| 신고 묶음 | `group_by_vessel` | 모선이 같아야 같은 신고 | true | true | true |
+| 신고 묶음 | `group_by_maker` | 제조사가 같아야 같은 신고 | true | true | true |
 | 신고 묶음 | `group_by_material` (제안) | 재질이 같아야 같은 신고 | true | true | true |
 | 신고 묶음 | `group_by_color` | 색상이 같아야 같은 신고 | false | false | true |
-| 신고 묶음 | `color_basis` (제안) | 색상 기준(내색/외색) | — | — | 내색 |
+| 신고 묶음 | `color_basis` (제안, 신규 설정 — 기존 도구에 없음, 제안서 개선 ②) | 색상 기준(내색/외색) | — | — | 내색 |
 | 신고 묶음 | `one_record_per_declaration` | 한 신고에 실적 1개(끄면 여러 개 허용) | true | true | false |
-| 신고 묶음 | `max_rows_per_declaration` (제안) | 신고당 최대 행 수 | 없음 | 없음 | 5 |
+| 신고 묶음 | `max_rows_per_declaration` (제안, 신규 설정 — 기존 도구에 없음, 제안서 개선 ②) | 신고당 최대 행 수 | 없음 | 없음 | 5 (HS 결정 12/04: 5로 두고 SAMC 줌 피드백에서 확정) |
 | 신고 묶음 | `sort_by` (제안) | 신고건 안 정렬 기준(품목군 등) | 서류 순서 | 확인 필요 | 확인 필요 |
 | 제조사 코드 | `prefer_past_factory_code` | 서류 주소와 달라도 과거 신고 코드 우선 | false | true (화주 요청 예외) | false (서류·실적 기준) |
 

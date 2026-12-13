@@ -20,6 +20,36 @@ COLS = (
 )
 
 
+def _blank(row: HistoryRow, col: str) -> bool:
+    v = row.val(col)
+    return v is None or str(v).strip() == ""
+
+
+def fill_empty(row: HistoryRow, cargo: CargoInfo | None) -> list[str]:
+    """이전 규칙 기간 행(HS 결정 12/04 (가)): 비어 있는 칸만 유니패스 값으로 채운다. 순수 함수.
+    이미 있는 값·비고·확정 값은 건드리지 않는다. 채운 열은 row.filled_after_period에 남긴다(시트 노란색 유지).
+    돌려주는 값 = 이번에 채운 열 이름."""
+    if cargo is None:
+        return []
+    label = "유니패스 화물진행정보" + ("" if cargo.source == "live" else " (가상 자료)")
+    ev = [Evidence(source="UNIPASS", ref=cargo.cargo_no or cargo.bl_no, note=label)]
+    filled: list[str] = []
+    for col, attr in (*COLS, (C_VESSEL, "vessel")):
+        v = getattr(cargo, attr) or None
+        if not v or not _blank(row, col):
+            continue
+        memo = (
+            "입항보고 수리 전: 예정일일 수 있음"
+            if col == "입항일" and not cargo.entry_reported and cargo.source == "live"
+            else ""
+        )
+        row.set_ai(col, v, ev, memo=memo)
+        filled.append(col)
+        if col not in row.filled_after_period:
+            row.filled_after_period.append(col)
+    return filled
+
+
 def apply_cargo(row: HistoryRow, cargo: CargoInfo | None) -> None:
     """순수 함수."""
     if cargo is None:

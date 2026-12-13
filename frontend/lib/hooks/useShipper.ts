@@ -17,6 +17,12 @@ export function rememberShipper(id: string): void {
   window.dispatchEvent(new Event(CHANGED));
 }
 
+/** 화주 목록이 바뀌었다고만 알림(추가·삭제 뒤). 작업 화주는 바꾸지 않고, useShipper를 쓰는 부품이 목록을 다시 읽는다.
+ *  JUJ 사이드바 화주 목록 요청(12/03) — PM 리뷰: docs/notes/JUJ/pm-review-sidebar-shippers.md */
+export function notifyShippersChanged(): void {
+  window.dispatchEvent(new Event(CHANGED));
+}
+
 /** 작업 화주 지우기(그 화주를 삭제했을 때). */
 export function forgetShipper(): void {
   window.localStorage.removeItem(SHIPPER_KEY);

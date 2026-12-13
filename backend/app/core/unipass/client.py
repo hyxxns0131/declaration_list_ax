@@ -1,7 +1,7 @@
 """유니패스 조회 진입점: 화물진행정보(반입·입항), 검사검역내역(실적 승인일). 담당: KHS [재사용] A1-6
 
 - UNIPASS_MODE=live: 관세청 OPEN API를 부른다(기존 도구 common/unipass_client.py와 같은 주소·파라미터).
-  live에서 못 찾았고 samples/unipass/<B/L>.json(가상 자료)이 있으면 그것을 쓴다 → 시연용 가상 B/L.
+  live에서 못 찾으면 '못 찾음'(None) — 가상 자료로 채우지 않는다(HS 지시 11/27).
 - UNIPASS_MODE=mock: samples/unipass/*.json만.
 - 신청서 작성·전송 코드는 만들지 않는다(AGENTS 0-4, RULES 11-3).
 - 인증키는 로그·오류 글에 남기지 않는다.

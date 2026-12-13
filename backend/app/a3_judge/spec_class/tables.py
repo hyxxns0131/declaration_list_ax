@@ -9,7 +9,7 @@
 행마다 적힌 조건만 본다(없는 조건은 상관없음). 위에서부터 처음 맞는 행의 label.
 """
 
-from app.a3_judge.spec_class.parse import SpecInput
+from app.a3_judge.spec_class.parse import SpecInput, effective
 
 RULE_KEY = "spec_class_table"
 
@@ -21,10 +21,10 @@ def _hit(cond: dict, s: SpecInput) -> bool | None:
         if cond.get(key) is not None and cond[key] != got:
             return False
     for key, value, op in (
-        ("depth_min_cm", s.depth_cm, "min"),
-        ("depth_max_cm", s.depth_cm, "max"),
-        ("volume_min_ml", s.volume_ml, "min"),
-        ("volume_max_ml", s.volume_ml, "max"),
+        ("depth_min_cm", effective(s.depth_cm, s.depth_cmp), "min"),
+        ("depth_max_cm", effective(s.depth_cm, s.depth_cmp), "max"),
+        ("volume_min_ml", effective(s.volume_ml, s.volume_cmp), "min"),
+        ("volume_max_ml", effective(s.volume_ml, s.volume_cmp), "max"),
     ):
         if key not in cond or cond[key] is None:
             continue
@@ -41,10 +41,15 @@ def lookup(family: str, spec: SpecInput, table: dict | None) -> tuple[str | None
     rows = (table or {}).get(family) or []
     if not rows:
         return None, "구분표 설정 없음(spec_class_table) — 입력값만 정리"
+    short = False
     for row in rows:
         hit = _hit(row, spec)
         if hit is None:
-            return None, "구분표에 필요한 입력이 모자람"
-        if hit:
-            return str(row.get("label", "")), "구분표(spec_class_table) 기준 — 최신본 확인 필요"
+            short = True  # 이 행은 입력이 모자람 → 아래 행(평판 등)이 맞을 수 있어 계속 본다
+            continue
+        if hit and (not short or row.get("flat")):  # 평판 행은 깊이·용량이 필요 없어 바로 인정
+            src = (table or {}).get("_source") or "구분표(spec_class_table)"
+            return str(row.get("label", "")), f"{src} 기준 — 최신본 확인 필요"
+    if short:
+        return None, "구분표에 필요한 입력이 모자람"
     return None, "구분표에 맞는 행 없음 — 확인 필요"

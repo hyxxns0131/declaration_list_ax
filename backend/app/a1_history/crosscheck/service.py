@@ -219,6 +219,10 @@ def reference_only(items: list[dict]) -> None:
             it["status"] = STATUS_REF
 
 
+def _filled(v: object) -> bool:
+    return v is not None and not (isinstance(v, str) and not v.strip()) and v != []
+
+
 def merge_ai(items: list[dict], ai: dict[str, dict] | None) -> None:
     """AI 판단을 항목에 붙이고 최종 판정(코드 OR AI)을 정한다. ai = {item 이름: {same, what, ...}}."""
     for it in items:
@@ -234,6 +238,12 @@ def merge_ai(items: list[dict], ai: dict[str, dict] | None) -> None:
             # 3건 모두 본품 줄 합과 같음) 결론은 코드 판단만 쓰고 AI 설명은 참고로 남긴다
             continue
         ai_diff = bool(a) and a.get("same") is False
+        # 값이 서류 1개에만 있으면 대조할 상대가 없다 = 누락이지 불일치가 아니다(AGENTS 13장 검수 패널: 누락은 따로).
+        # AI가 'BL에만 있음'·'PL에만 값 존재'를 다르다고 답해 B/L 번호·순중량 칸이 비던 문제(HS 12/08)
+        # 채워진 값이 글자 그대로 모두 같아도 AI가 '빈 서류'를 이유로 다르다고 하면 막지 않는다(오타 후보가 있을 수 없음)
+        vals = [it.get(k) for k in ("CI", "PL", "BL") if _filled(it.get(k))]
+        if len(vals) < 2 or len({str(v).strip().upper() for v in vals}) == 1:
+            ai_diff = False
         it["different"] = bool(it["code_different"] or ai_diff)
         it["status"] = STATUS_BAD if it["different"] else STATUS_OK
     reference_only(items)

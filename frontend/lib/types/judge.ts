@@ -7,6 +7,8 @@ export interface FactoryCandidate {
   address: string;
   status?: string;
   score?: number;
+  past?: boolean; // 같은 모델 이전 신고 코드(12/09)
+  doc_best?: boolean; // 서류 주소로 뚜렷한 1위(12/09)
 }
 
 export interface RecordCandidate {
@@ -40,6 +42,10 @@ export interface JudgeDetail {
   };
   record?: { candidates: RecordCandidate[]; basis_date?: string; factory?: { code: string; basis: string } };
   past_row_id?: string | null;
+  /** 📎 자료 확인: 수입신고서·라벨 재질 나란히 + 다른 점(12/04 LSY) */
+  source_review?: string[];
+  /** 제조사 미확정일 때 공장별 실적 결론(12/04 LSY) */
+  factory_cases?: string[];
 }
 
 export interface ItemSheetPreview {
@@ -47,12 +53,15 @@ export interface ItemSheetPreview {
   reasons: string[];
   headers: string[];
   rows: string[][];
+  row_ids?: string[]; // rows와 같은 순서
   warnings: string[];
   key: DeclarationKey;
   arrival_date: string | null;
   bl_count: number;
   record_nos: string[];
+  bl_nos?: string[]; // 품목사항 공통정보 B/L번호(12/03)
   missing_record_rows: string[];
+  record_map?: { record_no: string; items: string[] }[]; // 실적 2개 이상일 때 실적별 품목(12/09)
 }
 
 export interface ItemSheetOut {
@@ -84,11 +93,16 @@ export interface ModelDocFile {
   id: string;
   name: string;
   kind: "excel" | "import_decl" | "test_report" | "json" | "image" | "precise" | "folder" | "other";
+  score?: number; // 영문 제품명과 겹치는 낱말 수(실적번호 폴더에서 순서용)
+  chosen?: boolean; // 담당자가 '이 모델 자료'로 고름(실적번호 폴더)
 }
 
 export interface ModelDocs {
   ok: boolean;
   reason: string;
   path: string;
+  basis?: "model" | "record"; // 모델명 폴더 / 실적번호 폴더(B사, 12/02)
+  folder_url?: string; // 드라이브에서 그 폴더 열기(12/07)
+  photo_mode?: string; // 화주 설정 현품 사진 받는 방식: reuse | per_declaration (12/03)
   files: ModelDocFile[];
 }

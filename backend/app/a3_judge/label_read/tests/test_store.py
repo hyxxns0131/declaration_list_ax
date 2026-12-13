@@ -17,7 +17,7 @@ def data_dir(tmp_path, monkeypatch):
     get_settings.cache_clear()
 
 
-def _fake_read(shipper_id, model):
+def _fake_read(shipper_id, model, *_):
     f = LabelFields(
         model=model,
         model_confirmed=True,
@@ -49,7 +49,7 @@ def test_read_failure_not_stored(data_dir, monkeypatch):
     monkeypatch.setattr(
         service,
         "read_model_label",
-        lambda s, m: service.LabelResult(reason="라벨·현품사진 파일 없음"),
+        lambda s, m, *_: service.LabelResult(reason="라벨·현품사진 파일 없음"),
     )
     out = service.read_and_store("A", "DEMO-K02")
     assert not out["ok"] and out["reason"] and load("A", "DEMO-K02") is None

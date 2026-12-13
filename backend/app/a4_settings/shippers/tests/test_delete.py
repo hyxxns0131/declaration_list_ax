@@ -60,7 +60,7 @@ def test_delete_marks_and_backs_up(rules, tmp_path):
     assert backup.exists()
     body = json.loads(backup.read_text(encoding="utf-8"))
     assert body["shipper_id"] == sid
-    assert body["settings"]["created"] is True and body["settings"]["display_name"] == "Z사"
+    assert body["settings"]["created"] is True and body["settings"]["display_name"] == "C사"  # 화면 이름은 화주명(Z), 내부 가명은 자동(C)
     assert overrides.entry(sid)["deleted"] is True
     # 삭제된 화주는 목록·조회에 다시 나타나지 않는다(설정 캐시를 비워 재실행처럼 다시 읽어도)
     from app.core.config import get_settings

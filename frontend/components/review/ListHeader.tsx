@@ -1,7 +1,7 @@
 "use client";
 // 검역 리스트 탭 공통 머리 (세 화면 공통): 제목 · 화주 선택 · 배지(자료 추가 필요·고를 것·사람이 고름)
-// · 주 버튼 [서류 올리기](대화상자) · 보조 버튼 [새로고침] · 품목사항 엑셀(탭 5)·설정 링크. 아래에 단계 표시줄.
-// 품목사항은 이 탭에서 만들지 않는다(탭 5). 담당: KHS (검역 리스트 탭 0단계, HS 요청 11/26)
+// · 주 버튼 [서류 올리기](대화상자) · 보조 버튼 [새로고침] · 품목사항 엑셀(4번 탭)·설정 링크. 아래에 단계 표시줄.
+// 품목사항은 이 탭에서 만들지 않는다(4번 탭 › 품목사항). 담당: KHS (검역 리스트 탭 0단계, HS 요청 11/26)
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
@@ -134,7 +134,7 @@ export function ListHeader({
           >
             ⟳ {busy === "refresh" ? T.loading : HOME.buttons.refresh}
           </button>
-          <Link href="/item-sheet/" style={{ fontSize: font.sm, color: colors.brand }}>
+          <Link href="/judge/item-sheet/" style={{ fontSize: font.sm, color: colors.brand }}>
             {HOME.bar.itemSheetLink}
           </Link>
           <Link href="/settings/rules/" style={{ fontSize: font.sm, color: colors.muted }}>
