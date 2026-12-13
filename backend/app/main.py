@@ -20,16 +20,13 @@ from app.core.auth.router import router as auth_router
 from app.core.config import get_settings
 from app.core.errors import install_handlers
 from app.core.router import router as core_router
-from app.core.storage import local_db, work_snapshot
+from app.core.storage import local_db
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     local_db.migrate()
-    # 이 PC: 서류를 읽은 결과를 드라이브에 올려 배포 서버도 같은 데이터를 보이게(2분마다, 바뀐 것 있을 때만, HS 12/13)
-    work_snapshot.start_background()
     yield
-    work_snapshot.stop_background()
 
 
 app = FastAPI(title="declaration_list", lifespan=lifespan)

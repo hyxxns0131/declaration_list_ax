@@ -228,13 +228,6 @@ def connect() -> sqlite3.Connection:
 
 def migrate() -> int:
     """아직 안 한 마이그레이션을 실행하고 현재 버전을 돌려준다."""
-    from app.core import config
-
-    if config.ON_VERCEL:
-        # 배포 서버: 빈 DB를 만들기 전에 이 PC가 드라이브에 올린 작업 데이터로 채운다(HS 요청 12/13)
-        from app.core.storage import work_snapshot
-
-        work_snapshot.pull_if_empty()
     with _open() as conn:
         conn.execute("create table if not exists schema_version (version integer not null)")
         row = conn.execute("select max(version) from schema_version").fetchone()
