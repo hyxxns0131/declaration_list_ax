@@ -13,12 +13,12 @@ from datetime import date, datetime, timedelta
 
 import httpx
 
-from app.core.config import REPO_ROOT, get_settings
+from app.core.config import SAMPLES_DIR, get_settings
 from app.core.storage import work_db_more as store
 
 FX_URL = "https://unipass.customs.go.kr:38010/ext/rest/trifFxrtInfoQry/retrieveTrifFxrtInfo"
 IMPORT = "2"  # imexTp: 1=수출, 2=수입
-MOCK_FILE = REPO_ROOT / "samples" / "unipass" / "fx.json"
+MOCK_FILE = SAMPLES_DIR / "unipass" / "fx.json"
 
 Rates = dict[str, dict]  # {"USD": {"rate": 1380.5, "unit": 1, "from": "2026-11-23"}}
 

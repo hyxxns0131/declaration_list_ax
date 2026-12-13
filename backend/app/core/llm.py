@@ -18,13 +18,13 @@ from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from app.core.config import REPO_ROOT, get_settings
+from app.core.config import BACKEND_DIR, ON_VERCEL, REPO_ROOT, VERCEL_TMP, get_settings
 from app.core.masking import all_names, mask_inputs
 
 T = TypeVar("T", bound=BaseModel)
 
-PROMPT_DIR = REPO_ROOT / "backend" / "prompts"
-USAGE_LOG = REPO_ROOT / "logs" / "ai_usage.jsonl"
+PROMPT_DIR = BACKEND_DIR / "prompts"
+USAGE_LOG = (VERCEL_TMP if ON_VERCEL else REPO_ROOT) / "logs" / "ai_usage.jsonl"
 PROVIDER = "openai"  # 유일한 AI 회사 (HS 결정 11/26)
 PROVIDERS = (PROVIDER,)
 DEFAULT_OPENAI_MODEL = "gpt-5"

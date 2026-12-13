@@ -12,10 +12,10 @@ import os
 import re
 
 from app.a3_judge.factory.name_match import core_name, name_variants, same_company
-from app.core.config import REPO_ROOT
+from app.core.config import SAMPLES_DIR
 from app.core.mfds import MfdsError, factories
 
-MOCK_DIR = REPO_ROOT / "samples" / "mfds"
+MOCK_DIR = SAMPLES_DIR / "mfds"
 
 
 def _mock(company: str) -> list[dict]:
