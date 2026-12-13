@@ -1035,6 +1035,15 @@ def sync(shipper_id: str) -> dict:
     h = google_auth.headers()
     if not h:
         return {"ok": False, "reason": "구글 로그인 필요(token.json 없음 또는 만료)."}
+    # 배포(Vercel)는 실적 DB가 서버마다 비어 있다(/tmp). 거기서 '프로그램 값으로 덮어쓰기'를 하면 실제 시트가 비워진다
+    # (HS 12/13 배포에서 B사 실적관리 시트가 빈 채로 덮임) → 배포 서버는 시트에 쓰지 않는다
+    from app.core.config import ON_VERCEL
+
+    if ON_VERCEL:
+        return {
+            "ok": False,
+            "reason": "배포 서버에서는 구글 시트에 쓰지 않습니다(이 PC 프로그램에서만 반영).",
+        }
     now = datetime.now().strftime("%Y-%m-%d %H:%M")
     folder = shipper_folder(root, shipper_id, h)
     sid, url = _find_or_create(shipper_id, folder, h)
@@ -1047,6 +1056,12 @@ def sync(shipper_id: str) -> dict:
         return {"ok": False, "reason": f"시트를 읽지 못해 반영하지 않았습니다: {e.message}"}
     # 2) 건너뛰지 않고 매번 프로그램 값으로 시트 전체를 다시 쓴다(HS 12/11: "앞으로도 똑같이 유지해 건너뛰지 말고")
     recs = _records(shipper_id)
+    if not recs and any(any(str(c).strip() for c in row) for row in _read_sheet(sid, h)):
+        # 프로그램에 실적이 하나도 없는데 시트에는 줄이 있다 → 비우지 않는다(다른 PC·빈 DB에서 시트를 지우는 사고 방지)
+        return {
+            "ok": False,
+            "reason": "프로그램에 실적이 없어 시트를 비우지 않았습니다(시트 내용 그대로 둠).",
+        }
     ls = lines(recs, settings=_settings(shipper_id))
     ids = two_way.ids_of(ls)
     want = sheet_values(ls, now, ids)
