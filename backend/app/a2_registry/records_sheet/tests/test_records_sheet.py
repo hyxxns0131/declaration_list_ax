@@ -413,3 +413,26 @@ def test_split_variants_and_match_samples_by_color():
     # 나눈 모델 이름을 고치면 합친 이름 대신 나눈 이름들로 저장
     ch = rs._model_change(rec, "GREEN-BOWL SET", "LIME-BOWL SET")
     assert ch["products"] == ["RED-BOWL SET", "COASTAL BLUE-BOWL SET", "LIME-BOWL SET"]
+
+
+def test_empty_program_never_wipes_sheet(monkeypatch, tmp_path):
+    """프로그램 실적이 0개인데 시트에 줄이 있으면 비우지 않는다(HS 12/13 배포 빈 DB가 시트를 비운 사고)."""
+    recs = _recs()
+    sheet, calls, _ = _fake_google(monkeypatch, tmp_path, recs)
+    rs.sync("A")
+    before = [list(r) for r in sheet]
+    recs.clear()
+    calls.clear()
+    out = rs.sync("A")
+    assert out["ok"] is False and "비우지" in out["reason"]
+    assert not any(m == "PUT" or url.endswith(":clear") for m, url in calls)
+    assert sheet == before
+
+
+def test_vercel_never_writes_sheet(monkeypatch, tmp_path):
+    from app.core import config
+
+    _, calls, _ = _fake_google(monkeypatch, tmp_path, _recs())
+    monkeypatch.setattr(config, "ON_VERCEL", True)
+    out = rs.sync("A")
+    assert out["ok"] is False and not calls
