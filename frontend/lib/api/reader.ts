@@ -73,20 +73,3 @@ export const importSource = (kind: SourceKind, shipperId: string, keys: string[]
     method: "POST",
     body: JSON.stringify({ shipper_id: shipperId, keys, labels }),
   });
-
-/** 배포 서버가 드라이브 서류를 다 읽었는지(이 PC에서는 needed=false, HS 요청 12/13) */
-export type DriveReload = {
-  needed: boolean;
-  done: number;
-  total: number;
-  finished: boolean;
-  reason: string;
-  last?: string;
-};
-
-export const driveReloadStatus = (shipperId: string) =>
-  api<DriveReload>(`/reader/drive/reload${qs({ shipper_id: shipperId })}`);
-
-/** 한 단계(실적 또는 선적 건 1개)만 읽는다. 끝날 때까지 다시 부른다. */
-export const driveReloadStep = (shipperId: string) =>
-  api<DriveReload>(`/reader/drive/reload${qs({ shipper_id: shipperId })}`, { method: "POST" });

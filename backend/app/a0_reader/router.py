@@ -23,7 +23,6 @@ from pydantic import BaseModel
 
 from app.a0_reader.extract import viewer
 from app.a0_reader.shipments import list_shipments
-from app.a0_reader.sources import reload as drive_reload
 from app.a0_reader.sources import service as sources
 from app.a1_history.rows import service as rows_service
 from app.core.config import get_settings
@@ -178,15 +177,3 @@ def drive_shipments(shipper_id: str, all: bool = False, display: str = "") -> di
 @router.post("/drive/import")
 def drive_import(body: ImportIn) -> dict:
     return sources.drive_import(body.shipper_id, body.keys, body.labels)
-
-
-@router.get("/drive/reload")
-def drive_reload_status(shipper_id: str) -> dict:
-    """배포 서버가 드라이브 서류를 아직 다 안 읽었는지(HS 요청 12/13). 이 PC에서는 needed=false."""
-    return drive_reload.status(shipper_id)
-
-
-@router.post("/drive/reload")
-def drive_reload_step(shipper_id: str) -> dict:
-    """배포 서버: 드라이브 서류를 한 단계(실적 또는 처리완료 선적 건 1개) 읽는다. 화면이 끝날 때까지 다시 부른다."""
-    return drive_reload.step(shipper_id)
