@@ -77,6 +77,8 @@ class Settings(BaseSettings):
     drive_write_folder_id: str = ""
     gmail_sender: str = ""
     alert_email_to: str = ""
+    # 화면 화주 목록에 보일 화주 id(쉼표). 비우면 전부. Vercel 배포에서는 비워 두면 기본 화주 A·B만(HS 12/13)
+    visible_shipper_ids: str = ""
 
     @model_validator(mode="before")
     @classmethod
@@ -163,6 +165,13 @@ class Settings(BaseSettings):
         p = self.path(self.data_dir)
         p.mkdir(parents=True, exist_ok=True)
         return p
+
+    @property
+    def visible_shippers(self) -> set[str] | None:
+        """보일 화주 id. None이면 제한 없음."""
+        raw = self.visible_shipper_ids or ("A,B" if ON_VERCEL else "")
+        ids = {x.strip() for x in raw.split(",") if x.strip()}
+        return ids or None
 
     @property
     def cors_origin_list(self) -> list[str]:
