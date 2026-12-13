@@ -1,0 +1,64 @@
+# Railway 배포안 — 발표 시연용 (LSY 정리 12/13, PM 확인 필요)
+
+목적: 발표 때 **링크로 화면을 보여 주기**. 실제 신고·기업 실사용 배포 아님. 최종 산출물(Windows exe) 방침은 그대로.
+
+## 1. 구성
+
+| 서비스 | 소스 | 빌드 | 시작 | 비고 |
+|---|---|---|---|---|
+| backend | 저장소 **루트 전체**(Root Directory 비움) | `pip install -r backend/requirements.txt` | `cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT` | Volume `/data` 붙임. 헬스 체크 `/api/core/health` |
+| frontend | Root Directory `frontend` | `npm ci && npm run build` | `npx serve out -l $PORT` | 정적 export(`out/`), `trailingSlash: true`라 `/judge/` 주소 그대로 됨 |
+
+- backend를 `backend` 폴더만 올리면 안 됨: `core/config.py`의 `REPO_ROOT`(저장소 루트)로 `backend/templates/item_sheet.xlsx`(품목사항 양식), `samples/mfds/`(가상 공장), `.env` 위치를 찾는다.
+- Python 3.12 지정 방법(Railway 빌더 설정·`.python-version`)은 **확인 필요**.
+
+## 2. 환경 변수
+
+**backend** (PC `.env`에서 옮김, 저장소에 넣지 않음)
+```
+APP_ENV=demo
+CORS_ORIGINS=https://<frontend>.up.railway.app
+DATA_DIR=/data
+LOCAL_DB_PATH=/data/app.db
+GOOGLE_TOKEN_FILE=/data/token.json
+GOOGLE_CREDENTIALS_FILE=/data/credentials.json
++ AUTH_*, ADMIN_*, OPENAI_*, LLM_ENABLED, SUPABASE_URL, SUPABASE_ANON_KEY, UNIPASS_*, MFDS_*, LAW_API_OC, FOODSAFETY_API_KEY, SHIPPER_CODE_PEPPER, DRIVE_* 폴더 ID 등
+```
+- `SUPABASE_SERVICE_ROLE_KEY`(secret 키)는 **넣지 않는다**(PM PC 전용, AGENTS 5-2).
+- 빈 값(`이름=`)으로 두지 않는다. 빈 값은 기본값이 아니라 빈 글자로 읽혀 CORS 0개·저장 폴더 = 루트가 된다(12/13 확인).
+
+**frontend**
+```
+NEXT_PUBLIC_API_BASE=https://<backend>.up.railway.app/api
+```
+- 빌드할 때 들어가는 값 → backend 주소가 정해진 뒤 빌드(바꾸면 다시 배포).
+
+## 3. 배포 뒤 한 번 할 일
+1. 구글 로그인 파일: 서버에서는 브라우저 로그인(`run_local_server`)을 못 한다 → **PC에서 만든 `token.json`·`credentials.json`을 Volume `/data`에 올림**(Railway 셸). 토큰이 취소·만료되면 PC에서 다시 만들어 올림.
+2. 화주명 목록(`/data/mask_names.json`): 없으면 Supabase에서 자동 생성 시도 → 연결 설정 화면에서 "있음" 확인. 없으면 AI 판독이 꺼진다.
+3. 시연 데이터: 가상 A사 선적 1건 가져오기 → 검역이력 → 품목사항까지 하루 전에 한 번 돌림.
+
+## 4. 서버에서 안 되는 것 (발표에서 말할 것)
+| 기능 | 이유 | 대안 |
+|---|---|---|
+| 라벨·현품 사진 재질 읽기, 스캔본 판독·화주명 가리기 | Windows 내장 OCR(`win_ocr.ps1`) 사용 → Linux 서버엔 없음 | 그 장면만 발표 PC(로컬 실행)로 시연 |
+| 법령 개정 확인(법제처 API) | 등록한 공인 IP에서만 동작 | 서버 IP 등록 또는 시연 제외 |
+| 오래 걸리는 가져오기 | 선적서류 여러 건 = 수 분 | 1건만 시연, 끊기는지 미리 확인 |
+
+## 5. 코드 수정
+
+**필수: 없음.** 위 설정(루트로 배포, 절대 경로 env, Volume에 로그인 파일)만으로 동작하도록 정리했다.
+
+**있으면 좋은 것 (모두 PM 영역 — PM 결정)**
+| # | 내용 | 파일 | 이유 |
+|---|---|---|---|
+| 1 | `.env`의 빈 값은 기본값으로 읽기(`env_ignore_empty=True`) | `backend/app/core/config.py` | 빈 값 실수로 CORS 0개·저장 폴더 루트 되는 것 방지 |
+| 2 | `token.json` 내용을 환경 변수로도 받기(예: `GOOGLE_TOKEN_JSON`) | `backend/app/core/storage/google_auth.py` | Volume에 파일 올리는 수작업 없애기 |
+| 3 | Python 버전 고정 파일 | 저장소 루트(`.python-version` 등) | 빌더가 3.12를 쓰게 |
+| 4 | frontend 정적 파일 서버(`serve`) | `frontend/package.json` 또는 시작 명령 `npx` | 새 의존성 추가는 PM 승인(RULES 9장). `npx`면 package.json 변경 없음 |
+
+## 6. PM님께 확인받을 것
+- Railway 사용(유료, 사용량 기준 — 금액 확인 필요)과 결제 계정
+- 서버에 OpenAI·Supabase(로그인 읽기)·유니패스·구글 토큰을 두는 것 동의 — 고객사 자료를 읽는 계정이 클라우드에 올라감
+- 위 5번 "있으면 좋은 것" 중 할 것
+- 시연 끝나면 서버·Volume 삭제 시점(토큰·DB 남지 않게)
