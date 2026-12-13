@@ -3,9 +3,9 @@
 import json
 import re
 
-from app.core.config import REPO_ROOT
+from app.core.config import SAMPLES_DIR
 
-MOCK_DIR = REPO_ROOT / "samples" / "unipass"
+MOCK_DIR = SAMPLES_DIR / "unipass"
 
 
 def cargo(bl_no: str) -> dict | None:

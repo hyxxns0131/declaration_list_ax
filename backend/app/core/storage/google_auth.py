@@ -16,7 +16,25 @@ DEFAULT_TOKEN_URI = "https://oauth2.googleapis.com/token"
 
 
 def _token_path():
-    return get_settings().path(get_settings().google_token_file)
+    s = get_settings()
+    path = s.path(s.google_token_file)
+    if path.exists() or not s.google_refresh_token:
+        return path
+    # 파일을 둘 수 없는 곳(Vercel): 환경 변수 refresh token으로 DATA_DIR/token.json을 만든다(12/13). 값은 로그에 안 남긴다
+    env_path = s.data_path / "token.json"
+    if not env_path.exists():
+        env_path.write_text(
+            json.dumps(
+                {
+                    "refresh_token": s.google_refresh_token,
+                    "client_id": s.google_client_id,
+                    "client_secret": s.google_client_secret,
+                    "token_uri": s.google_token_uri or DEFAULT_TOKEN_URI,
+                }
+            ),
+            encoding="utf-8",
+        )
+    return env_path
 
 
 def configured() -> bool:

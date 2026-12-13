@@ -1,5 +1,6 @@
 """환경 변수(.env) 한 곳. 다른 파일은 settings만 import한다. 담당: KHS"""
 
+import os
 from functools import lru_cache
 from pathlib import Path
 
@@ -7,6 +8,16 @@ from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+# backend/ 폴더. 규칙·프롬프트·양식은 여기 기준으로 찾는다(Vercel은 backend/만 묶어 올리므로 REPO_ROOT/backend가 없을 수 있다, 12/13)
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+# 가상 샘플(samples/). 저장소 최상단 → backend/samples 순서로 있는 쪽
+SAMPLES_DIR = next(
+    (d for d in (REPO_ROOT / "samples", BACKEND_DIR / "samples") if d.is_dir()),
+    REPO_ROOT / "samples",
+)
+# Vercel 서버리스: /tmp만 쓸 수 있고 끝나면 지워진다(VERCEL=1은 Vercel이 넣는 값)
+ON_VERCEL = bool(os.environ.get("VERCEL"))
+VERCEL_TMP = Path("/tmp/declaration_list")
 
 
 class Settings(BaseSettings):
@@ -41,6 +52,8 @@ class Settings(BaseSettings):
     # 3. 구글 (드라이브·Gmail). 파일이 없으면 연동을 끄고 로컬 사본만 둔다
     google_credentials_file: str = "credentials.json"
     google_token_file: str = "token.json"
+    # token.json 파일을 둘 수 없는 곳(Vercel)용: refresh token을 환경 변수로 받는다(값이 있으면 DATA_DIR/token.json을 만든다)
+    google_refresh_token: str = ""
     drive_inbox_folder_id: str = ""
     # OAuth 데스크톱 앱 클라이언트를 .env에서 읽는다(credentials.json 파일 대신, 값이 있으면 우선)
     google_client_type: str = "installed"
@@ -63,6 +76,16 @@ class Settings(BaseSettings):
     drive_write_folder_id: str = ""
     gmail_sender: str = ""
     alert_email_to: str = ""
+
+    @model_validator(mode="after")
+    def _vercel_paths(self) -> "Settings":
+        """Vercel에서는 저장소 폴더가 읽기 전용이라 상대 경로(data/…)를 /tmp 아래로 옮긴다. 절대 경로는 그대로."""
+        if ON_VERCEL:
+            if not Path(self.data_dir).is_absolute():
+                self.data_dir = str(VERCEL_TMP / self.data_dir)
+            if not Path(self.local_db_path).is_absolute():
+                self.local_db_path = str(VERCEL_TMP / self.local_db_path)
+        return self
 
     @model_validator(mode="after")
     def _one_drive_root(self) -> "Settings":
