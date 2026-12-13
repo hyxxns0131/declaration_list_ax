@@ -62,3 +62,12 @@ NEXT_PUBLIC_API_BASE=https://<backend>.up.railway.app/api
 - 서버에 OpenAI·Supabase(로그인 읽기)·유니패스·구글 토큰을 두는 것 동의 — 고객사 자료를 읽는 계정이 클라우드에 올라감
 - 위 5번 "있으면 좋은 것" 중 할 것
 - 시연 끝나면 서버·Volume 삭제 시점(토큰·DB 남지 않게)
+
+## 12/13 추가: main의 Vercel 작업을 받은 뒤 Railway에서 할 것
+- `vercel.json`·`.vercelignore`·`backend/main.py`는 Railway가 읽지 않는다. 지우지 않고 그대로 둔다.
+- 시작 명령은 그대로 `cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT` (backend/main.py를 써도 같음).
+- 프론트: `/api` 기본값은 같은 주소일 때만 맞으므로, Railway처럼 주소가 둘이면 **빌드 전에** `NEXT_PUBLIC_API_BASE=https://<backend>.up.railway.app/api` 필수.
+- 구글: `GOOGLE_REFRESH_TOKEN` + `GOOGLE_CLIENT_ID/SECRET`를 환경 변수로 넣으면 token.json 업로드가 필요 없다.
+- `ON_VERCEL` 경로 변경(/tmp)은 Railway에서 안 켜진다 → `DATA_DIR=/data`(Volume) 그대로.
+- 주석 떼기 처리가 생겨 `.env` 내용을 붙여 넣어도 되지만, `KEY=` 빈 값은 여전히 빈 문자열이 된다 → 빈 줄은 넣지 않는다.
+- `.env.example`에 없는 이름(PM 추가 요청): `GOOGLE_REFRESH_TOKEN`, `NEXT_PUBLIC_API_BASE`(프론트 빌드용).
