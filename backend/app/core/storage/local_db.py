@@ -207,7 +207,10 @@ def _repair_legacy(conn: sqlite3.Connection) -> list[str]:
     return renamed
 
 
-def connect() -> sqlite3.Connection:
+_MIGRATED: set[str] = set()  # 이 프로세스에서 마이그레이션을 마친 DB 경로
+
+
+def _open() -> sqlite3.Connection:
     path = get_settings().path(get_settings().local_db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
@@ -215,9 +218,17 @@ def connect() -> sqlite3.Connection:
     return conn
 
 
+def connect() -> sqlite3.Connection:
+    # 서버 시작(lifespan)에서 migrate()가 안 불리는 곳(Vercel 서버리스, 새로 뜬 /tmp DB)도 있어
+    # 처음 연결할 때 한 번 마이그레이션한다(12/13). 이미 했으면 그냥 연다
+    if str(get_settings().path(get_settings().local_db_path)) not in _MIGRATED:
+        migrate()
+    return _open()
+
+
 def migrate() -> int:
     """아직 안 한 마이그레이션을 실행하고 현재 버전을 돌려준다."""
-    with connect() as conn:
+    with _open() as conn:
         conn.execute("create table if not exists schema_version (version integer not null)")
         row = conn.execute("select max(version) from schema_version").fetchone()
         current = row[0] or 0
@@ -234,7 +245,8 @@ def migrate() -> int:
             _repair_legacy(conn)
             conn.execute("insert into schema_version(version) values (?)", (REPAIR_VERSION,))
             current = max(current, REPAIR_VERSION)
-        return current
+    _MIGRATED.add(str(get_settings().path(get_settings().local_db_path)))
+    return current
 
 
 @contextmanager
