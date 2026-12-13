@@ -658,6 +658,11 @@ def process_checks(shipper_id: str) -> dict:
 
 def sync(shipper_id: str) -> dict:
     """{ok, reason} 또는 {ok, title, url, rows, at}. 화주의 검역이력 전체를 시트에 덮어쓴다."""
+    from app.core.config import ON_VERCEL
+
+    # 배포(Vercel)의 DB는 임시(/tmp)라 그 값으로 덮으면 실제 시트가 지워진다(HS 12/13)
+    if ON_VERCEL:
+        return {"ok": False, "reason": "배포 사이트에서는 시트에 반영하지 않습니다(PC 프로그램에서만 반영)."}
     folder = folder_id()
     if not folder:
         return {
