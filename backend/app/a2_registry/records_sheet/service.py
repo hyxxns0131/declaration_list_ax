@@ -1018,14 +1018,6 @@ def _format(sid: str, h: dict[str, str], ls: list[dict]) -> None:
 def sync(shipper_id: str) -> dict:
     """{ok, reason} 또는 {ok, title, url, rows, at, pulled, conflicts}.
     시트에서 고친 칸을 먼저 프로그램에 저장(pulled)한 뒤, 화주 실적 전체를 매번 시트에 덮어쓴다(건너뛰지 않음)."""
-    from app.core.config import ON_VERCEL
-
-    # 배포(Vercel)의 DB는 임시(/tmp)라 비어 있거나 일부만 있다 → 그 값으로 시트를 덮으면 실제 시트가 지워진다(HS 12/13)
-    if ON_VERCEL:
-        return {"ok": False, "reason": "배포 사이트에서는 시트에 반영하지 않습니다(PC 프로그램에서만 반영)."}
-    # 프로그램에 실적이 하나도 없으면 시트를 비우지 않는다(빈 DB로 시트를 지우는 사고 방지)
-    if not _records(shipper_id):
-        return {"ok": False, "reason": "프로그램에 실적이 없어 시트를 덮어쓰지 않았습니다."}
     root = folder_id()
     if not root:
         return {
