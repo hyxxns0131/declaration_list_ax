@@ -88,7 +88,10 @@ class Settings(BaseSettings):
         out = {}
         for k, v in data.items():
             if isinstance(v, str):
-                v = re.sub(r"\s+#.*$", "", v).strip()
+                # 주석을 뗀 경우에만 끝 공백을 정리한다(값 끝의 의도된 공백 — 예: 새 이름 앞 글자 '(AX 연습용) ' — 은 그대로)
+                cut = re.sub(r"\s+#.*$", "", v)
+                if cut != v:
+                    v = cut.strip()
                 if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
                     v = v[1:-1]
             out[k] = v
