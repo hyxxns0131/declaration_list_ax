@@ -342,6 +342,10 @@ export default function JudgePage() {
           column={docCell.column}
           onClose={() => setDocCell(null)}
           onOpenDrawer={(rowId) => setDrawerRow(rowId)}
+          onChanged={() => {
+            void load();
+            scheduleHistorySync(shipperId);
+          }}
         />
       )}
       {evidence && (

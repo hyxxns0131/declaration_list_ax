@@ -478,6 +478,11 @@ export const DOC_VALUES = {
   item: (item: string) => `품목: ${item}`,
   none: "이 칸은 서류에서 읽은 값이 없습니다. (직접 입력했거나 유니패스·계산으로 채운 칸)",
   empty: "—",
-  drawer: "서류 대조 서랍에서 고르기",
+  drawer: "서류 대조 서랍에서 자세히",
+  use: "이 값 쓰기",
+  manual: "직접 입력",
+  now: "지금",
+  save: "저장",
+  revert: "프로그램 값으로 되돌리기",
   close: "닫기",
 } as const;

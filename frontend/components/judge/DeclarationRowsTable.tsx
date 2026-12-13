@@ -386,7 +386,7 @@ export function DeclarationRowsTable({
                                   }
                             }
                           >
-                            {value}
+                            {value || (onSource && hasDocValues(column) ? <span style={{ color: colors.muted }}>—</span> : value)}
                           </span>
                         ) : (
                           <span
