@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 
+from app.core import config
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.storage import local_db
@@ -110,8 +111,15 @@ def login(username: str, password: str) -> tuple[str, str]:
         local_db.audit("login_failed", username)
         raise AppError("bad_login", BAD_LOGIN, 401)
 
-    token = secrets.token_urlsafe(32)
-    expires = _iso(_now() + timedelta(hours=s.auth_session_hours))
+    exp_dt = _now() + timedelta(hours=s.auth_session_hours)
+    expires = _iso(exp_dt)
+    # 배포(Vercel)는 요청마다 다른 서버·빈 /tmp일 수 있어 DB 세션을 못 찾는다 → 서명 토큰(DB 없이 확인, HS 12/13 "로그인이 안 돼")
+    stateless = config.ON_VERCEL and bool(
+        s.auth_secret_key
+    )  # 비밀 키가 없으면 위조될 수 있어 쓰지 않음
+    token = _signed(int(exp_dt.timestamp())) if stateless else secrets.token_urlsafe(32)
+    if remote_token:
+        _shared["remote"] = remote_token
     with local_db.transaction() as conn:
         conn.execute("delete from login_failures where username=?", (username,))
         conn.execute(
@@ -156,8 +164,54 @@ def _renew_remote(token_hash: str, remote_token: str | None) -> str | None:
     return new
 
 
+SIGNED_PREFIX = "s1."
+_shared: dict[str, str] = {}  # 서명 토큰용 Supabase 토큰(계정 1개라 서버 안에서 같이 씀, RULES 7-4)
+
+
+def _sig(body: str) -> str:
+    return _hash("signed:" + body)[:43]
+
+
+def _signed(exp: int) -> str:
+    body = base64.urlsafe_b64encode(json.dumps({"exp": exp}).encode()).decode().rstrip("=")
+    return f"{SIGNED_PREFIX}{body}.{_sig(body)}"
+
+
+def _signed_ok(token: str) -> bool:
+    if not get_settings().auth_secret_key:
+        return False
+    try:
+        body, sig = token[len(SIGNED_PREFIX) :].split(".", 1)
+        if not hmac.compare_digest(sig, _sig(body)):
+            return False
+        data = json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+        return int(data["exp"]) > _now().timestamp()
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
+def _shared_remote() -> str | None:
+    """서명 토큰 세션의 Supabase 토큰: 이 서버에 있으면 쓰고(만료 가까우면 갱신), 없으면 프로그램 계정으로 받아 둔다."""
+    cur = _shared.get("remote")
+    exp = _token_exp(cur)
+    if cur and exp and exp - _now().timestamp() > REMOTE_RENEW_SEC:
+        return cur
+    s = get_settings()
+    if not (s.supabase_url and s.supabase_anon_key and s.admin_username and s.admin_password):
+        return cur
+    try:
+        new = _supabase_login(s.admin_username, s.admin_password)
+    except httpx.HTTPError:
+        return cur
+    if new:
+        _shared["remote"] = new
+    return new or cur
+
+
 def session(token: str) -> dict | None:
     """유효한 세션이면 {"remote_token": ...}, 아니면 None."""
+    if token.startswith(SIGNED_PREFIX):
+        return {"remote_token": _shared_remote()} if _signed_ok(token) else None
     with local_db.transaction() as conn:
         row = conn.execute(
             "select remote_token, expires_at from sessions where token_hash=?", (_hash(token),)
