@@ -6,6 +6,7 @@
 """
 
 import json
+import threading
 import time
 from collections.abc import Callable
 from datetime import date, datetime, timedelta, timezone
@@ -49,10 +50,14 @@ def _load_results() -> dict:
         return {}
 
 
+_SAVE_LOCK = threading.Lock()  # 여러 연결을 동시에 검사할 때 결과 파일을 번갈아 쓰게
+
+
 def _save_result(key: str, result: dict) -> None:
-    data = _load_results()
-    data[key] = result
-    _results_path().write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    with _SAVE_LOCK:
+        data = _load_results()
+        data[key] = result
+        _results_path().write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 # ── 1. 키가 있는지만 (네트워크 없음) ─────────────────────────────
@@ -331,8 +336,26 @@ def _ai_block(key: str, last: dict) -> dict:
 NEED = {"law": "optional", "foodsafety": "optional"}
 
 
+def _auto_check_on_vercel(last_all: dict) -> dict:
+    """배포(Vercel)는 /tmp가 서버마다 비어 있어 [연결 검사] 결과가 금방 사라지고 늘 '검사 전'으로 보였다(HS 12/13).
+    설정은 됐는데 이 서버에 결과가 없는 연결만 한 번 검사해서 채운다(동시에, 서버마다 1번). 이 PC는 예전 그대로."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.core.config import ON_VERCEL
+
+    if not ON_VERCEL:
+        return last_all
+    todo = [k for k, _, _ in SERVICES if k not in last_all and configured(k)[0]]
+    if not todo:
+        return last_all
+    with ThreadPoolExecutor(max_workers=len(todo)) as pool:
+        for k, r in zip(todo, pool.map(check, todo), strict=True):
+            last_all[k] = r
+    return last_all
+
+
 def status() -> dict:
-    last_all = _load_results()
+    last_all = _auto_check_on_vercel(_load_results())
     rows = []
     for key, label, uses in SERVICES:
         ok, why = configured(key)
