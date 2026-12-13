@@ -15,11 +15,11 @@ from datetime import date
 
 from app.a2_registry.factory_codes.models import FactoryCode, FactoryStatus
 from app.a2_registry.records.service import to_date
-from app.core.config import REPO_ROOT, get_settings
+from app.core.config import SAMPLES_DIR, get_settings
 from app.core.errors import AppError
 from app.core.storage import work_db_more as store
 
-SAMPLE_FILE = REPO_ROOT / "samples" / "mfds" / "factories.json"
+SAMPLE_FILE = SAMPLES_DIR / "mfds" / "factories.json"
 SAMPLE_SOURCE = "samples(가상)"  # 가상 샘플 출처 — 탭 2 목록·알림에서 숨김(12/04)
 
 
