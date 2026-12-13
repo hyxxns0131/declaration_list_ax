@@ -166,3 +166,12 @@ export const SOURCE_LABELS: Record<string, string> = {
 };
 export const SOURCE_TIP = "이 서류를 어디서 가져왔는지 (같은 파일이 드라이브에도 있으면 '구글 드라이브')";
 export const VIEW_RESTRICTED = "원본 보기 제한 — 화주 정보 보호";
+
+/** 배포 서버가 드라이브 서류를 다시 읽을 때(HS 요청 12/13) */
+export const DRIVE_RELOAD = {
+  reading: (done: number, total: number) =>
+    total ? `드라이브 서류 읽는 중 ${done}/${total}` : "드라이브 서류 읽는 중",
+  note: "배포 서버는 켜질 때 드라이브 서류(현품 사진 및 라벨·처리완료·선적서류)를 다시 읽습니다. 몇 분 걸려요.",
+  failed: "드라이브 서류를 다 읽지 못했습니다",
+  retry: "다시 시도",
+};

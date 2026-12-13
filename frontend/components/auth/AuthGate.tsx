@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { UserMenu } from "@/components/auth/UserMenu";
+import { DriveReload } from "@/components/reader/DriveReload";
 import { ShipperGate } from "@/components/home/CurrentShipper";
 import { ShipperSidebarList } from "@/components/settings/ShipperSidebarList";
 import { SideStepMark } from "@/components/review/ListStepper";
@@ -284,6 +285,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
             }}
           >
             <ShipperGate pathname={pathname}>{children}</ShipperGate>
+            <DriveReload />
           </main>
         </div>
       </div>
