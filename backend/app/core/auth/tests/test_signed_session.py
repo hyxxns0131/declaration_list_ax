@@ -26,7 +26,8 @@ def test_signed_token_rejects_tamper_and_expiry(monkeypatch):
 
 
 def test_signed_token_needs_secret(monkeypatch):
-    _settings(monkeypatch, secret="")
+    s = _settings(monkeypatch, secret="")
+    monkeypatch.setattr(s, "admin_password", "")
     tok = service._signed(int(service._now().timestamp()) + 3600)
     assert service.session(tok) is None
 
@@ -39,3 +40,10 @@ def test_login_on_vercel_issues_signed_token(monkeypatch):
     tok, _ = service.login("u", "p")
     assert tok.startswith(service.SIGNED_PREFIX)
     assert service.session(tok) is not None
+
+
+def test_signed_token_falls_back_to_admin_password(monkeypatch):
+    s = _settings(monkeypatch, secret="")
+    monkeypatch.setattr(s, "admin_password", "pw")
+    tok = service._signed(int(service._now().timestamp()) + 3600)
+    assert service.session(tok) == {"remote_token": None}
