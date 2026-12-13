@@ -1,6 +1,7 @@
 """환경 변수(.env) 한 곳. 다른 파일은 settings만 import한다. 담당: KHS"""
 
 import os
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -76,6 +77,22 @@ class Settings(BaseSettings):
     drive_write_folder_id: str = ""
     gmail_sender: str = ""
     alert_email_to: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_inline_comments(cls, data: object) -> object:
+        """'값  # 설명'처럼 값 뒤에 붙은 주석과 감싼 따옴표를 뗀다. .env 파일은 원래 떼지만, .env를 Vercel 환경 변수 화면에
+        붙여 넣으면 주석까지 값이 되어 숫자·참거짓 칸에서 서버가 켜지자마자 죽었다(HS 12/13)."""
+        if not isinstance(data, dict):
+            return data
+        out = {}
+        for k, v in data.items():
+            if isinstance(v, str):
+                v = re.sub(r"\s+#.*$", "", v).strip()
+                if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+                    v = v[1:-1]
+            out[k] = v
+        return out
 
     @model_validator(mode="after")
     def _vercel_paths(self) -> "Settings":
