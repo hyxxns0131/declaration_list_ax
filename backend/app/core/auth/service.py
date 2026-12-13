@@ -114,7 +114,9 @@ def login(username: str, password: str) -> tuple[str, str]:
     exp_dt = _now() + timedelta(hours=s.auth_session_hours)
     expires = _iso(exp_dt)
     # 배포(Vercel)는 요청마다 다른 서버·빈 /tmp일 수 있어 DB 세션을 못 찾는다 → 서명 토큰(DB 없이 확인, HS 12/13 "로그인이 안 돼")
-    stateless = config.ON_VERCEL and bool(_sign_key())  # 비밀 키가 없으면 위조될 수 있어 쓰지 않음
+    stateless = config.ON_VERCEL and bool(
+        s.auth_secret_key
+    )  # 비밀 키가 없으면 위조될 수 있어 쓰지 않음
     token = _signed(int(exp_dt.timestamp())) if stateless else secrets.token_urlsafe(32)
     if remote_token:
         _shared["remote"] = remote_token
@@ -166,16 +168,8 @@ SIGNED_PREFIX = "s1."
 _shared: dict[str, str] = {}  # 서명 토큰용 Supabase 토큰(계정 1개라 서버 안에서 같이 씀, RULES 7-4)
 
 
-def _sign_key() -> str:
-    """서명 키: AUTH_SECRET_KEY, 없으면 프로그램 계정 비밀번호(둘 다 서버에만 있는 값). 둘 다 없으면 서명 세션을 쓰지 않는다
-    (배포 환경 변수에 AUTH_SECRET_KEY를 빠뜨려도 로그인이 풀리지 않게, HS 12/13)."""
-    s = get_settings()
-    return s.auth_secret_key or s.admin_password
-
-
 def _sig(body: str) -> str:
-    key = _sign_key().encode()
-    return hmac.new(key, ("signed:" + body).encode(), hashlib.sha256).hexdigest()[:43]
+    return _hash("signed:" + body)[:43]
 
 
 def _signed(exp: int) -> str:
@@ -184,7 +178,7 @@ def _signed(exp: int) -> str:
 
 
 def _signed_ok(token: str) -> bool:
-    if not _sign_key():
+    if not get_settings().auth_secret_key:
         return False
     try:
         body, sig = token[len(SIGNED_PREFIX) :].split(".", 1)
