@@ -339,6 +339,20 @@ export function DeclarationRowsTable({
                             role={onSource && hasDocValues(column) ? "button" : undefined}
                             tabIndex={onSource && hasDocValues(column) ? 0 : undefined}
                             onClick={onSource && hasDocValues(column) ? () => onSource(row, column) : undefined}
+                            onMouseEnter={
+                              onSource && hasDocValues(column)
+                                ? (e) => {
+                                    e.currentTarget.style.textDecoration = "underline";
+                                  }
+                                : undefined
+                            }
+                            onMouseLeave={
+                              onSource && hasDocValues(column)
+                                ? (e) => {
+                                    e.currentTarget.style.textDecoration = "none";
+                                  }
+                                : undefined
+                            }
                             onKeyDown={
                               onSource && hasDocValues(column)
                                 ? (e) => {
@@ -350,7 +364,6 @@ export function DeclarationRowsTable({
                               onSource && hasDocValues(column)
                                 ? {
                                     cursor: "pointer",
-                                    textDecoration: "underline dotted",
                                     textUnderlineOffset: 3,
                                     ...(column.includes("제품명")
                                       ? { display: "inline-block", maxWidth: "100%", whiteSpace: "normal", overflowWrap: "anywhere" }
