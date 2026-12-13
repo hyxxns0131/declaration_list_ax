@@ -86,3 +86,53 @@ NEXT_PUBLIC_API_BASE=https://<backend>.up.railway.app/api
 - 파일 담당: `redact.py`는 KHS 파일 → PM 임시 허락(12/11) 범위인지 확인한 뒤 고친다.
 - 고친 뒤 확인할 것: Windows 결과가 그대로인지(분기만 추가), Linux에서 가림 PNG가 나오는지, 라벨 4칸 나누기(`label_read/ocr.py` tiles)도 같은 함수를 쓰므로 함께 확인.
 - 시연만 할 거면: OCR 없이도 화면은 뜬다. 스캔본·라벨 사진 칸만 "직접 입력"으로 남는다.
+
+## 12/13 정리: Railway 배포 방법 (처음부터 순서대로)
+
+### 0. 준비
+- GitHub 레포 연결 권한(Railway 로그인 → GitHub 연동), 배포할 브랜치(예: main) 정하기 — PM 확인 필요
+- 값 준비(화면에만 넣고 커밋하지 않음): `AUTH_SECRET_KEY`(긴 무작위 글자), `ADMIN_USERNAME`·`ADMIN_PASSWORD`, `OPENAI_API_KEY`, `SUPABASE_URL`·`SUPABASE_ANON_KEY`(publishable만), 유니패스 키, 구글 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`·`GOOGLE_REFRESH_TOKEN`, 드라이브 폴더 ID
+- **넣지 않는 것:** `SUPABASE_SERVICE_ROLE_KEY`, 실제 화주 서류, `mask_names.json`을 레포에 올리기
+
+### 1. 백엔드 서비스
+1. New Project → Deploy from GitHub repo → 이 레포 선택
+2. Settings → Root Directory: `backend`
+3. Start Command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+4. Volume 추가 → Mount path `/data` (지워지지 않는 저장 공간. 없으면 재배포 때 DB가 사라짐)
+5. Variables:
+   - `APP_ENV=demo`, `DATA_DIR=/data`, `LOCAL_DB_PATH=/data/app.db`
+   - `GOOGLE_TOKEN_FILE=/data/token.json`, `GOOGLE_CREDENTIALS_FILE=/data/credentials.json`
+   - `CORS_ORIGINS=https://<frontend 주소>` (3단계 뒤에 채움)
+   - `UNIPASS_MODE=live`(키 있을 때), `LLM_ENABLED=true`, 나머지 키들
+6. Settings → Networking → Generate Domain → 주소 복사
+7. 확인: `https://<backend 주소>/api/core/health` 가 열리면 OK
+
+### 2. 프론트엔드 서비스
+1. 같은 Project에서 New → GitHub repo(같은 레포) 한 번 더
+2. Root Directory: `frontend`
+3. Build Command: `npm ci && npm run build` / Start Command: `npx serve out -l $PORT`
+   - `serve`가 package.json에 없으면 npx가 받아 씀(첫 실행 느림). 넣으려면 PM 확인(RULES 9장)
+4. Variables: `NEXT_PUBLIC_API_BASE=https://<backend 주소>/api` → **빌드 전에** 넣기. 바꾸면 다시 빌드(Redeploy)
+5. Generate Domain → 이 주소를 백엔드 `CORS_ORIGINS`에 넣고 백엔드 Redeploy
+
+### 3. 배포 뒤 확인 순서
+| 순서 | 확인 | 안 되면 |
+|---|---|---|
+| 1 | health 주소 열림 | 백엔드 Deploy Logs에서 오류 확인(환경 변수 형식) |
+| 2 | 프론트 주소 → 로그인 화면 | 빌드 로그 확인 |
+| 3 | 로그인 성공 | 실패 + 콘솔에 CORS 오류 → `CORS_ORIGINS` 주소 오타·끝 `/` 확인 / 주소가 127.0.0.1이면 `NEXT_PUBLIC_API_BASE` 빠짐 |
+| 4 | 화주 목록·규칙 보임 | Root Directory가 backend인지, rules/ 파일 확인 |
+| 5 | 연결 설정 화면: 구글·OpenAI·Supabase·유니패스 | 해당 키 확인 |
+| 6 | 재배포 후에도 데이터 남음 | Volume `/data` 연결 확인 |
+
+### 4. 꼭 알아야 할 점
+- **빈 값 금지:** `KEY=`처럼 빈 값은 기본값 대신 빈 글자가 된다 → 안 쓰는 이름은 아예 넣지 않는다
+- **구글 로그인:** 서버에는 브라우저가 없어 새로 로그인할 수 없다 → `GOOGLE_REFRESH_TOKEN`(또는 Volume의 token.json) 필수
+- **CORS:** 프론트 주소가 바뀌면(도메인 재생성) 백엔드 `CORS_ORIGINS`도 바꿔야 함
+- **NEXT_PUBLIC_API_BASE:** 정적 화면이라 빌드할 때 박힌다 → 값 바꾸면 프론트 Redeploy
+- **안 되는 기능:** OCR(Windows 전용, 위 OCR 메모 참고), 법제처 API(등록한 IP만) → 시연에서 빼거나 "PC에서만"이라고 말하기
+- **화주명 가리기:** 서버에 `mask_names.json`이 없으면 DB에서 자동으로 만든다(시작 때). 실패하면 AI 전송이 막힘 → 연결 설정 화면에서 상태 확인
+- **슬립·비용:** 무료/체험 크레딧 한도, 사용량 과금 → 비용은 PM 확인 필요. 시연 직전 한 번 열어 두기(첫 요청 느릴 수 있음)
+- **보안:** 공개 주소라 누구나 로그인 화면을 볼 수 있다 → 강한 비밀번호, `AUTH_ENABLED=true` 유지, 시연 뒤 서비스 삭제 또는 정지(PM 결정)
+- **Vercel 파일:** `vercel.json` 등은 Railway가 무시 → 지우지 않는다
+- **브랜치:** Railway는 고른 브랜치에 push될 때마다 자동 재배포 → 시연 당일엔 그 브랜치 push 조심
