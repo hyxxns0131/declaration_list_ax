@@ -71,3 +71,18 @@ NEXT_PUBLIC_API_BASE=https://<backend>.up.railway.app/api
 - `ON_VERCEL` 경로 변경(/tmp)은 Railway에서 안 켜진다 → `DATA_DIR=/data`(Volume) 그대로.
 - 주석 떼기 처리가 생겨 `.env` 내용을 붙여 넣어도 되지만, `KEY=` 빈 값은 여전히 빈 문자열이 된다 → 빈 줄은 넣지 않는다.
 - `.env.example`에 없는 이름(PM 추가 요청): `GOOGLE_REFRESH_TOKEN`, `NEXT_PUBLIC_API_BASE`(프론트 빌드용).
+
+## 12/13 추가: 서버(Linux)에서 OCR 되게 하려면 (아직 안 고침)
+- 지금 OCR은 Windows 기본 OCR(`win_ocr.ps1`)만 쓴다. Linux에서는 `ocr_lines`가 None을 돌려줘서 OCR 기능이 모두 꺼진다.
+- OCR은 모두 `a0_reader/extract/redact.ocr_lines(png)` 한 함수만 거친다. 쓰는 곳: 화주명 가리기, 원본 보기, 스캔본 판독(scan_local), 라벨 읽기(a3 label_read), 선적서류 수입신고서(a2), B/L 읽기(a4).
+  → 이 함수 하나에 "Windows가 아니면 Linux OCR" 분기만 넣으면 된다. 돌려주는 모양 `[{text, words:[{text,x,y,w,h}]}]`은 그대로 둔다. 고칠 양은 30~50줄 정도, 다른 파일은 안 고친다.
+- Linux OCR 후보 (둘 다 **새 라이브러리 → RULES 9장, PM 확인 필요**):
+
+| 후보 | 설치 | 한글 | 비고 |
+|---|---|---|---|
+| Tesseract + pytesseract | apt `tesseract-ocr tesseract-ocr-kor` + pip `pytesseract` | 됨 | Railway에서는 apt 설치 설정(nixpacks)이 필요함 |
+| RapidOCR (onnxruntime) | pip `rapidocr-onnxruntime` | 모델 따로 받아야 함(확인 필요) | apt 없이 pip만으로 됨, 용량 큼 |
+
+- 파일 담당: `redact.py`는 KHS 파일 → PM 임시 허락(12/11) 범위인지 확인한 뒤 고친다.
+- 고친 뒤 확인할 것: Windows 결과가 그대로인지(분기만 추가), Linux에서 가림 PNG가 나오는지, 라벨 4칸 나누기(`label_read/ocr.py` tiles)도 같은 함수를 쓰므로 함께 확인.
+- 시연만 할 거면: OCR 없이도 화면은 뜬다. 스캔본·라벨 사진 칸만 "직접 입력"으로 남는다.
