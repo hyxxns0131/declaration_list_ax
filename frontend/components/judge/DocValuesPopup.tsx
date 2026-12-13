@@ -114,6 +114,10 @@ export function DocValuesPopup({
     run(() => (item ? resolveRow(row.row_id, [{ item, source: src, value }]) : patchCell(row.row_id, { column, value })));
   const save = () => {
     const v = draft.trim();
+    // 서류 값과 다르면 한 번 묻는다(12/13): 잘못 고친 것을 저장 전에 알아차리게
+    const docVals = (lines ?? []).flatMap((l) => COLS.map((c) => l.values[c])).filter((x) => text(x) !== D.empty).map(String);
+    const norm = (x: string) => x.replace(/[,\s]/g, "").replace(/[-./]/g, "");
+    if (v && docVals.length && !docVals.some((d) => norm(d) === norm(v)) && !window.confirm(D.confirmDiff(v, [...new Set(docVals)].join(", ")))) return;
     return run(() => (item ? resolveRow(row.row_id, [{ item, source: "manual", value: v }]) : patchCell(row.row_id, { column, value: v })));
   };
   const name = row.model || "";

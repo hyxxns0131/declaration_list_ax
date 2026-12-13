@@ -25,7 +25,8 @@ import { Button } from "@/components/ui/Button";
 import { Card, PageHeader } from "@/components/ui/Card";
 import { EmptyState, ErrorLine, Notice, Skeleton } from "@/components/ui/StateBox";
 import { colors, font, space } from "@/components/ui/tokens";
-import { deleteRow, fillIfChanged, getColumns, getHistory } from "@/lib/api/history";
+import { deleteRow, fillIfChanged, getColumns, getEditChecks, getHistory } from "@/lib/api/history";
+import type { EditChecks } from "@/lib/api/history";
 import { getDeclarations, rejudgeShipper } from "@/lib/api/judge";
 import { fmtDate, shown } from "@/lib/format";
 import { T } from "@/lib/text/common";
@@ -58,6 +59,7 @@ export default function JudgePage() {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [evidence, setEvidence] = useState<{ row: HistoryRow; column: string } | null>(null);
+  const [editChecks, setEditChecks] = useState<EditChecks>({}); // 고친 칸 검사(KHS API, 읽기만, 12/13)
   const [docCell, setDocCell] = useState<{ row: HistoryRow; column: string } | null>(null); // 서류별 값 팝업(12/13)
   const [specSet, setSpecSet] = useState<{ row: HistoryRow; size: number } | null>(null); // 세트 나눔 행 X(12/09)
   // 행이 많을 때(화주당 100~400행) 기본은 '확인할 것만'·승인 안 된 것만(12/01)
@@ -87,6 +89,8 @@ export default function JudgePage() {
       const [d, r] = await Promise.all([getDeclarations(shipperId), getHistory(shipperId)]);
       setDecls(d);
       setRows(r);
+      // 고친 칸 검사는 실패해도 표는 보여 준다
+      getEditChecks(shipperId).then(setEditChecks).catch(() => setEditChecks({}));
       // 처음 열 때는 신고건을 모두 펼친다(12/01). 사용자가 접은 뒤 다시 불러올 때는 그대로 둔다
       if (!opened.current) setOpen(new Set(d.map((x) => x.declaration_id)));
       opened.current = true;
@@ -274,6 +278,7 @@ export default function JudgePage() {
                           activeId={null}
                           onEdit={(row, column) => setEvidence({ row, column })}
                           onSource={(row, column) => setDocCell({ row, column })}
+                          editChecks={editChecks}
                           attention={attention}
                           req={req}
                           onChanged={() => {

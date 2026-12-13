@@ -27,6 +27,11 @@ export const JUDGE = {
   },
   // 탭 4 화면 (DESIGN 5장 맨 앞)
   page: {
+    editedMark: "✎ 담당자가 고친 값",
+    editedOriginal: "원래 값",
+    editedNone: "없음",
+    editError: "⛔ 오류",
+    editNote: "서류와 다름",
     title: "판단·수정",
     sub: "동일 모선·제조업소·재질로 묶은 신고건입니다.",
     rejudged: (n: number) => `기업 설정으로 ${n}행을 다시 판단했습니다 (확정 값 유지)`,
@@ -484,5 +489,6 @@ export const DOC_VALUES = {
   now: "지금",
   save: "저장",
   revert: "프로그램 값으로 되돌리기",
+  confirmDiff: (v: string, docs: string) => `입력한 값 "${v}"은(는) 서류 값(${docs})과 다릅니다. 이대로 저장할까요?`,
   close: "닫기",
 } as const;

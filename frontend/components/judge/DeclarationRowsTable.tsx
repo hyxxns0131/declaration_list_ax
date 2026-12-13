@@ -16,6 +16,7 @@ import {
   specNotNeeded,
 } from "@/components/judge/cellLevel";
 import type { RequiredColumns } from "@/lib/api/judge";
+import type { EditChecks, EditLevel } from "@/lib/api/history";
 import { primaryColumn } from "@/components/judge/groupDiff";
 import { shown } from "@/lib/format";
 import { T } from "@/lib/text/common";
@@ -88,6 +89,7 @@ export function DeclarationRowsTable({
   onOpen,
   onEdit,
   onSource,
+  editChecks,
   attention,
   decl,
   columns,
@@ -103,6 +105,8 @@ export function DeclarationRowsTable({
   onEdit: (row: HistoryRow, column: string) => void;
   /** 서류로 채운 칸을 누르면 서류별 값 팝업(12/13 LSY). 없으면 글자만 */
   onSource?: (row: HistoryRow, column: string) => void;
+  /** 고친 칸 검사(KHS GET /history/edit-checks): 오류 실선·서류와 다름 점선·문제없음 초록(12/13) */
+  editChecks?: EditChecks;
   attention: (row: HistoryRow) => string;
   /** 이 행들이 속한 신고건의 묶음 값. 같은 값은 흐리게, 다를 때만 진하게(12/01 B안) */
   decl?: { factoryCode: string; material: string; recordNos: string[] };
@@ -242,6 +246,17 @@ export function DeclarationRowsTable({
                   const level = cellLevel(row, column, req);
                   // 구글 시트에서 고친 칸(12/11 LSY): 검역이력 표와 같은 보라 테두리
                   const fromSheet = (row.cells[column]?.evidence ?? []).some((e) => e.source === "MANUAL" && e.ref === "sheet");
+                  // 담당자가 고친 칸(12/13): ✎ + 원래 값, 검사 결과로 테두리(오류 > 서류와 다름 > 문제없음)
+                  const fieldNow = row.cells[column];
+                  const changed = fieldNow?.final_value !== null && fieldNow?.final_value !== undefined;
+                  const ed = editChecks?.[row.row_id]?.[column];
+                  const edLevel: EditLevel | null = fromSheet ? null : (ed?.level ?? (changed ? "ok" : null));
+                  const editTitle = changed
+                    ? [
+                        `${P.editedMark} ${P.editedOriginal}: ${fieldNow?.ai_value ?? P.editedNone}`,
+                        ed && ed.level !== "ok" ? `${ed.level === "error" ? P.editError : P.editNote}: ${ed.reason}` : "",
+                      ].filter(Boolean).join(" · ")
+                    : "";
                   return (
                     <td
                       key={column}
@@ -253,8 +268,8 @@ export function DeclarationRowsTable({
                           ? { position: "relative" as const, paddingLeft: row.parent_row_id ? 30 : undefined }
                           : {}),
                         ...(row.parent_row_id ? { fontSize: font.sm } : {}),
-                        outline: fromSheet ? `2px solid ${SHEET_PURPLE}` : "none",
-                        outlineOffset: fromSheet ? -2 : undefined,
+                        outline: fromSheet ? `2px solid ${SHEET_PURPLE}` : edLevel ? editOutline(edLevel) : "none",
+                        outlineOffset: fromSheet || edLevel ? -2 : undefined,
                         // 탭 4는 선택 테두리 없음(12/01). 빨강 칸만 왼쪽 굵은 줄
                         boxShadow:
                           level === "red"
@@ -274,11 +289,12 @@ export function DeclarationRowsTable({
                             : {}),
                       }}
                       title={
-                        level === "red"
-                          ? P.levelRed
-                          : level === "yellow"
-                            ? P.levelYellow
-                            : undefined
+                        [
+                          editTitle,
+                          level === "red" ? P.levelRed : level === "yellow" ? P.levelYellow : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || undefined
                       }
                     >
                       {c === 0 && (
@@ -286,6 +302,11 @@ export function DeclarationRowsTable({
                           parent={setParents.has(row.row_id)}
                           child={!!row.parent_row_id && rowIds.has(row.parent_row_id)}
                         />
+                      )}
+                      {changed && !fromSheet && (
+                        <span aria-label={P.editedMark} style={{ color: ed?.level === "error" ? EDIT_RED : colors.edited, marginRight: 2, fontSize: font.sm }}>
+                          {ed?.level === "error" ? "⛔" : "✎"}
+                        </span>
                       )}
                       <span>
                         {column === MODEL_COLUMN && !onOpen ? (
@@ -482,6 +503,10 @@ export function DeclarationRowsTable({
 
 
 /** 세트 나눔 연결선(12/10 LSY): 원래 행 첫 칸 글자 아래에서 내려와 짝 행 글자 앞으로 둥글게 꺾이는 굵은 선 */
+const EDIT_RED = "#b3261e"; // 고친 칸 검사 색(FinalEditTable과 같은 색, 12/13)
+const EDIT_GREEN = "#2e7d32";
+const editOutline = (lv: EditLevel) =>
+  lv === "error" ? `2px solid ${EDIT_RED}` : lv === "note" ? `1px dashed ${EDIT_RED}` : `2px solid ${EDIT_GREEN}`;
 const SHEET_PURPLE = "#7b1fa2"; // 구글 시트에서 고친 칸(FinalEditTable과 같은 색)
 const SET_LINE = `3px solid ${colors.primary}55`; // 웹 강조색(tokens)을 연하게(12/10 LSY)
 const SET_X = 10;
