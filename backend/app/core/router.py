@@ -9,7 +9,7 @@ from app.core.auth.deps import require_login
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.google_router import router as google_router
-from app.core.storage import drive, gmail
+from app.core.storage import drive, gmail, google_auth
 
 router = APIRouter(prefix="/core", tags=["core"])
 router.include_router(google_router)  # /core/google/...
@@ -24,6 +24,13 @@ def health() -> dict:
         "ai_provider": llm.current_provider(),
         "unipass_mode": s.unipass_mode,
         "supabase": bool(s.supabase_url and s.supabase_anon_key),
+        # 배포에서 구글 설정이 들어왔는지만(있음/없음, 값은 안 보냄) — Vercel 환경 변수 확인용(HS 12/13)
+        "google": {
+            "refresh_token": bool(s.google_refresh_token),
+            "client": bool(s.google_client_id and s.google_client_secret),
+            "inbox_folder": bool(s.drive_inbox_folder_id),
+            "token_ready": google_auth.configured(),
+        },
     }
 
 
