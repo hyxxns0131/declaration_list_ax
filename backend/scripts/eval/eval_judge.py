@@ -176,8 +176,34 @@ def record_reason(gold_cell: object, our_cell: object, known: set[str]) -> str:
     return "다른 실적 고름"
 
 
-def compare(pairs: list[tuple[object, dict]], known_records: set[str] | None = None) -> dict:
-    known = known_records or set()
+def why_not_gold(row: object, gold_cell: object, our_cell: object, recs: dict) -> list[str]:
+    """'다른 실적 고름'일 때 정답 실적 ↔ 우리 실적을 우리 고르기 규칙 순서대로 비교. 값은 넣지 않는다."""
+    g = recs.get(records.parse_record_cell(str(gold_cell or ""))[0])
+    o = recs.get(records.parse_record_cell(str(our_cell or ""))[0])
+    if not g or not o:
+        return ["실적 정보 없음"]
+    mats = set(norm_material(row.val(C_MATERIAL)).split(",")) - {""}  # type: ignore[attr-defined]
+    maker = norm_maker(row.val(C_MAKER))  # type: ignore[attr-defined]
+    gm = {_clean(m) for m in g.materials}
+    om = {_clean(m) for m in o.materials}
+    out = [
+        "정답 실적: 같은 공장" if _clean(g.factory_code) == maker else "정답 실적: 다른 공장 코드",
+        "정답 실적: 행 재질 모두 포함" if mats <= gm else "정답 실적: 행 재질 일부 빠짐",
+        f"재질 수 정답 {len(gm)} · 우리 {len(om)}",
+        f"상태 정답 {g.status} · 우리 {o.status}",
+    ]
+    if g.approved_on and o.approved_on:
+        out.append(
+            "승인일: 정답이 더 최근" if g.approved_on > o.approved_on else "승인일: 우리가 더 최근"
+        )
+    if g.spec_class != o.spec_class:
+        out.append("재질 구분 다름")
+    return out
+
+
+def compare(pairs: list[tuple[object, dict]], recs: dict | None = None) -> dict:
+    recs = recs or {}
+    known = set(recs)
     fields = {}
     for col, fn in COMPARE.items():
         n = ok = ai_ok = edited = 0
@@ -207,6 +233,9 @@ def compare(pairs: list[tuple[object, dict]], known_records: set[str] | None = N
                         "gold": g.get(col),
                         "ours": cell.value if cell else None,
                         "evidence": [e.model_dump() for e in cell.evidence] if cell else [],
+                        "check": why_not_gold(r, g.get(col), cell.value if cell else None, recs)
+                        if tag == "다른 실적 고름"
+                        else [],
                     }
                 )
         fair_n = n - why.get("정답 실적 지금 만료", 0)
@@ -252,12 +281,12 @@ def main() -> None:
     for sid in tabs.values():
         ours = work_db.list_rows(sid)
         pairs = match_rows(ours, gold.get(sid, []))
-        known = {r.record_no for r in records.list_records(sid)}
+        recs = {r.record_no: r for r in records.list_records(sid)}
         result[sid] = {
             "gold_rows": len(gold.get(sid, [])),
             "our_rows": len(ours),
             "paired": len(pairs),
-            "fields": compare(pairs, known),
+            "fields": compare(pairs, recs),
         }
     out = get_settings().data_path / "eval" / "eval_judge.json"
     out.parent.mkdir(parents=True, exist_ok=True)
