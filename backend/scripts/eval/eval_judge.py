@@ -22,7 +22,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from pydantic import BaseModel  # noqa: E402
+
 from app.a2_registry.records import service as records  # noqa: E402
+from app.a3_judge.record_pick import rank  # noqa: E402
+from app.core import llm  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
 from app.core.schema.history import (  # noqa: E402
     C_BL,
@@ -34,6 +38,7 @@ from app.core.schema.history import (  # noqa: E402
 )
 from app.core.storage import work_db  # noqa: E402
 
+C_DECL_DATE = "검역 신고일자"  # 26칸 24번 (core/schema/history.py 열 목록과 같은 이름)
 IGNORED_HEADERS = {"FALSE", "TRUE", "체크", "빈컬럼"}  # 체크박스 칸·빈 칸 (실제 시트 머리글)
 RECORD_DIGITS = 12  # 실적접수번호 자리 수 (값 형식 '202300233982 (2023.04.25)', AGENTS 5-5)
 
@@ -201,7 +206,53 @@ def why_not_gold(row: object, gold_cell: object, our_cell: object, recs: dict) -
     return out
 
 
-def compare(pairs: list[tuple[object, dict]], recs: dict | None = None) -> dict:
+class RecordReview(BaseModel):
+    verdict: str = "unknown"  # gold | ours | both_ok | unknown
+    reason: str = ""
+    rule_hint: str = ""
+
+
+def _rec_facts(rec: object, row: object, mats: set[str], maker: str) -> dict:
+    """AI로 보낼 실적 정보. 번호·공장명·주소·모델 코드는 넣지 않는다."""
+    model = _clean(row.model)  # type: ignore[attr-defined]
+    return {
+        "materials": rec.materials,  # type: ignore[attr-defined]
+        "spec_class": rec.spec_class,  # type: ignore[attr-defined]
+        "approved_on": rec.approved_on,  # type: ignore[attr-defined]
+        "expires_on": rec.expires_on,  # type: ignore[attr-defined]
+        "status": rec.status,  # type: ignore[attr-defined]
+        "same_factory": _clean(rec.factory_code) == maker,  # type: ignore[attr-defined]
+        "covers_row": mats <= {_clean(m) for m in rec.materials},  # type: ignore[attr-defined]
+        "model_listed": any(_clean(p) == model for p in rec.products),  # type: ignore[attr-defined]
+        "model_uses": sum(_clean(u.model) == model for u in rec.uses),  # type: ignore[attr-defined]
+        "product_names": rec.product_names,  # type: ignore[attr-defined]
+    }
+
+
+def ai_review(row: object, g: dict, our_cell: object, recs: dict) -> RecordReview | None:
+    """'다른 실적 고름' 1행을 OpenAI(core/llm.py)로 평가. 참고 의견이며 일치율에는 섞지 않는다."""
+    gr = recs.get(records.parse_record_cell(str(g.get(C_RECORD) or ""))[0])
+    orr = recs.get(records.parse_record_cell(str(our_cell or ""))[0])
+    if not gr or not orr:
+        return None
+    mats = set(norm_material(row.val(C_MATERIAL)).split(",")) - {""}  # type: ignore[attr-defined]
+    maker = norm_maker(row.val(C_MAKER))  # type: ignore[attr-defined]
+    inputs = {
+        "row": {
+            "materials": sorted(mats),
+            "spec_class": row.text(C_SPEC),  # type: ignore[attr-defined]
+            "declared_on": str(g.get(C_DECL_DATE) or ""),
+        },
+        "gold": _rec_facts(gr, row, mats, maker),
+        "ours": _rec_facts(orr, row, mats, maker),
+        "program_rule": (rank.__doc__ or "").strip(),
+    }
+    return llm.call_structured("a3_judge/eval_record_choice", 1, inputs, RecordReview)
+
+
+def compare(
+    pairs: list[tuple[object, dict]], recs: dict | None = None, use_ai: bool = False
+) -> dict:
     recs = recs or {}
     known = set(recs)
     fields = {}
@@ -238,6 +289,9 @@ def compare(pairs: list[tuple[object, dict]], recs: dict | None = None) -> dict:
                         else [],
                     }
                 )
+                if use_ai and tag == "다른 실적 고름":
+                    rv = ai_review(r, g, cell.value if cell else None, recs)
+                    detail[-1]["ai"] = rv.model_dump() if rv else {"verdict": "AI 못 받음"}
         fair_n = n - why.get("정답 실적 지금 만료", 0)
         fields[col] = {
             "compared": n,
@@ -269,6 +323,11 @@ def compare(pairs: list[tuple[object, dict]], recs: dict | None = None) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--xlsx", type=Path, help="PC의 검역이력 엑셀(없으면 Supabase)")
+    ap.add_argument(
+        "--ai",
+        action="store_true",
+        help="'다른 실적 고름' 행만 OpenAI로 평가(참고 의견, 일치율과 따로). 기본 끔",
+    )
     ap.add_argument("--tabs", default="A기업=A,B기업=B", help="시트 탭=화주 id")
     a = ap.parse_args()
     tabs = dict(p.split("=", 1) for p in a.tabs.split(","))
@@ -286,7 +345,7 @@ def main() -> None:
             "gold_rows": len(gold.get(sid, [])),
             "our_rows": len(ours),
             "paired": len(pairs),
-            "fields": compare(pairs, recs),
+            "fields": compare(pairs, recs, use_ai=a.ai),
         }
     out = get_settings().data_path / "eval" / "eval_judge.json"
     out.parent.mkdir(parents=True, exist_ok=True)
