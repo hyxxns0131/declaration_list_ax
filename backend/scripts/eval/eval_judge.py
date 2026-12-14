@@ -33,6 +33,7 @@ from app.core.schema.history import (  # noqa: E402
     C_CARGO,
     C_MAKER,
     C_MATERIAL,
+    C_NAME_EN,
     C_NAME_KO,
     C_RECORD,
     C_SPEC,
@@ -115,6 +116,22 @@ EXTRA = {c: norm_any for c in COLUMNS if c not in COMPARE and c not in SKIP_COLU
 EXTRA[C_VESSEL] = norm_vessel
 # 화물관리번호: 정답 시트는 하이픈(MRN-MSN-HSN)으로 나눠 적고 우리는 붙여 적는다 → 하이픈 빼고 비교
 EXTRA[C_CARGO] = lambda v: _clean(str(v or "").replace("-", ""))
+
+
+def norm_product_name(v: object) -> str:
+    """제품명(한글·영문): 같은 모델 + 같은 본품/부분품 구분이면 같은 제품명으로 본다(12/14 담당자 결정).
+    품명 표기(공식 품명 vs 줄인 품명), 영문 어순('SPARE PARTS FOR X' vs 'X SPARE PARTS'),
+    뒤에 붙은 메모는 비교하지 않는다. 괄호 속 모델이 없으면 글자 그대로 비교."""
+    t = str(v or "")
+    m = re.search(r"\(([^()]+)\)", t)
+    if not m:
+        return _clean(t)
+    part = bool(re.search(r"부분품|SPARE\s*PARTS?", t, re.IGNORECASE))
+    return f"{_clean(m.group(1))}|{'부분품' if part else '본품'}"
+
+
+EXTRA[C_NAME_KO] = norm_product_name
+EXTRA[C_NAME_EN] = norm_product_name
 
 
 # ---------- 정답 시트 읽기 ----------
