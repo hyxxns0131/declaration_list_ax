@@ -22,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from app.a2_registry.records import service as records  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
 from app.core.schema.history import (  # noqa: E402
     C_BL,
@@ -163,11 +164,25 @@ def match_rows(ours: list, gold: list[dict]) -> list[tuple[object, dict]]:
     return pairs
 
 
-def compare(pairs: list[tuple[object, dict]]) -> dict:
+def record_reason(gold_cell: object, our_cell: object, known: set[str]) -> str:
+    """실적이 다를 때 이유 태그. 정답 실적이 지금 만료면 '신고 당시엔 유효'로 따로 센다."""
+    if not norm_record(our_cell):
+        return "비어 있음"
+    no, approved = records.parse_record_cell(str(gold_cell or ""))
+    if approved and records.is_expired(approved):
+        return "정답 실적 지금 만료"
+    if no and no not in known:
+        return "정답 실적 미등록"
+    return "다른 실적 고름"
+
+
+def compare(pairs: list[tuple[object, dict]], known_records: set[str] | None = None) -> dict:
+    known = known_records or set()
     fields = {}
     for col, fn in COMPARE.items():
         n = ok = ai_ok = edited = 0
         why: Counter = Counter()
+        detail = []
         for r, g in pairs:
             want = fn(g.get(col))
             if not want:
@@ -180,7 +195,21 @@ def compare(pairs: list[tuple[object, dict]]) -> dict:
             ai_ok += int(ai == want)
             edited += int(bool(cell and cell.final_value is not None))
             if got != want:
-                why["비어 있음" if not got else "값 다름"] += 1
+                if col == C_RECORD:
+                    tag = record_reason(g.get(col), cell.value if cell else None, known)
+                else:
+                    tag = "비어 있음" if not got else "값 다름"
+                why[tag] += 1
+                detail.append(  # PC 안 json에만 (화면에 안 찍음)
+                    {
+                        "row_id": r.row_id,  # type: ignore[attr-defined]
+                        "reason": tag,
+                        "gold": g.get(col),
+                        "ours": cell.value if cell else None,
+                        "evidence": [e.model_dump() for e in cell.evidence] if cell else [],
+                    }
+                )
+        fair_n = n - why.get("정답 실적 지금 만료", 0)
         fields[col] = {
             "compared": n,
             "matched": ok,
@@ -189,7 +218,10 @@ def compare(pairs: list[tuple[object, dict]]) -> dict:
             "ai_rate": round(ai_ok / n, 3) if n else None,
             "edited": edited,
             "miss": dict(why),
+            "detail": detail,
         }
+        if col == C_RECORD and why.get("정답 실적 지금 만료"):
+            fields[col]["fair_rate"] = round(ai_ok / fair_n, 3) if fair_n else None
     # 신고건 묶음: 짝지은 행 두 개씩, '같은 신고건인가'가 정답과 같은 비율
     n = ok = 0
     for (r1, g1), (r2, g2) in combinations(pairs, 2):
@@ -220,11 +252,12 @@ def main() -> None:
     for sid in tabs.values():
         ours = work_db.list_rows(sid)
         pairs = match_rows(ours, gold.get(sid, []))
+        known = {r.record_no for r in records.list_records(sid)}
         result[sid] = {
             "gold_rows": len(gold.get(sid, [])),
             "our_rows": len(ours),
             "paired": len(pairs),
-            "fields": compare(pairs),
+            "fields": compare(pairs, known),
         }
     out = get_settings().data_path / "eval" / "eval_judge.json"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -237,6 +270,8 @@ def main() -> None:
             extra = ""
             if "ai_rate" in f and f["ai_rate"] is not None:
                 extra = f" · 프로그램 값만 {f['ai_rate'] * 100:.0f}% · 사람이 고친 칸 {f['edited']}"
+            if f.get("fair_rate") is not None:
+                extra += f" · 지금 만료된 정답 빼면 {f['fair_rate'] * 100:.0f}%"
             print(
                 f"  {col[:14]:<14} {f['matched']}/{f['compared']} {rate}{extra} {f.get('miss') or ''}"
             )
