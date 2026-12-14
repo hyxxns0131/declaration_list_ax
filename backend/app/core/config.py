@@ -1,5 +1,7 @@
 """환경 변수(.env) 한 곳. 다른 파일은 settings만 import한다. 담당: KHS"""
 
+import os
+import re
 from functools import lru_cache
 from pathlib import Path
 
@@ -7,6 +9,16 @@ from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
+# backend/ 폴더. 규칙·프롬프트·양식은 여기 기준으로 찾는다(Vercel은 backend/만 묶어 올리므로 REPO_ROOT/backend가 없을 수 있다, 12/13)
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+# 가상 샘플(samples/). 저장소 최상단 → backend/samples 순서로 있는 쪽
+SAMPLES_DIR = next(
+    (d for d in (REPO_ROOT / "samples", BACKEND_DIR / "samples") if d.is_dir()),
+    REPO_ROOT / "samples",
+)
+# Vercel 서버리스: /tmp만 쓸 수 있고 끝나면 지워진다(VERCEL=1은 Vercel이 넣는 값)
+ON_VERCEL = bool(os.environ.get("VERCEL"))
+VERCEL_TMP = Path("/tmp/declaration_list")
 
 
 class Settings(BaseSettings):
@@ -41,6 +53,8 @@ class Settings(BaseSettings):
     # 3. 구글 (드라이브·Gmail). 파일이 없으면 연동을 끄고 로컬 사본만 둔다
     google_credentials_file: str = "credentials.json"
     google_token_file: str = "token.json"
+    # token.json 파일을 둘 수 없는 곳(Vercel)용: refresh token을 환경 변수로 받는다(값이 있으면 DATA_DIR/token.json을 만든다)
+    google_refresh_token: str = ""
     drive_inbox_folder_id: str = ""
     # OAuth 데스크톱 앱 클라이언트를 .env에서 읽는다(credentials.json 파일 대신, 값이 있으면 우선)
     google_client_type: str = "installed"
@@ -63,6 +77,37 @@ class Settings(BaseSettings):
     drive_write_folder_id: str = ""
     gmail_sender: str = ""
     alert_email_to: str = ""
+    # 화면 화주 목록에 보일 화주 id(쉼표). 비우면 전부. Vercel 배포에서는 비워 두면 기본 화주 A·B만(HS 12/13)
+    visible_shipper_ids: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_inline_comments(cls, data: object) -> object:
+        """'값  # 설명'처럼 값 뒤에 붙은 주석과 감싼 따옴표를 뗀다. .env 파일은 원래 떼지만, .env를 Vercel 환경 변수 화면에
+        붙여 넣으면 주석까지 값이 되어 숫자·참거짓 칸에서 서버가 켜지자마자 죽었다(HS 12/13)."""
+        if not isinstance(data, dict):
+            return data
+        out = {}
+        for k, v in data.items():
+            if isinstance(v, str):
+                # 주석을 뗀 경우에만 끝 공백을 정리한다(값 끝의 의도된 공백 — 예: 새 이름 앞 글자 '(AX 연습용) ' — 은 그대로)
+                cut = re.sub(r"\s+#.*$", "", v)
+                if cut != v:
+                    v = cut.strip()
+                if len(v) >= 2 and v[0] == v[-1] and v[0] in "'\"":
+                    v = v[1:-1]
+            out[k] = v
+        return out
+
+    @model_validator(mode="after")
+    def _vercel_paths(self) -> "Settings":
+        """Vercel에서는 저장소 폴더가 읽기 전용이라 상대 경로(data/…)를 /tmp 아래로 옮긴다. 절대 경로는 그대로."""
+        if ON_VERCEL:
+            if not Path(self.data_dir).is_absolute():
+                self.data_dir = str(VERCEL_TMP / self.data_dir)
+            if not Path(self.local_db_path).is_absolute():
+                self.local_db_path = str(VERCEL_TMP / self.local_db_path)
+        return self
 
     @model_validator(mode="after")
     def _one_drive_root(self) -> "Settings":
@@ -120,6 +165,13 @@ class Settings(BaseSettings):
         p = self.path(self.data_dir)
         p.mkdir(parents=True, exist_ok=True)
         return p
+
+    @property
+    def visible_shippers(self) -> set[str] | None:
+        """보일 화주 id. None이면 제한 없음."""
+        raw = self.visible_shipper_ids or ("A,B" if ON_VERCEL else "")
+        ids = {x.strip() for x in raw.split(",") if x.strip()}
+        return ids or None
 
     @property
     def cors_origin_list(self) -> list[str]:

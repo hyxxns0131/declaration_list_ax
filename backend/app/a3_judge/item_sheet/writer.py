@@ -10,9 +10,9 @@ from openpyxl import Workbook, load_workbook
 
 from app.a3_judge.item_sheet.build import FORM_HEADERS, FORM_SHEET, ItemSheet
 from app.a3_judge.item_sheet.fit import fit_xlsx
-from app.core.config import REPO_ROOT
+from app.core.config import BACKEND_DIR
 
-TEMPLATE = REPO_ROOT / "backend" / "templates" / "item_sheet.xlsx"
+TEMPLATE = BACKEND_DIR / "templates" / "item_sheet.xlsx"
 
 
 def new_template() -> Workbook:

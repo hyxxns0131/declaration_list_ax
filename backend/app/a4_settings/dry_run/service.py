@@ -9,14 +9,14 @@ from app.a1_history.rows.service import simulate
 from app.a3_judge.grouping.split import group_rows
 from app.a4_settings.engine.service import get_rules
 from app.a4_settings.shippers.service import catalog, rule_index, validate
-from app.core.config import REPO_ROOT
+from app.core.config import SAMPLES_DIR
 from app.core.errors import AppError
 from app.core.schema.document import ParsedDocument
 from app.core.schema.history import C_MATERIAL, C_RECORD, C_SPEC, HistoryRow
 from app.core.schema.shipper import ShipperSettings
 from app.core.storage import work_db, work_db_more
 
-SAMPLES = REPO_ROOT / "samples"
+SAMPLES = SAMPLES_DIR
 
 
 def _sample_docs(shipper_id: str) -> tuple[list[ParsedDocument], str]:

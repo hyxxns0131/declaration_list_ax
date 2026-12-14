@@ -115,6 +115,9 @@ def exists(shipper_id: str, rules_dir: Path = RULES_DIR) -> bool:
 def list_shippers(rules_dir: Path = RULES_DIR) -> list[dict]:
     """저장소 화주(A·B, 예전 방식으로 만든 파일 포함) + 화면에서 추가한 화주(DATA_DIR). 삭제된 화주는 빼고 id당 한 번."""
     ids = {p.stem for p in (rules_dir / "shippers").glob("*.json")} | set(overrides.created_ids())
+    only = get_settings().visible_shippers  # VISIBLE_SHIPPER_IDS(배포 시연용, 12/13). None이면 전부
+    if only is not None:
+        ids &= only
     out = []
     for sid in sorted(ids):
         if not exists(sid, rules_dir):

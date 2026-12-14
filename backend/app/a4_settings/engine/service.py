@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from app.a4_settings.shippers import overrides
-from app.core.config import REPO_ROOT
+from app.core.config import BACKEND_DIR
 from app.core.errors import AppError
 from app.core.schema.history import C_NAME_EN, C_NAME_KO, C_RECORD
 from app.core.schema.shipper import ShipperSettings
@@ -27,7 +27,7 @@ from app.core.schema.shipper import ShipperSettings
 if TYPE_CHECKING:
     from app.a4_settings.versions.rules_at import RulesAt
 
-RULES_DIR = REPO_ROOT / "backend" / "rules"
+RULES_DIR = BACKEND_DIR / "rules"
 
 # 화면 저장 값(values)으로 덮어쓰지 않는 키: id·이름은 저장소/등록 정보,
 # mask_names는 DATA_DIR/mask_names.json만 쓴다(core/masking.py).

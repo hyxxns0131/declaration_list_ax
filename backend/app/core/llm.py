@@ -18,16 +18,17 @@ from typing import TypeVar
 
 from pydantic import BaseModel, ValidationError
 
-from app.core.config import REPO_ROOT, get_settings
+from app.core.config import BACKEND_DIR, ON_VERCEL, REPO_ROOT, VERCEL_TMP, get_settings
 from app.core.masking import all_names, mask_inputs
 
 T = TypeVar("T", bound=BaseModel)
 
-PROMPT_DIR = REPO_ROOT / "backend" / "prompts"
-USAGE_LOG = REPO_ROOT / "logs" / "ai_usage.jsonl"
+PROMPT_DIR = BACKEND_DIR / "prompts"
+USAGE_LOG = (VERCEL_TMP if ON_VERCEL else REPO_ROOT) / "logs" / "ai_usage.jsonl"
 PROVIDER = "openai"  # 유일한 AI 회사 (HS 결정 11/26)
 PROVIDERS = (PROVIDER,)
-DEFAULT_OPENAI_MODEL = "gpt-5"
+# 기본 모델: 화면·OPENAI_MODEL에서 고른 값이 없을 때. 이 PC에서 쓰는 gpt-4.1로(배포 계정에 gpt-5 권한이 없어 연결 끊김으로 보이던 문제, HS 12/13)
+DEFAULT_OPENAI_MODEL = "gpt-4.1"
 # 화면에서 고르는 모델 (id, 등급). 등급은 비용·성능 안내용. 실제 쓸 수 있는지는 [연결 검사]로 확인한다.
 # 계정에서 쓸 수 있는 다른 GPT 버전은 [연결 검사] 뒤 목록에 자동으로 더해진다(connections._ai_block)
 MODEL_OPTIONS: dict[str, list[tuple[str, str]]] = {

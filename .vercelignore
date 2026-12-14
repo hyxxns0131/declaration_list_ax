@@ -1,0 +1,16 @@
+# Vercel CLI(vercel --prod)로 올릴 때 빼는 것 (12/13). 비밀·화주 자료·로컬 DB는 절대 올리지 않는다
+.env
+.env.*
+!.env.example
+**/credentials.json
+**/token.json
+data/
+logs/
+**/mask_names*.json
+**/node_modules/
+frontend/.next/
+frontend/out/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+docs/notes/

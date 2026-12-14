@@ -1,7 +1,14 @@
 // 공통 fetch: 주소, 로그인 토큰, 오류 처리. 컴포넌트에서 fetch를 직접 쓰지 않는다 (RULES 5-2). 담당: KHS
 import type { ApiErrorBody } from "@/lib/types/core";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000/api";
+// 백엔드 주소: NEXT_PUBLIC_API_BASE가 있으면 그 값. 없으면 내 PC(localhost)에서 열 때만 127.0.0.1:8000,
+// 배포 주소(Vercel 등)에서 열면 같은 주소의 /api(vercel.json이 백엔드로 보냄, 12/13)
+function defaultApiBase(): string {
+  if (typeof window === "undefined") return "/api";
+  const h = window.location.hostname;
+  return h === "localhost" || h === "127.0.0.1" ? "http://127.0.0.1:8000/api" : "/api";
+}
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE || defaultApiBase();
 const TOKEN_KEY = "dl_token";
 
 export class ApiError extends Error {
