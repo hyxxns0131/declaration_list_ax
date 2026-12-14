@@ -72,6 +72,14 @@ COMPARE = {  # 칸 → 정리 함수
 }
 
 
+def shape(v: object) -> str:
+    """값의 형식만(글자 A·한글 가·숫자 9, 나머지 그대로). 화면에 값 대신 찍는다."""
+    t = str(v or "").strip()
+    t = re.sub(r"[A-Za-z]", "A", t)
+    t = re.sub(r"[가-힣]", "가", t)
+    return re.sub(r"\d", "9", t)[:40] or "(빈 값)"
+
+
 def norm_any(v: object) -> str:
     """날짜는 YYYY-MM-DD, 숫자는 소수 둘째 자리까지, 나머지는 띄어쓰기·대소문자 무시."""
     t = str(v or "").strip()
