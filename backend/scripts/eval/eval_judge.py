@@ -91,8 +91,21 @@ def gold_from_xlsx(path: Path, tabs: dict[str, str]) -> dict[str, list[dict]]:
 
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     out: dict[str, list[dict]] = {}
+    names = wb.sheetnames
+    # 탭 이름은 실제 화주명일 수 있어 찍지 않는다. 번호(#1부터)와 머리글 유무만 알려 준다.
+    has_bl = []
+    for n, name in enumerate(names, start=1):
+        rows30 = wb[name].iter_rows(max_row=30, values_only=True)
+        if any(C_BL in [str(c or "").strip() for c in r] for r in rows30):
+            has_bl.append(n)
+    print(f"엑셀 탭 {len(names)}개 · 'B/L Number' 머리글이 있는 탭 번호: {has_bl or '없음'}")
     for tab, sid in tabs.items():
-        if tab not in wb.sheetnames:
+        if tab.startswith("#") and tab[1:].isdigit() and 0 < int(tab[1:]) <= len(names):
+            tab = names[int(tab[1:]) - 1]
+        elif tab not in names:
+            print(
+                f'  화주 {sid}: 그 이름의 탭이 없음 → --tabs "#번호={sid}"로 번호를 지정해 보세요'
+            )
             continue
         header: list[str] | None = None
         rows = []
@@ -105,6 +118,8 @@ def gold_from_xlsx(path: Path, tabs: dict[str, str]) -> dict[str, list[dict]]:
             if not any(v.strip() for v in vals):
                 continue  # 빈 행 = 신고건 경계 (행 번호가 건너뛰는 것으로 남는다)
             rows.append((i, dict(zip(header, vals, strict=False))))
+        if header is None:
+            print(f"  화주 {sid}: 그 탭에서 'B/L Number' 머리글을 못 찾음")
         out[sid] = _with_groups(rows)
     return out
 
