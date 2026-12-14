@@ -35,6 +35,7 @@ from app.core.schema.history import (  # noqa: E402
     C_NAME_KO,
     C_RECORD,
     C_SPEC,
+    COLUMNS,
 )
 from app.core.storage import work_db  # noqa: E402
 
@@ -69,6 +70,31 @@ COMPARE = {  # 칸 → 정리 함수
     C_MAKER: norm_maker,
     C_SPEC: _clean,
 }
+
+
+def norm_any(v: object) -> str:
+    """날짜는 YYYY-MM-DD, 숫자는 소수 둘째 자리까지, 나머지는 띄어쓰기·대소문자 무시."""
+    t = str(v or "").strip()
+    d = records.to_date(t) if re.match(r"^\d{4}[.\-/]\d{1,2}[.\-/]\d{1,2}", t) else None
+    if d:
+        return d.isoformat()
+    try:
+        return f"{round(float(t.replace(',', '')), 2):g}"
+    except ValueError:
+        return _clean(t)
+
+
+# 비교하지 않는 칸: 짝 맞추기 키(B/L), 환율·환율로 계산하는 칸, 신고 뒤 사람이 적는 칸
+SKIP_COLUMNS = {
+    C_BL,
+    "가격(USD)",
+    "USD 환율",
+    "CI 통화 환율",
+    "검역 신고일자",
+    "승인번호",
+    "비고",
+}
+EXTRA = {c: norm_any for c in COLUMNS if c not in COMPARE and c not in SKIP_COLUMNS}
 
 
 # ---------- 정답 시트 읽기 ----------
@@ -271,10 +297,10 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     return (round(c - h, 3), round(c + h, 3))
 
 
-def summary(fields: dict) -> dict:
-    """발표용: 판단 칸 전체(재질·실적·제조사·재질 구분) 프로그램 값 정확도 + 신뢰구간."""
+def summary(fields: dict, cols: object = None) -> dict:
+    """발표용: 칸 묶음(기본 판단 4칸)의 프로그램 값 정확도 + 신뢰구간."""
     n = k = expired = 0
-    for col in COMPARE:
+    for col in cols or COMPARE:
         f = fields.get(col) or {}
         n += f.get("compared", 0)
         k += f.get("ai_matched", 0)
@@ -299,7 +325,7 @@ def compare(
     recs = recs or {}
     known = set(recs)
     fields = {}
-    for col, fn in COMPARE.items():
+    for col, fn in {**COMPARE, **EXTRA}.items():
         n = ok = ai_ok = edited = 0
         why: Counter = Counter()
         detail = []
@@ -311,7 +337,12 @@ def compare(
             got = fn(cell.value if cell else None)
             ai = fn(cell.ai_value if cell else None)  # 프로그램이 낸 값 (사람이 고치기 전)
             n += 1
-            trusted = r.row_id in (ours_correct or set())  # type: ignore[attr-defined]
+            oc = ours_correct or set()
+            rid = r.row_id  # type: ignore[attr-defined]
+            trusted = got != want and (
+                rid in oc
+                or any(x.startswith(rid + ":") and col.startswith(x.split(":", 1)[1]) for x in oc)
+            )
             ok += int(got == want or trusted)
             ai_ok += int(ai == want or trusted)
             edited += int(bool(cell and cell.final_value is not None))
@@ -380,7 +411,7 @@ def main() -> None:
     ap.add_argument(
         "--ours-correct",
         default="",
-        help="정답지가 틀리고 우리 값이 맞다고 담당자가 확인한 row_id(쉼표). 결과에 태그로 남는다",
+        help="정답지가 틀리고 우리 값이 맞다고 담당자가 확인한 칸(쉼표). 'row_id:칸 이름 앞부분'(예 abc:재질 구분), row_id만 쓰면 그 행 전부",
     )
     ap.add_argument("--tabs", default="A기업=A,B기업=B", help="시트 탭=화주 id")
     a = ap.parse_args()
@@ -407,6 +438,7 @@ def main() -> None:
             ),
         }
         result[sid]["summary"] = summary(result[sid]["fields"])
+        result[sid]["summary_all"] = summary(result[sid]["fields"], [*COMPARE, *EXTRA])
     out = get_settings().data_path / "eval" / "eval_judge.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -423,11 +455,12 @@ def main() -> None:
             print(
                 f"  {col[:14]:<14} {f['matched']}/{f['compared']} {rate}{extra} {f.get('miss') or ''}"
             )
-        sm = v["summary"]
-        if sm["cells"]:
+        for label, sm in (("판단 칸", v["summary"]), ("전체 칸", v["summary_all"])):
+            if not sm["cells"]:
+                continue
             ne = sm["no_expired"]
             print(
-                f"  [요약] 판단 칸 {sm['cells']}칸 중 {sm['matched']}칸 일치 {sm['rate'] * 100:.0f}%"
+                f"  [요약] {label} {sm['cells']}칸 중 {sm['matched']}칸 일치 {sm['rate'] * 100:.0f}%"
                 f" (95% 범위 {sm['ci95'][0] * 100:.0f}~{sm['ci95'][1] * 100:.0f}%)"
                 f" · 시점 차이(만료·신고 뒤 승인) 빼면 {ne['matched']}/{ne['cells']} {(ne['rate'] or 0) * 100:.0f}%"
                 f" (95% 범위 {ne['ci95'][0] * 100:.0f}~{ne['ci95'][1] * 100:.0f}%)"
