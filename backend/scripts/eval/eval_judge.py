@@ -169,10 +169,20 @@ def match_rows(ours: list, gold: list[dict]) -> list[tuple[object, dict]]:
     return pairs
 
 
-def record_reason(gold_cell: object, our_cell: object, known: set[str]) -> str:
-    """실적이 다를 때 이유 태그. 정답 실적이 지금 만료면 '신고 당시엔 유효'로 따로 센다."""
+TIME_TAGS = ("정답 실적 지금 만료", "신고 당시 없던 실적")  # 시점 차이: 프로그램 오류로 세지 않는다
+OURS_CORRECT = "정답지 오류(담당자 확인)"
+
+
+def record_reason(
+    gold_cell: object, our_cell: object, known: set[str], declared: object = None
+) -> str:
+    """실적이 다를 때 이유 태그. 시점 차이(정답 실적 지금 만료·우리 실적이 신고일 뒤 승인)는 따로 센다."""
     if not norm_record(our_cell):
         return "비어 있음"
+    decl = records.to_date(str(declared or "")) if declared else None
+    _o, our_approved = records.parse_record_cell(str(our_cell or ""))
+    if decl and our_approved and our_approved > decl:
+        return "신고 당시 없던 실적"
     no, approved = records.parse_record_cell(str(gold_cell or ""))
     if approved and records.is_expired(approved):
         return "정답 실적 지금 만료"
@@ -268,7 +278,7 @@ def summary(fields: dict) -> dict:
         f = fields.get(col) or {}
         n += f.get("compared", 0)
         k += f.get("ai_matched", 0)
-        expired += (f.get("miss") or {}).get("정답 실적 지금 만료", 0)
+        expired += sum((f.get("miss") or {}).get(t, 0) for t in TIME_TAGS)
     out = {"cells": n, "matched": k, "rate": round(k / n, 3) if n else None, "ci95": wilson(k, n)}
     m = n - expired
     out["no_expired"] = {
@@ -281,7 +291,10 @@ def summary(fields: dict) -> dict:
 
 
 def compare(
-    pairs: list[tuple[object, dict]], recs: dict | None = None, use_ai: bool = False
+    pairs: list[tuple[object, dict]],
+    recs: dict | None = None,
+    use_ai: bool = False,
+    ours_correct: set[str] | None = None,
 ) -> dict:
     recs = recs or {}
     known = set(recs)
@@ -298,12 +311,17 @@ def compare(
             got = fn(cell.value if cell else None)
             ai = fn(cell.ai_value if cell else None)  # 프로그램이 낸 값 (사람이 고치기 전)
             n += 1
-            ok += int(got == want)
-            ai_ok += int(ai == want)
+            trusted = r.row_id in (ours_correct or set())  # type: ignore[attr-defined]
+            ok += int(got == want or trusted)
+            ai_ok += int(ai == want or trusted)
             edited += int(bool(cell and cell.final_value is not None))
             if got != want:
-                if col == C_RECORD:
-                    tag = record_reason(g.get(col), cell.value if cell else None, known)
+                if trusted:
+                    tag = OURS_CORRECT
+                elif col == C_RECORD:
+                    tag = record_reason(
+                        g.get(col), cell.value if cell else None, known, g.get(C_DECL_DATE)
+                    )
                 else:
                     tag = "비어 있음" if not got else "값 다름"
                 why[tag] += 1
@@ -311,6 +329,7 @@ def compare(
                     {
                         "row_id": r.row_id,  # type: ignore[attr-defined]
                         "reason": tag,
+                        "declared_on": g.get(C_DECL_DATE),
                         "gold": g.get(col),
                         "ours": cell.value if cell else None,
                         "evidence": [e.model_dump() for e in cell.evidence] if cell else [],
@@ -322,7 +341,7 @@ def compare(
                 if use_ai and tag == "다른 실적 고름":
                     rv = ai_review(r, g, cell.value if cell else None, recs)
                     detail[-1]["ai"] = rv.model_dump() if rv else {"verdict": "AI 못 받음"}
-        fair_n = n - why.get("정답 실적 지금 만료", 0)
+        fair_n = n - sum(why.get(t, 0) for t in TIME_TAGS)
         fields[col] = {
             "compared": n,
             "matched": ok,
@@ -333,7 +352,7 @@ def compare(
             "miss": dict(why),
             "detail": detail,
         }
-        if col == C_RECORD and why.get("정답 실적 지금 만료"):
+        if col == C_RECORD and fair_n != n:
             fields[col]["fair_rate"] = round(ai_ok / fair_n, 3) if fair_n else None
     # 신고건 묶음: 짝지은 행 두 개씩, '같은 신고건인가'가 정답과 같은 비율
     n = ok = 0
@@ -358,6 +377,11 @@ def main() -> None:
         action="store_true",
         help="'다른 실적 고름' 행만 OpenAI로 평가(참고 의견, 일치율과 따로). 기본 끔",
     )
+    ap.add_argument(
+        "--ours-correct",
+        default="",
+        help="정답지가 틀리고 우리 값이 맞다고 담당자가 확인한 row_id(쉼표). 결과에 태그로 남는다",
+    )
     ap.add_argument("--tabs", default="A기업=A,B기업=B", help="시트 탭=화주 id")
     a = ap.parse_args()
     tabs = dict(p.split("=", 1) for p in a.tabs.split(","))
@@ -375,7 +399,12 @@ def main() -> None:
             "gold_rows": len(gold.get(sid, [])),
             "our_rows": len(ours),
             "paired": len(pairs),
-            "fields": compare(pairs, recs, use_ai=a.ai),
+            "fields": compare(
+                pairs,
+                recs,
+                use_ai=a.ai,
+                ours_correct={x.strip() for x in a.ours_correct.split(",") if x.strip()},
+            ),
         }
         result[sid]["summary"] = summary(result[sid]["fields"])
     out = get_settings().data_path / "eval" / "eval_judge.json"
@@ -390,7 +419,7 @@ def main() -> None:
             if "ai_rate" in f and f["ai_rate"] is not None:
                 extra = f" · 프로그램 값만 {f['ai_rate'] * 100:.0f}% · 사람이 고친 칸 {f['edited']}"
             if f.get("fair_rate") is not None:
-                extra += f" · 지금 만료된 정답 빼면 {f['fair_rate'] * 100:.0f}%"
+                extra += f" · 시점 차이(만료·신고 뒤 승인) 빼면 {f['fair_rate'] * 100:.0f}%"
             print(
                 f"  {col[:14]:<14} {f['matched']}/{f['compared']} {rate}{extra} {f.get('miss') or ''}"
             )
@@ -400,7 +429,7 @@ def main() -> None:
             print(
                 f"  [요약] 판단 칸 {sm['cells']}칸 중 {sm['matched']}칸 일치 {sm['rate'] * 100:.0f}%"
                 f" (95% 범위 {sm['ci95'][0] * 100:.0f}~{sm['ci95'][1] * 100:.0f}%)"
-                f" · 지금 만료된 정답 빼면 {ne['matched']}/{ne['cells']} {(ne['rate'] or 0) * 100:.0f}%"
+                f" · 시점 차이(만료·신고 뒤 승인) 빼면 {ne['matched']}/{ne['cells']} {(ne['rate'] or 0) * 100:.0f}%"
                 f" (95% 범위 {ne['ci95'][0] * 100:.0f}~{ne['ci95'][1] * 100:.0f}%)"
             )
     print(f"저장: {out}")
