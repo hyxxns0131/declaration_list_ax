@@ -1,0 +1,221 @@
+"""판단 칸 일치율: 기존 검역이력 시트(정답) ↔ 우리 검역 리스트(work_db). 담당: LSY (a3_judge 판단 칸)
+AI는 쓰지 않는다. 화면에는 개수·비율만 찍고, 값·모델·화주명은 찍지 않는다. 상세는 data/eval/eval_judge.json(git 제외).
+
+비교 칸: 재질 · 실적접수번호(접수번호 12자리만) · 제조사(업소코드, 없으면 이름) · 재질 구분 + 신고건 묶음(행 짝 일치율)
+정답 시트 머리글 차이는 이름으로 맞춘다: 앞뒤 띄어쓰기 제거(' 카톤 수' → '카톤 수'), 'FALSE'(체크박스)·'빈컬럼'은 무시.
+신고건 경계 = 시트의 빈 행. 엑셀이면 빈 행 그대로, Supabase(빈 행 빼고 적재)면 row_no가 건너뛴 곳.
+
+정답 시트 고르기 (둘 중 하나)
+- 기본: Supabase samc_sheet_rows의 화주 탭(로그인 = .env 관리자 계정, 읽기만). 따로 넣을 파일 없음.
+- --xlsx <경로>: PC에 있는 검역이력 엑셀. data/eval/ 처럼 git에 안 올라가는 곳에 둔다.
+
+실행: cd backend && .venv/Scripts/python scripts/eval/eval_judge.py [--xlsx data/eval/검역이력.xlsx] [--tabs A기업=A,B기업=B]
+"""
+
+import argparse
+import json
+import re
+import sys
+from collections import Counter, defaultdict
+from itertools import combinations
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from app.core.config import get_settings  # noqa: E402
+from app.core.schema.history import (  # noqa: E402
+    C_BL,
+    C_MAKER,
+    C_MATERIAL,
+    C_NAME_KO,
+    C_RECORD,
+    C_SPEC,
+)
+from app.core.storage import work_db  # noqa: E402
+
+IGNORED_HEADERS = {"FALSE", "TRUE", "체크", "빈컬럼"}  # 체크박스 칸·빈 칸 (실제 시트 머리글)
+RECORD_DIGITS = 12  # 실적접수번호 자리 수 (값 형식 '202300233982 (2023.04.25)', AGENTS 5-5)
+
+
+# ---------- 값 정리 ----------
+def _clean(v: object) -> str:
+    return re.sub(r"\s+", "", str(v or "")).upper()
+
+
+def norm_material(v: object) -> str:
+    parts = [p for p in re.split(r"[,，/·\n]+", str(v or "")) if p.strip()]
+    return ",".join(sorted(_clean(p) for p in parts))
+
+
+def norm_record(v: object) -> str:
+    m = re.search(rf"\d{{{RECORD_DIGITS}}}", str(v or ""))
+    return m.group(0) if m else _clean(v)
+
+
+def norm_maker(v: object) -> str:
+    m = re.search(r"\(([^()]+)\)\s*$", str(v or ""))
+    return _clean(m.group(1)) if m else _clean(v)
+
+
+COMPARE = {  # 칸 → 정리 함수
+    C_MATERIAL: norm_material,
+    C_RECORD: norm_record,
+    C_MAKER: norm_maker,
+    C_SPEC: _clean,
+}
+
+
+# ---------- 정답 시트 읽기 ----------
+def _header_map(cells: dict) -> dict:
+    out = {}
+    for k, v in cells.items():
+        key = str(k).strip()
+        if key and key not in IGNORED_HEADERS:
+            out[key] = v
+    return out
+
+
+def _with_groups(rows: list[tuple[int, dict]]) -> list[dict]:
+    """(행 번호, 칸) → 칸 + _group. 행 번호가 건너뛰면 새 신고건."""
+    out, group, prev = [], 0, None
+    for row_no, cells in sorted(rows, key=lambda x: x[0]):
+        if prev is not None and row_no != prev + 1:
+            group += 1
+        prev = row_no
+        out.append({**_header_map(cells), "_group": group})
+    return out
+
+
+def gold_from_xlsx(path: Path, tabs: dict[str, str]) -> dict[str, list[dict]]:
+    import openpyxl
+
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    out: dict[str, list[dict]] = {}
+    for tab, sid in tabs.items():
+        if tab not in wb.sheetnames:
+            continue
+        header: list[str] | None = None
+        rows = []
+        for i, vals in enumerate(wb[tab].iter_rows(values_only=True), start=1):
+            vals = ["" if c is None else str(c) for c in vals]
+            if header is None:
+                if C_BL in [v.strip() for v in vals]:
+                    header = vals
+                continue
+            if not any(v.strip() for v in vals):
+                continue  # 빈 행 = 신고건 경계 (행 번호가 건너뛰는 것으로 남는다)
+            rows.append((i, dict(zip(header, vals, strict=False))))
+        out[sid] = _with_groups(rows)
+    return out
+
+
+def gold_from_supabase(tabs: dict[str, str]) -> dict[str, list[dict]] | None:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("ev", Path(__file__).with_name("eval_reader.py"))
+    ev = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
+    spec.loader.exec_module(ev)  # type: ignore[union-attr]
+    s = get_settings()
+    token = ev._supabase_login(s.admin_username, s.admin_password)
+    if not token:
+        return None
+    rows = ev._select("samc_sheet_rows", {"sheet": f"in.({','.join(tabs)})"}, token)
+    by: dict[tuple[str, str], list] = defaultdict(list)
+    for r in rows:
+        by[(r["workbook"], r["sheet"])].append((int(r["row_no"]), r.get("cells") or {}))
+    out: dict[str, list[dict]] = defaultdict(list)
+    for (_wb, sheet), items in by.items():
+        out[tabs[sheet]] += _with_groups(items)
+    return out
+
+
+# ---------- 짝 맞추기·비교 ----------
+def match_rows(ours: list, gold: list[dict]) -> list[tuple[object, dict]]:
+    """같은 B/L + 모델 코드가 정답 한글 제품명(모델넘버)에 들어 있는 행끼리 짝."""
+    by_bl: dict[str, list[dict]] = defaultdict(list)
+    for g in gold:
+        by_bl[_clean(g.get(C_BL))].append(g)
+    pairs, used = [], set()
+    for r in ours:
+        bl, model = _clean(r.text(C_BL)), _clean(r.model)
+        if not bl or not model:
+            continue
+        for g in by_bl.get(bl, []):
+            if id(g) not in used and model in _clean(g.get(C_NAME_KO)):
+                used.add(id(g))
+                pairs.append((r, g))
+                break
+    return pairs
+
+
+def compare(pairs: list[tuple[object, dict]]) -> dict:
+    fields = {}
+    for col, fn in COMPARE.items():
+        n = ok = 0
+        why: Counter = Counter()
+        for r, g in pairs:
+            want = fn(g.get(col))
+            if not want:
+                continue
+            got = fn(r.val(col))  # type: ignore[attr-defined]
+            n += 1
+            if got == want:
+                ok += 1
+            else:
+                why["비어 있음" if not got else "값 다름"] += 1
+        fields[col] = {
+            "compared": n,
+            "matched": ok,
+            "rate": round(ok / n, 3) if n else None,
+            "miss": dict(why),
+        }
+    # 신고건 묶음: 짝지은 행 두 개씩, '같은 신고건인가'가 정답과 같은 비율
+    n = ok = 0
+    for (r1, g1), (r2, g2) in combinations(pairs, 2):
+        if r1.declaration_id is None or r2.declaration_id is None:  # type: ignore[attr-defined]
+            continue
+        n += 1
+        ok += int((r1.declaration_id == r2.declaration_id) == (g1["_group"] == g2["_group"]))  # type: ignore[attr-defined]
+    fields["신고건 묶음(행 짝)"] = {
+        "compared": n,
+        "matched": ok,
+        "rate": round(ok / n, 3) if n else None,
+    }
+    return fields
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--xlsx", type=Path, help="PC의 검역이력 엑셀(없으면 Supabase)")
+    ap.add_argument("--tabs", default="A기업=A,B기업=B", help="시트 탭=화주 id")
+    a = ap.parse_args()
+    tabs = dict(p.split("=", 1) for p in a.tabs.split(","))
+
+    gold = gold_from_xlsx(a.xlsx, tabs) if a.xlsx else gold_from_supabase(tabs)
+    if gold is None:
+        print("정답 시트: Supabase 로그인 불가 — .env 관리자 계정 확인 또는 --xlsx 사용")
+        return
+    result = {}
+    for sid in tabs.values():
+        ours = work_db.list_rows(sid)
+        pairs = match_rows(ours, gold.get(sid, []))
+        result[sid] = {
+            "gold_rows": len(gold.get(sid, [])),
+            "our_rows": len(ours),
+            "paired": len(pairs),
+            "fields": compare(pairs),
+        }
+    out = get_settings().data_path / "eval" / "eval_judge.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+
+    for sid, v in result.items():
+        print(f"[화주 {sid}] 정답 {v['gold_rows']}행 · 우리 {v['our_rows']}행 · 짝 {v['paired']}행")
+        for col, f in v["fields"].items():
+            rate = "-" if f["rate"] is None else f"{f['rate'] * 100:.0f}%"
+            print(f"  {col[:14]:<14} {f['matched']}/{f['compared']} {rate} {f.get('miss') or ''}")
+    print(f"저장: {out}")
+
+
+if __name__ == "__main__":
+    main()
