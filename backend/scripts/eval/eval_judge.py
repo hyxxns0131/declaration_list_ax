@@ -232,7 +232,9 @@ def match_rows(ours: list, gold: list[dict]) -> list[tuple[object, dict]]:
     return pairs
 
 
-TIME_TAGS = ("정답 실적 지금 만료", "신고 당시 없던 실적")  # 시점 차이: 프로그램 오류로 세지 않는다
+MANUAL_ADJUST = "실무 수기 조정(서류 값과 다름)"
+# 비교에서 빼는 차이: 시점 차이 + 실무가 서류 밖에서 고친 값 (프로그램 오류로도, 맞음으로도 세지 않는다)
+TIME_TAGS = ("정답 실적 지금 만료", "신고 당시 없던 실적", MANUAL_ADJUST)
 OURS_CORRECT = "정답지 오류(담당자 확인)"
 
 
@@ -358,6 +360,7 @@ def compare(
     recs: dict | None = None,
     use_ai: bool = False,
     ours_correct: set[str] | None = None,
+    manual_adjust: set[str] | None = None,
 ) -> dict:
     recs = recs or {}
     known = set(recs)
@@ -376,15 +379,21 @@ def compare(
             n += 1
             oc = ours_correct or set()
             rid = r.row_id  # type: ignore[attr-defined]
-            trusted = got != want and (
-                rid in oc
-                or any(x.startswith(rid + ":") and col.startswith(x.split(":", 1)[1]) for x in oc)
-            )
+
+            def _hit(keys: set[str], rid: str = rid, col: str = col) -> bool:
+                return rid in keys or any(
+                    x.startswith(rid + ":") and col.startswith(x.split(":", 1)[1]) for x in keys
+                )
+
+            adjusted = got != want and _hit(manual_adjust or set())
+            trusted = got != want and not adjusted and _hit(oc)
             ok += int(got == want or trusted)
             ai_ok += int(ai == want or trusted)
             edited += int(bool(cell and cell.final_value is not None))
             if got != want:
-                if trusted:
+                if adjusted:
+                    tag = MANUAL_ADJUST
+                elif trusted:
                     tag = OURS_CORRECT
                 elif col == C_RECORD:
                     tag = record_reason(
@@ -446,6 +455,11 @@ def main() -> None:
         help="'다른 실적 고름' 행만 OpenAI로 평가(참고 의견, 일치율과 따로). 기본 끔",
     )
     ap.add_argument(
+        "--manual-adjust",
+        default="",
+        help="실무가 서류 값에 따로 더하는 등 손으로 고친 칸(쉼표, 'row_id:칸 이름 앞부분'). 비교에서 뺀다",
+    )
+    ap.add_argument(
         "--ours-correct",
         default="",
         help="정답지가 틀리고 우리 값이 맞다고 담당자가 확인한 칸(쉼표). 'row_id:칸 이름 앞부분'(예 abc:재질 구분), row_id만 쓰면 그 행 전부",
@@ -472,6 +486,7 @@ def main() -> None:
                 recs,
                 use_ai=a.ai,
                 ours_correct={x.strip() for x in a.ours_correct.split(",") if x.strip()},
+                manual_adjust={x.strip() for x in a.manual_adjust.split(",") if x.strip()},
             ),
         }
         result[sid]["summary"] = summary(result[sid]["fields"])
@@ -488,7 +503,7 @@ def main() -> None:
             if "ai_rate" in f and f["ai_rate"] is not None:
                 extra = f" · 프로그램 값만 {f['ai_rate'] * 100:.0f}% · 사람이 고친 칸 {f['edited']}"
             if f.get("fair_rate") is not None:
-                extra += f" · 시점 차이(만료·신고 뒤 승인) 빼면 {f['fair_rate'] * 100:.0f}%"
+                extra += f" · 시점 차이·수기 조정 빼면 {f['fair_rate'] * 100:.0f}%"
             print(
                 f"  {col[:14]:<14} {f['matched']}/{f['compared']} {rate}{extra} {f.get('miss') or ''}"
             )
@@ -509,7 +524,7 @@ def main() -> None:
             print(
                 f"  [요약] {label} {sm['cells']}칸 중 {sm['matched']}칸 일치 {sm['rate'] * 100:.0f}%"
                 f" (95% 범위 {sm['ci95'][0] * 100:.0f}~{sm['ci95'][1] * 100:.0f}%)"
-                f" · 시점 차이(만료·신고 뒤 승인) 빼면 {ne['matched']}/{ne['cells']} {(ne['rate'] or 0) * 100:.0f}%"
+                f" · 시점 차이·수기 조정 빼면 {ne['matched']}/{ne['cells']} {(ne['rate'] or 0) * 100:.0f}%"
                 f" (95% 범위 {ne['ci95'][0] * 100:.0f}~{ne['ci95'][1] * 100:.0f}%)"
             )
     print(f"저장: {out}")
