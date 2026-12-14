@@ -472,6 +472,16 @@ def main() -> None:
             print(
                 f"  {col[:14]:<14} {f['matched']}/{f['compared']} {rate}{extra} {f.get('miss') or ''}"
             )
+            if col in EXTRA:  # 값 대신 형식만 (예시 3개)
+                for d in f.get("detail", [])[:3]:
+                    print(f"      형식 정답 [{shape(d['gold'])}] ↔ 우리 [{shape(d['ours'])}]")
+            for k, d in enumerate(x for x in f.get("detail", []) if x.get("check")):
+                print(f"    다른 실적 고름 #{k + 1}: " + " / ".join(d["check"]))
+                if "ai" in d:
+                    ai = d["ai"]
+                    print(
+                        f"      AI 판정: {ai.get('verdict')} · 규칙 제안: {ai.get('rule_hint') or '-'}"
+                    )
         for label, sm in (("판단 칸", v["summary"]), ("전체 칸", v["summary_all"])):
             if not sm["cells"]:
                 continue
