@@ -166,22 +166,28 @@ def match_rows(ours: list, gold: list[dict]) -> list[tuple[object, dict]]:
 def compare(pairs: list[tuple[object, dict]]) -> dict:
     fields = {}
     for col, fn in COMPARE.items():
-        n = ok = 0
+        n = ok = ai_ok = edited = 0
         why: Counter = Counter()
         for r, g in pairs:
             want = fn(g.get(col))
             if not want:
                 continue
-            got = fn(r.val(col))  # type: ignore[attr-defined]
+            cell = r.cells.get(col)  # type: ignore[attr-defined]
+            got = fn(cell.value if cell else None)
+            ai = fn(cell.ai_value if cell else None)  # 프로그램이 낸 값 (사람이 고치기 전)
             n += 1
-            if got == want:
-                ok += 1
-            else:
+            ok += int(got == want)
+            ai_ok += int(ai == want)
+            edited += int(bool(cell and cell.final_value is not None))
+            if got != want:
                 why["비어 있음" if not got else "값 다름"] += 1
         fields[col] = {
             "compared": n,
             "matched": ok,
             "rate": round(ok / n, 3) if n else None,
+            "ai_matched": ai_ok,
+            "ai_rate": round(ai_ok / n, 3) if n else None,
+            "edited": edited,
             "miss": dict(why),
         }
     # 신고건 묶음: 짝지은 행 두 개씩, '같은 신고건인가'가 정답과 같은 비율
@@ -228,7 +234,12 @@ def main() -> None:
         print(f"[화주 {sid}] 정답 {v['gold_rows']}행 · 우리 {v['our_rows']}행 · 짝 {v['paired']}행")
         for col, f in v["fields"].items():
             rate = "-" if f["rate"] is None else f"{f['rate'] * 100:.0f}%"
-            print(f"  {col[:14]:<14} {f['matched']}/{f['compared']} {rate} {f.get('miss') or ''}")
+            extra = ""
+            if "ai_rate" in f and f["ai_rate"] is not None:
+                extra = f" · 프로그램 값만 {f['ai_rate'] * 100:.0f}% · 사람이 고친 칸 {f['edited']}"
+            print(
+                f"  {col[:14]:<14} {f['matched']}/{f['compared']} {rate}{extra} {f.get('miss') or ''}"
+            )
     print(f"저장: {out}")
 
 
