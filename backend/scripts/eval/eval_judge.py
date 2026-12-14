@@ -30,6 +30,7 @@ from app.core import llm  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
 from app.core.schema.history import (  # noqa: E402
     C_BL,
+    C_CARGO,
     C_MAKER,
     C_MATERIAL,
     C_NAME_KO,
@@ -112,6 +113,8 @@ def norm_vessel(v: object) -> str:
 
 EXTRA = {c: norm_any for c in COLUMNS if c not in COMPARE and c not in SKIP_COLUMNS}
 EXTRA[C_VESSEL] = norm_vessel
+# 화물관리번호: 정답 시트는 하이픈(MRN-MSN-HSN)으로 나눠 적고 우리는 붙여 적는다 → 하이픈 빼고 비교
+EXTRA[C_CARGO] = lambda v: _clean(str(v or "").replace("-", ""))
 
 
 # ---------- 정답 시트 읽기 ----------
