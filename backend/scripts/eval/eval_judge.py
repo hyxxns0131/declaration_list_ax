@@ -250,6 +250,36 @@ def ai_review(row: object, g: dict, our_cell: object, recs: dict) -> RecordRevie
     return llm.call_structured("a3_judge/eval_record_choice", 1, inputs, RecordReview)
 
 
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% 신뢰구간(윌슨). 표본이 작을 때 '진짜 정확도가 이 범위 안일 가능성이 높다'는 뜻."""
+    if not n:
+        return (0.0, 0.0)
+    p = k / n
+    d = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / d
+    h = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / d
+    return (round(c - h, 3), round(c + h, 3))
+
+
+def summary(fields: dict) -> dict:
+    """발표용: 판단 칸 전체(재질·실적·제조사·재질 구분) 프로그램 값 정확도 + 신뢰구간."""
+    n = k = expired = 0
+    for col in COMPARE:
+        f = fields.get(col) or {}
+        n += f.get("compared", 0)
+        k += f.get("ai_matched", 0)
+        expired += (f.get("miss") or {}).get("정답 실적 지금 만료", 0)
+    out = {"cells": n, "matched": k, "rate": round(k / n, 3) if n else None, "ci95": wilson(k, n)}
+    m = n - expired
+    out["no_expired"] = {
+        "cells": m,
+        "matched": k,
+        "rate": round(k / m, 3) if m else None,
+        "ci95": wilson(k, m),
+    }
+    return out
+
+
 def compare(
     pairs: list[tuple[object, dict]], recs: dict | None = None, use_ai: bool = False
 ) -> dict:
@@ -347,6 +377,7 @@ def main() -> None:
             "paired": len(pairs),
             "fields": compare(pairs, recs, use_ai=a.ai),
         }
+        result[sid]["summary"] = summary(result[sid]["fields"])
     out = get_settings().data_path / "eval" / "eval_judge.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -362,6 +393,15 @@ def main() -> None:
                 extra += f" · 지금 만료된 정답 빼면 {f['fair_rate'] * 100:.0f}%"
             print(
                 f"  {col[:14]:<14} {f['matched']}/{f['compared']} {rate}{extra} {f.get('miss') or ''}"
+            )
+        sm = v["summary"]
+        if sm["cells"]:
+            ne = sm["no_expired"]
+            print(
+                f"  [요약] 판단 칸 {sm['cells']}칸 중 {sm['matched']}칸 일치 {sm['rate'] * 100:.0f}%"
+                f" (95% 범위 {sm['ci95'][0] * 100:.0f}~{sm['ci95'][1] * 100:.0f}%)"
+                f" · 지금 만료된 정답 빼면 {ne['matched']}/{ne['cells']} {(ne['rate'] or 0) * 100:.0f}%"
+                f" (95% 범위 {ne['ci95'][0] * 100:.0f}~{ne['ci95'][1] * 100:.0f}%)"
             )
     print(f"저장: {out}")
 
