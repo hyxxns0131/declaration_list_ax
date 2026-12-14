@@ -35,6 +35,7 @@ from app.core.schema.history import (  # noqa: E402
     C_NAME_KO,
     C_RECORD,
     C_SPEC,
+    C_VESSEL,
     COLUMNS,
 )
 from app.core.storage import work_db  # noqa: E402
@@ -102,7 +103,15 @@ SKIP_COLUMNS = {
     "승인번호",
     "비고",
 }
+
+
+def norm_vessel(v: object) -> str:
+    """모선명: 정답 시트는 '배 이름 / 항차'(예 '… / 9999A'), 우리는 배 이름만 → '/' 앞만 비교."""
+    return _clean(str(v or "").split("/")[0])
+
+
 EXTRA = {c: norm_any for c in COLUMNS if c not in COMPARE and c not in SKIP_COLUMNS}
+EXTRA[C_VESSEL] = norm_vessel
 
 
 # ---------- 정답 시트 읽기 ----------
