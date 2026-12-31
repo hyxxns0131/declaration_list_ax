@@ -1,0 +1,26 @@
+검역리스트 사용방법
+
+[처음 한 번]
+1. zip 압축을 풉니다. 바탕화면이나 문서 폴더에 두세요. (Program Files 안에는 두지 마세요)
+2. 검역리스트.exe 를 더블클릭합니다.
+   Windows 보안 경고가 나오면, 받은 곳이 맞는지 확인한 뒤 [추가 정보] > [실행]을 누릅니다.
+3. 설정 파일(.env)이 만들어지고 메모장이 열립니다. 아래 값을 = 뒤에 넣고 저장합니다.
+   ADMIN_USERNAME  로그인 아이디
+   ADMIN_PASSWORD  로그인 비밀번호 (12자 이상)
+   OPENAI_API_KEY  OpenAI API 키
+4. 검역리스트.exe 를 다시 더블클릭하면 브라우저에 로그인 화면이 열립니다.
+
+[매일 쓸 때]
+- 검역리스트.exe 를 더블클릭합니다. 검은 창은 쓰는 동안 열어 두고, 끝나면 닫습니다.
+- 바탕화면에서 켜려면 exe의 '바로 가기'를 만드세요. exe만 따로 옮기면 실행되지 않습니다.
+
+[선택 기능] 아래 값이 없으면 해당 기능만 쓸 수 없습니다. 이름과 설명은 .env 안에 있습니다.
+- 구글 드라이브: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, DRIVE_WRITE_FOLDER_ID 를 넣고
+  '구글로그인.bat'을 한 번 실행합니다.
+- 유니패스 실제 조회: UNIPASS_MODE=live 와 UNIPASS_ 로 시작하는 키
+- 법령·식약처 조회: LAW_API_OC, MFDS_..., FOODSAFETY_API_KEY
+- 재질 코드 등 공용 데이터: SUPABASE_URL, SUPABASE_ANON_KEY
+
+[주의]
+- .env, data 폴더, token.json에는 비밀번호와 업무 자료가 들어 있습니다. 다른 사람에게 보내지 마세요.
+- 새 버전을 받으면 .env, data 폴더, token.json을(를) 새 폴더로 복사하면 이어서 쓸 수 있습니다.
