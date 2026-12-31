@@ -26,15 +26,19 @@ def test_is_dev(env, dev):
 def test_dev_code_format():
     assert idt.check_code_format("TEST000000003", True, CFG) is None
     assert idt.check_code_format("", True, CFG) == idt.REQUIRED
-    for bad in ("TEST00000003", "TEST0000000031", "ABCD000000003", "TEST00000000A"):
+    # 형식 제한 없음(이관용, 2027-01-01): 빈칸·너무 긴 값·꺾쇠·제어 문자만 막는다
+    for ok in ("TEST00000003", "ABCD000000003", "가상상사1234567", "가-1"):
+        assert idt.check_code_format(ok, True, CFG) is None
+        assert idt.check_code_format(ok, False, CFG) is None
+    for bad in ("A" * 51, "AB<C>", "AB\x07C"):
         assert idt.check_code_format(bad, True, CFG) == idt.FORMAT
 
 
 def test_prod_blocks_test_and_unknown_format():
-    assert idt.check_code_format("TEST000000003", False, CFG) == idt.PROD_TEST_BLOCKED
-    assert (
-        idt.check_code_format("ABCDE1234567890", False, CFG) == idt.PROD_NOT_READY
-    )  # prod_pattern 미확정
+    # 설정으로 다시 조일 수 있다: 가상 부호 막기, 형식 미확정이면 막기
+    strict = {**CFG, "blocked_prefixes_in_prod": ["TEST"], "prod_pattern": None}
+    assert idt.check_code_format("TEST000000003", False, strict) == idt.PROD_TEST_BLOCKED
+    assert idt.check_code_format("ABCDE1234567890", False, strict) == idt.PROD_NOT_READY
     cfg = {**CFG, "prod_pattern": "^[A-Z0-9]{15}$"}
     assert idt.check_code_format("ABCDE1234567890", False, cfg) is None
     assert idt.check_code_format("ABC", False, cfg) == idt.FORMAT

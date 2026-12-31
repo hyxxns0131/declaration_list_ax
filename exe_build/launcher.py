@@ -8,6 +8,7 @@ import json
 import mimetypes
 import os
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -144,7 +145,11 @@ def serve() -> None:
     import uvicorn
     from fastapi.staticfiles import StaticFiles
 
+    from app.core.config import get_settings
     from app.main import app
+
+    # 공개 재질 코드·약어(식약처 성분코드): Supabase가 없으면 프로그램이 이 파일을 읽는다
+    shutil.copyfile(BUNDLE / "seed" / "public_seed.sql", get_settings().data_path / "public_seed.sql")
 
     # Windows 레지스트리에 따라 js가 text/plain으로 나가 화면이 안 뜨는 일을 막는다
     mimetypes.add_type("text/javascript", ".js")

@@ -22,6 +22,7 @@ ROOT = HERE.parent
 BACKEND = ROOT / "backend"
 FRONT = ROOT / "frontend"
 OUT = HERE / "dist" / NAME
+BLANK_KEYS = {"SUPABASE_URL"}  # 이관본에는 우리 팀 Supabase 주소를 넣지 않는다
 FORBIDDEN = {".env", ".env.local", "credentials.json", "token.json", "mask_names.json"}
 
 
@@ -68,6 +69,7 @@ def build_exe() -> None:
     for d in ["prompts", "rules", "templates"]:
         copy_tracked(f"backend/{d}", stage / d)
         args += ["--add-data", f"{stage / d}{os.pathsep}{d}"]
+    args += ["--add-data", f"{HERE / 'seed'}{os.pathsep}seed"]
     for p in tracked("backend/app"):
         if p.suffix not in (".py", "") and "tests" not in p.parts:
             args += ["--add-data", f"{p}{os.pathsep}{p.parent.relative_to(BACKEND)}"]
@@ -90,6 +92,8 @@ def clean_env_example() -> str:
             value, note = "", value.lstrip("# ")
         if note:
             out.append(f"# {note}")
+        if key in BLANK_KEYS:
+            value = ""
         out.append(f"{key}={value}")
     return "\n".join(out) + "\n"
 
@@ -112,6 +116,41 @@ def check_no_secrets() -> None:
 def get(path: str, port: int) -> tuple[int, bytes, str]:
     with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5) as r:
         return r.status, r.read(), r.headers.get("content-type", "")
+
+
+def call(method: str, path: str, token: str, body: bytes | None = None, kind: str = "") -> dict:
+    headers = {"Authorization": f"Bearer {token}"}
+    if kind:
+        headers["Content-Type"] = kind
+    url = f"http://127.0.0.1:{PORT}/api{path}"
+    req = urllib.request.Request(url, body, headers, method=method)
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return json.load(r)
+
+
+def check_without_supabase(token: str) -> None:
+    """Supabase 없이: 화주 등록(형식 자유) → 가릴 이름 목록 생김 → 서류 올리기 → 검역이력 행."""
+    before = call("GET", "/core/connections", token)["mask_names"]
+    assert not before["exists"], "등록 전인데 화주명 목록이 있음"
+    new = json.dumps({"customs_code": "가상상사1234567", "shipper_name": "가상상사"}).encode()
+    call("POST", "/settings/shippers", token, new, "application/json")
+    names = [s["display_name"] for s in call("GET", "/core/shippers", token)]
+    assert len(names) == 3, names
+    after = call("GET", "/core/connections", token)["mask_names"]
+    assert after["exists"] and after["count"] == 1, after
+    print("화주 등록·화주명 목록 OK")
+    line = "----exe-smoke"
+    parts = [f'--{line}\r\nContent-Disposition: form-data; name="shipper_id"\r\n\r\nA\r\n'.encode()]
+    for f in sorted((ROOT / "samples/A/BL-TEST-001").glob("*.xlsx")):
+        head = f'--{line}\r\nContent-Disposition: form-data; name="files"; filename="{f.name}"\r\n'
+        parts.append(f"{head}Content-Type: application/octet-stream\r\n\r\n".encode())
+        parts.append(f.read_bytes() + b"\r\n")
+    parts.append(f"--{line}--\r\n".encode())
+    kind = f"multipart/form-data; boundary={line}"
+    out = call("POST", "/reader/upload", token, b"".join(parts), kind)
+    assert out["bl_no"] == "BLTEST001", out
+    assert "BLTEST001" in json.dumps(call("GET", "/history?shipper_id=A", token)), "검역이력 행 없음"
+    print("서류 올리기·검역이력 OK")
 
 
 def smoke_test() -> None:
@@ -156,9 +195,12 @@ def smoke_test() -> None:
                 {"content-type": "application/json"},
             )
             with urllib.request.urlopen(req, timeout=10) as r:
-                assert r.status == 200
+                token = json.load(r)["token"]
             print("로그인 OK")
+            check_without_supabase(token)
             assert list((home / "data").glob("*.db")), "data 폴더에 DB가 없음"
+            seed = (home / "data" / "public_seed.sql").read_text(encoding="utf-8")
+            assert seed.count("material_codes(") == 135, "재질 코드 파일"
         finally:
             proc.kill()
             proc.wait()
