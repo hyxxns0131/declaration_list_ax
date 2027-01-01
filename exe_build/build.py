@@ -95,6 +95,9 @@ def clean_env_example() -> str:
         if key in BLANK_KEYS:
             value = ""
         out.append(f"{key}={value}")
+        if key == "DRIVE_WRITE_FOLDER_ID":
+            out.append("# 드라이브에 새로 만드는 폴더·파일 이름 앞에 붙일 글자. 비우면 붙이지 않는다")
+            out.append("DRIVE_NEW_NAME_PREFIX=")
     return "\n".join(out) + "\n"
 
 
