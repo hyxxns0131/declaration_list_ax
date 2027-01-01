@@ -22,7 +22,7 @@ ROOT = HERE.parent
 BACKEND = ROOT / "backend"
 FRONT = ROOT / "frontend"
 OUT = HERE / "dist" / NAME
-BLANK_KEYS = {"SUPABASE_URL"}  # 이관본에는 우리 팀 Supabase 주소를 넣지 않는다
+FORBIDDEN_DIRS = {"samples", "supabase"}  # 예시 서류·DB 정의는 전달하지 않는다
 FORBIDDEN = {".env", ".env.local", "credentials.json", "token.json", "mask_names.json"}
 
 
@@ -92,19 +92,20 @@ def clean_env_example() -> str:
             value, note = "", value.lstrip("# ")
         if note:
             out.append(f"# {note}")
-        if key in BLANK_KEYS:
-            value = ""
         out.append(f"{key}={value}")
         if key == "DRIVE_WRITE_FOLDER_ID":
             out.append("# 드라이브에 새로 만드는 폴더·파일 이름 앞에 붙일 글자. 비우면 붙이지 않는다")
             out.append("DRIVE_NEW_NAME_PREFIX=")
-    return "\n".join(out) + "\n"
+    # Supabase는 이 프로그램의 이관본에서 쓰지 않는다: 마지막 '6. Supabase' 묶음을 통째로 뺀다
+    at = next(i for i, x in enumerate(out) if x.startswith("# 6. Supabase"))
+    text = "\n".join(out[: at - 1]).replace(" (공개 정보 → Supabase 적재 대상)", "")
+    text = text.replace(", Supabase 읽기만", "").rstrip() + "\n"
+    assert "supabase" not in text.lower(), "설정 양식에 Supabase가 남아 있음"
+    return text
 
 
 def add_side_files() -> None:
-    for folder in ["samples"]:  # exe 옆에서 찾는 폴더
-        copy_tracked(folder, OUT / folder)
-    (OUT / ".env.example").write_text(clean_env_example(), encoding="utf-8")
+    (OUT / "env.example").write_text(clean_env_example(), encoding="utf-8")
     shutil.copy2(HERE / "사용방법.txt", OUT / "사용방법.txt")
     shutil.copy2(HERE / "구글로그인.bat", OUT / "구글로그인.bat")
 
@@ -112,6 +113,8 @@ def add_side_files() -> None:
 def check_no_secrets() -> None:
     bad = [p for p in OUT.rglob("*") if p.name in FORBIDDEN or p.suffix in (".db", ".pem", ".key")]
     bad = [p for p in bad if p.name != "cacert.pem"]
+    bad += [p for p in OUT.rglob("*") if p.is_dir() and p.name in FORBIDDEN_DIRS]
+    bad += [p for p in OUT.rglob("*.xlsx")]
     if bad:
         raise SystemExit(f"전달 폴더에 있으면 안 되는 파일: {bad}")
 
@@ -142,9 +145,12 @@ def check_without_supabase(token: str) -> None:
     after = call("GET", "/core/connections", token)["mask_names"]
     assert after["exists"] and after["count"] == 1, after
     print("화주 등록·화주명 목록 OK")
+    docs = sorted((ROOT / "samples/A/BL-TEST-001").glob("*.xlsx"))
+    if not docs:  # 전달용 소스코드에는 예시 서류가 없다
+        return
     line = "----exe-smoke"
     parts = [f'--{line}\r\nContent-Disposition: form-data; name="shipper_id"\r\n\r\nA\r\n'.encode()]
-    for f in sorted((ROOT / "samples/A/BL-TEST-001").glob("*.xlsx")):
+    for f in docs:
         head = f'--{line}\r\nContent-Disposition: form-data; name="files"; filename="{f.name}"\r\n'
         parts.append(f"{head}Content-Type: application/octet-stream\r\n\r\n".encode())
         parts.append(f.read_bytes() + b"\r\n")
@@ -168,6 +174,7 @@ def smoke_test() -> None:
         subprocess.run([str(exe)], env=env, check=True, timeout=120)
         dotenv = home / ".env"
         text = dotenv.read_text(encoding="utf-8")
+        assert (home / "env.example").exists(), "env.example 없음"
         assert re.search(r"^AUTH_SECRET_KEY=\S{40,}$", text, re.M), "AUTH_SECRET_KEY 자동 생성 실패"
         text = re.sub(r"^ADMIN_USERNAME=.*$", "ADMIN_USERNAME=smoke", text, flags=re.M)
         text = re.sub(r"^ADMIN_PASSWORD=.*$", "ADMIN_PASSWORD=smoke-test-1234", text, flags=re.M)

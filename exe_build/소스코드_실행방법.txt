@@ -1,0 +1,33 @@
+검역리스트 소스코드 실행방법 (Windows)
+
+프로그램을 쓰기만 하려면 검역리스트.zip의 exe를 쓰면 됩니다. 이 폴더는 코드를 고치거나 유지보수할 때 씁니다.
+
+[준비] Python 3.12, Node.js 22를 설치합니다.
+
+[1. 설정]
+env.example을 복사해 이름을 .env로 바꾸고 아래 값을 = 뒤에 넣습니다. .env는 이 폴더 맨 위에 둡니다.
+   ADMIN_USERNAME   로그인 아이디
+   ADMIN_PASSWORD   로그인 비밀번호 (12자 이상)
+   AUTH_SECRET_KEY  아무 영문·숫자로 32자 이상 (로그인 서명용)
+   OPENAI_API_KEY   OpenAI API 키
+나머지 값은 비워 둬도 실행됩니다. 이름마다 설명이 적혀 있습니다.
+
+[2. 서버 켜기] 이 폴더에서 명령 프롬프트를 열고
+   mkdir data
+   copy exe_build\seed\* data\
+   cd backend
+   py -3.12 -m venv .venv
+   .venv\Scripts\activate
+   pip install -r requirements.txt
+   uvicorn app.main:app --port 8000
+
+[3. 화면 켜기] 명령 프롬프트를 하나 더 열고
+   cd frontend
+   npm ci
+   npm run dev
+브라우저에서 http://localhost:3000 을 엽니다.
+
+[참고]
+- 검역리스트와 주간보고서는 같은 8000번을 쓰므로 소스코드로는 하나씩 켭니다. (exe는 같이 켜도 됩니다)
+- 예시 서류를 뺐기 때문에 자동 테스트(pytest) 일부는 실행되지 않습니다.
+- .env에는 비밀번호와 키가 들어 있으니 다른 사람에게 보내지 마세요.

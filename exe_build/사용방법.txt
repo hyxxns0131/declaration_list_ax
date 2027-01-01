@@ -4,7 +4,7 @@
 1. zip 압축을 풉니다. 바탕화면이나 문서 폴더에 두세요. (Program Files 안에는 두지 마세요)
 2. 검역리스트.exe 를 더블클릭합니다.
    Windows 보안 경고가 나오면, 받은 곳이 맞는지 확인한 뒤 [추가 정보] > [실행]을 누릅니다.
-3. 설정 파일(.env)이 만들어지고 메모장이 열립니다. 아래 값을 = 뒤에 넣고 저장합니다.
+3. env.example을 바탕으로 설정 파일(.env)이 자동으로 만들어지고 메모장이 열립니다. 아래 값을 = 뒤에 넣고 저장합니다.
    ADMIN_USERNAME  로그인 아이디
    ADMIN_PASSWORD  로그인 비밀번호 (12자 이상)
    OPENAI_API_KEY  OpenAI API 키
@@ -24,7 +24,6 @@
 - 유니패스 실제 조회: UNIPASS_MODE=live 와 UNIPASS_ 로 시작하는 키
 - 법령·식약처 조회: LAW_API_OC, MFDS_..., FOODSAFETY_API_KEY
 - 재질 코드와 약어, 공전 원문(기구 및 용기·포장의 기준 및 규격 제2026-72호)은 프로그램에 들어 있습니다.
-  SUPABASE_ 항목은 비워 둡니다.
 
 [구글 드라이브 연결] 귀사의 구글 계정으로 연결합니다.
 1. 구글 클라우드 콘솔에서 '데스크톱 앱' OAuth 클라이언트를 만들고 Drive API와 Sheets API를 켭니다.

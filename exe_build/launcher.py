@@ -58,13 +58,13 @@ def prepare_console() -> None:
 
 
 def ensure_env() -> None:
-    """.env가 없으면 .env.example로 만들고 메모장으로 연다. 로그인 서명 키는 PC마다 새로 만든다."""
+    """.env가 없으면 env.example로 만들고 메모장으로 연다. 로그인 서명 키는 PC마다 새로 만든다."""
     env = HOME / ".env"
     if env.exists():
         return
     if (HOME / ".env.txt").exists():
         stop("설정 파일 이름이 '.env.txt'로 되어 있습니다. 이름을 '.env'로 바꾼 뒤 다시 실행하세요.")
-    lines = (HOME / ".env.example").read_text(encoding="utf-8").splitlines()
+    lines = (HOME / "env.example").read_text(encoding="utf-8").splitlines()
     lines = [
         f"AUTH_SECRET_KEY={secrets.token_urlsafe(48)}" if x.strip() == "AUTH_SECRET_KEY=" else x
         for x in lines
