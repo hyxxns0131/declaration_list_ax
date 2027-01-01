@@ -19,7 +19,15 @@ from pathlib import Path
 import httpx
 
 from app.core.config import get_settings
-from app.core.masking import added_file, all_names, load_added, load_names, mask_file
+from app.core.masking import (
+    added_file,
+    all_names,
+    load_added,
+    load_names,
+    mask_file,
+    registered_names,
+    standalone,
+)
 
 RETRY_SEC = 30 * 60
 _LOCK = threading.Lock()
@@ -181,6 +189,42 @@ def build(token: str) -> dict[str, list[str]]:
     return out
 
 
+def _is_label(name: str) -> bool:
+    """칸 제목이 값으로 잘못 잡힌 것(예: CONSIGNEE 옆 칸의 'NOTIFY PARTY')."""
+    return any(p.match(name) for p in (PARTY, NOTIFY, OTHER))
+
+
+def party_names(text: str) -> list[str]:
+    """서류 한 건의 수하인·구매자·수입자 칸에 적힌 회사 표기(영문 등). 화면에 등록한 화주명과 표기가 달라도 가리려고 쓴다.
+    수출자·제조사 쪽에도 나오는 이름은 뺀다(제조사 판독이 막히지 않게)."""
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    other = {_norm(SUFFIX.sub(" ", v)) for v in _values(lines, OTHER)}
+    out: set[str] = set()
+    for name in _values(lines, PARTY):
+        core = re.sub(r"\s+", " ", SUFFIX.sub(" ", name).strip(" .,"))
+        if not _ok(name) or _is_label(name) or _norm(core) in other:
+            continue
+        if len(name.split()) > 8 or len(_norm(name)) > 50:
+            continue
+        out.add(name)
+        if _ok(core) and len(_norm(core)) > 3:
+            out.add(core)
+    return sorted(out, key=len, reverse=True)
+
+
+def names_for_document(shipper_id: str, text: str, names: list[str]) -> tuple[list[str], bool]:
+    """Supabase 없이 쓰는 PC: (이 서류에서 가릴 이름, 서류 안에서 화주명을 찾았는지).
+    찾은 표기는 PC 전용 목록에 남겨 뒤 단계(서류 대조 등)의 AI 전송에서도 가린다."""
+    found = party_names(text)
+    if found:
+        add(shipper_id, found)
+    known = set(names) | set(all_names())
+    merged = sorted(known | set(found), key=len, reverse=True)
+    flat = _norm(text)
+    seen = any(_norm(n) and _norm(n) in flat for n in known)
+    return merged, seen or any(SUFFIX.search(n) for n in found)
+
+
 def _generic_words() -> set[str]:
     """흔한 낱말·서류 라벨: 이 저장소의 코드·가상 샘플·프롬프트에 통째로 나오는 낱말과 라벨 문구.
     이것과 같은 '이름'은 실제 회사명이 아니라 라벨(PORT OF DISCHARGE 등)이 잘못 잡힌 것이라 뺀다(11/26 dev 점검)."""
@@ -276,6 +320,9 @@ def status() -> dict:
     """연결 설정 화면용: 있음/없음과 개수만."""
     names = load_names()
     n = sum(len(v) for v in names.values())
+    if not n and standalone():  # Supabase 없이 쓰는 PC: 화면에서 등록한 화주명
+        names = {x: [x] for x in registered_names()}
+        n = len(names)
     return {
         "exists": n > 0,
         "count": n,

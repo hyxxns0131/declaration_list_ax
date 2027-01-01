@@ -68,9 +68,17 @@ SEED_PATTERNS = {
 
 
 def _seed_rows(table: str) -> list[dict[str, Any]]:
-    """PM PC의 data/public_seed.sql(build_public_seed.py 결과)에서 공개 표 읽기. 없으면 빈 목록."""
+    """PM PC의 data/public_seed.sql(build_public_seed.py 결과)에서 공개 표 읽기. 없으면 빈 목록.
+    공전 원문(공개 고시)은 길어서 data/public_law.json에 따로 둔다(이관용 exe가 넣어 준다)."""
+    import json
     import re
 
+    if table == "law_documents":
+        law = get_settings().data_path / "public_law.json"
+        try:
+            return json.loads(law.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
     pat = SEED_PATTERNS.get(table)
     path = get_settings().data_path / "public_seed.sql"
     if not pat or not path.exists():

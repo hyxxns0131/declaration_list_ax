@@ -284,13 +284,24 @@ def _extract_grid(
     forced_type: str | None = None,
 ) -> ParsedDocument:
     """격자(엑셀 시트·PDF 표) + 글자 → 판별·규칙 추출·빈 칸 AI 보충."""
+    from app.core import masking
+
     ext = path.suffix.lower()
+    # Supabase 없이 쓰는 PC(이관용): 가릴 이름이 '등록한 화주명'뿐이라 서류의 영문 표기 등을 여기서 더 찾는다.
+    # 글자가 있는데도 화주명을 못 찾으면 가렸다고 볼 수 없으므로 AI로 보내지 않는다
+    unmasked = False
+    if masking.standalone() and mask and not masking.base_names():
+        from app.core.mask_names import names_for_document
+
+        body = "\n".join(x for x in (text, grid_text(grid)) if x.strip())
+        mask, seen = names_for_document(doc.shipper_id, body, mask)
+        unmasked = bool(body.strip()) and not seen
     res = parse_grid(grid)
     head = res.head_text or text[:300]
     doc_type = (
         forced_type
         or classify(filename, head)
-        or classify_with_ai(filename, head or text[:1500], mask)
+        or (None if unmasked else classify_with_ai(filename, head or text[:1500], mask))
     )
     if doc_type is None and ext == ".pdf" and not text.strip():
         # 글자 없는 스캔본: AI를 쓸 수 있으면 화주명을 가린 첫 쪽 그림으로 종류를 묻는다(못 가리면 묻지 않음)
@@ -324,6 +335,8 @@ def _extract_grid(
         if scanned:
             doc.warnings.append(AI_OFF_WARNING)
         _note_blocked(doc)
+    elif unmasked and (scanned or needs_lines or missing_head):
+        doc.warnings.append(NOT_MASKED_WARNING)
     elif scanned or needs_lines or missing_head:
         # 엑셀은 격자를 탭 글자로, PDF는 글자 + (품목 줄이 필요하면) 이름을 가린 페이지 이미지
         ai_text = text if text.strip() else grid_text(grid)

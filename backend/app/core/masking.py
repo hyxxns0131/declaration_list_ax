@@ -87,10 +87,32 @@ def base_names() -> list[str]:
     return sorted({n for names in load_names().values() for n in names}, key=len, reverse=True)
 
 
+def standalone() -> bool:
+    """Supabase 없이 쓰는 PC(이관용 exe)인지: 주소나 읽기 키가 비어 있다. 이때만 화면에서 등록한 화주명을 목록으로 쓴다."""
+    from app.core.config import get_settings
+
+    s = get_settings()
+    return not (s.supabase_url and s.supabase_anon_key)
+
+
+def registered_names() -> list[str]:
+    """화면에서 등록해 지금 쓰는 화주의 화주명(DATA_DIR/shipper_registry.json, 읽기만)."""
+    import json
+
+    path = mask_file().with_name("shipper_registry.json")
+    try:
+        items = json.loads(path.read_text(encoding="utf-8"))["shippers"].values()
+    except (OSError, ValueError, KeyError, AttributeError):
+        return []
+    names = {str(e.get("shipper_name") or "").strip() for e in items if e.get("status") == "active"}
+    return sorted(names - {""}, key=len, reverse=True)
+
+
 def all_names() -> list[str]:
     """모든 화주의 이름(한 서류에 다른 화주 이름이 섞여도 가리도록 전부 쓴다). 새로 등록한 화주 이름 포함.
-    기본 목록이 없으면 빈 목록(새 화주 이름만으로는 AI 전송을 허용하지 않는다)."""
-    base = base_names()
+    기본 목록이 없으면 빈 목록(새 화주 이름만으로는 AI 전송을 허용하지 않는다).
+    Supabase 없이 쓰는 PC에서는 기본 목록을 만들 곳이 없으므로 화면에서 등록한 화주명을 기본 목록으로 쓴다."""
+    base = base_names() or (registered_names() if standalone() else [])
     if not base:
         return []
     added = {n for names in load_added().values() for n in names}

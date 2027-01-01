@@ -104,9 +104,8 @@ def test_new_shipper_starts_unset(env):
         ("", "C"),
         ("TEST000000003", ""),
         ("TEST000000003", "   "),
-        ("TEST00000003", "C"),
-        ("TEST0000000031", "C"),
-        ("ABCD000000003", "C"),
+        ("A" * 51, "C"),
+        ("AB<C>", "C"),
         ("TEST000000003", "가" * 101),
         ("TEST000000003", "한국<무역>"),
         ("TEST000000003", "한국\x07무역"),
@@ -351,10 +350,8 @@ def test_env_dev_and_prod(env, monkeypatch):
     _set_env(monkeypatch, "demo")
     assert service.create_shipper("TEST000000003", "C", env)["settings"]["shipper_id"] == "S0003"
     _set_env(monkeypatch, "prod")
-    e = _err(service.create_shipper, "TEST000000004", "D", env)
-    assert e.status == 400 and "가상(TEST)" in e.message
-    e = _err(service.create_shipper, "ABCDE1234567890", "D", env)
-    assert e.status == 400 and "확정되기 전" in e.message
+    out = service.create_shipper("가상상사1234567", "D", env)  # 형식 제한 없음(이관용)
+    assert out["settings"]["shipper_id"] == "S0004"
     assert service.check_new_shipper("TEST000000004", "D", env)["mode"] == "prod"
 
 

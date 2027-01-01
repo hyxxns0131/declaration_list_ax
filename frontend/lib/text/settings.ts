@@ -574,23 +574,22 @@ export const SETTINGS = {
   newShipper: {
     title: "신규 화주 추가",
     code: "사업자 통관고유부호",
-    codePlaceholder: "예: TEST000000003",
-    codeHelpDev: "개발용 가상 통관고유부호를 입력하세요.",
-    codeHelpProd:
-      "실제 통관고유부호 형식이 확정되기 전이라 운영 환경에서는 등록할 수 없습니다.",
+    codePlaceholder: "통관고유부호를 그대로 입력",
+    codeHelpDev: "이 PC에만 저장됩니다. 형식 제한은 없고, 중복 등록만 막습니다.",
+    codeHelpProd: "이 PC에만 저장됩니다. 형식 제한은 없고, 중복 등록만 막습니다.",
     name: "화주명",
     namePlaceholder: "예: 주식회사 한국무역",
     required: "*",
     defaultRules:
       "신규 화주는 모든 업무 규칙이 '미설정'으로 시작합니다. 등록 후 바로 열리는 화주설정에서 직접 정해 주세요.",
     checking: "확인 중…",
-    codeOk: "사용 가능한 가상 부호입니다.",
+    codeOk: "사용 가능한 부호입니다.",
     nameOk: "사용 가능한 화주명입니다.",
     // 사유 코드(백엔드 shippers/identity.py·service.py) → 문구
     codeReasons: {
       required: "통관고유부호를 입력해 주세요.",
       format:
-        "형식이 맞지 않습니다. 개발 환경에서는 TEST + 숫자 9자리(예: TEST000000003)만 쓸 수 있습니다.",
+        "50자를 넘거나 쓸 수 없는 글자(꺾쇠·제어 문자)가 있습니다.",
       // 삭제된 화주의 부호는 막지 않는다(새 화주로 등록, 12/10). 지금 쓰는 화주와 같을 때만
       duplicate: "현재 사용 중인 화주의 통관고유부호입니다.",
       // 12/11: 이 PC에서 지웠지만 팀 공유 화주 목록에는 아직 남은 화주의 부호(공유 목록 삭제 반영 전에는 등록 불가)
