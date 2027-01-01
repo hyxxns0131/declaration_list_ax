@@ -82,7 +82,9 @@ def build_exe() -> None:
 def clean_env_example() -> str:
     """값 뒤 설명('KEY=   # 설명')을 윗줄로 옮긴다. 그대로 두면 빈 값 대신 설명 글이 값으로 읽힌다."""
     out = []
-    for line in (ROOT / ".env.example").read_text(encoding="utf-8").splitlines():
+    source = (ROOT / ".env.example").read_text(encoding="utf-8")
+    has_prefix = "DRIVE_NEW_NAME_PREFIX=" in source
+    for line in source.splitlines():
         m = re.match(r"^([A-Z0-9_]+)=(.*?)(?:(?:^|\s+)#\s*(.*))?$", line)
         if not m:
             out.append(line)
@@ -93,11 +95,12 @@ def clean_env_example() -> str:
         if note:
             out.append(f"# {note}")
         out.append(f"{key}={value}")
-        if key == "DRIVE_WRITE_FOLDER_ID":
+        if key == "DRIVE_WRITE_FOLDER_ID" and not has_prefix:
             out.append("# 드라이브에 새로 만드는 폴더·파일 이름 앞에 붙일 글자. 비우면 붙이지 않는다")
             out.append("DRIVE_NEW_NAME_PREFIX=")
     # Supabase는 이 프로그램의 이관본에서 쓰지 않는다: 마지막 '6. Supabase' 묶음을 통째로 뺀다
-    at = next(i for i, x in enumerate(out) if x.startswith("# 6. Supabase"))
+    # (전달용 소스코드의 .env.example은 이미 빠져 있다)
+    at = next((i for i, x in enumerate(out) if x.startswith("# 6. Supabase")), len(out) + 1)
     text = "\n".join(out[: at - 1]).replace(" (공개 정보 → Supabase 적재 대상)", "")
     text = text.replace(", Supabase 읽기만", "").rstrip() + "\n"
     assert "supabase" not in text.lower(), "설정 양식에 Supabase가 남아 있음"
