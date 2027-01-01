@@ -201,6 +201,8 @@ def smoke_test() -> None:
             assert list((home / "data").glob("*.db")), "data 폴더에 DB가 없음"
             seed = (home / "data" / "public_seed.sql").read_text(encoding="utf-8")
             assert seed.count("material_codes(") == 135, "재질 코드 파일"
+            law = json.loads((home / "data" / "public_law.json").read_text(encoding="utf-8"))
+            assert len(law) == 1 and "공전 원문" in law[0]["title"], "공전 파일"
         finally:
             proc.kill()
             proc.wait()
